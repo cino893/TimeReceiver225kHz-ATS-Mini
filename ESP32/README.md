@@ -123,3 +123,20 @@ starts. `--realtime` paces on the system clock and, for a synth source,
 starts at the current UTC second. `tests/test_cli_pty.sh` is the ctest
 `cli_pty`: a 3 s read of the slave yields at least two `$GPRMC` sentences
 with a valid XOR checksum.
+
+## Firmware
+
+ESP32-DevKitC image, PlatformIO `espressif32@6.13.0` / ESP-IDF 5.5.3,
+`board = esp32dev`, `framework = espidf`. Pinout, flash, monitor and the
+boot lines are in `firmware/README.md`.
+
+```
+cd ESP32/firmware && pio run -e esp32dev
+pio run -e esp32dev -t upload
+pio device monitor
+```
+
+`firmware/CMakeLists.txt` adds `../core` and `../app` as components. The
+HAL is `firmware/src`. `core/` and `app/` still have no ESP-IDF or
+FreeRTOS includes. `tools/ci_host.sh` is unchanged and still exits
+non-zero while `demod_snr` and `demod_offsets` fail.

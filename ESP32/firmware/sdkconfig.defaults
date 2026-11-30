@@ -1,0 +1,34 @@
+# T06: Wi-Fi and Bluetooth are not used. The radios are not initialized.
+# ESP_WIFI_ENABLED has no prompt in ESP-IDF 5.5 (visibility n, so a
+# defaults assignment is ignored). src/Kconfig.projbuild adds a prompt
+# so this assignment sticks.
+CONFIG_ESP_WIFI_ENABLED=n
+CONFIG_BT_ENABLED=n
+
+# DevKitC / WROOM-32 module on the esp32dev board is 4 MB. The IDF default
+# is 2 MB, which PlatformIO then reports as a size mismatch.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# UART0 is the DevKit USB console.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_NUM=0
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
+
+# 1 ms ticks so the app task can wake inside the 2 ms NMEA window.
+CONFIG_FREERTOS_HZ=1000
+
+# eczas_demod_init -> build_template uses about 2 KB of stack.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# Float DSP at 40 kS/s. The default -Og build is not the one that was timed.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# PPS and ADC callbacks run from IRAM. The GPTimer and GPIO calls they make
+# have to be in IRAM too, or a cache-off ISR faults.
+CONFIG_GPTIMER_CTRL_FUNC_IN_IRAM=y
+CONFIG_ADC_CONTINUOUS_ISR_IRAM_SAFE=y
+CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
+
+# Idle-task watchdog. The dsp task blocks on the ADC notify, so idle runs
+# unless the demod falls behind real time.
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10

@@ -1,0 +1,997 @@
+#include "hal_esp32.h"
+
+#include "eczas_app/diag.h"
+
+#include "sdkconfig.h"
+#include "esp_attr.h"
+#include "esp_err.h"
+#include "esp_log.h"
+#include "driver/gpio.h"
+#include "driver/gptimer.h"
+#include "driver/ledc.h"
+#include "driver/uart.h"
+#include "esp_adc/adc_continuous.h"
+#include "soc/gpio_reg.h"
+#include "soc/ledc_reg.h"
+#include "soc/soc.h"
+#include "soc/soc_caps.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+
+static bool pps_on_alarm(gptimer_handle_t timer,
+                         const gptimer_alarm_event_data_t *edata,
+                         void *user);
+
+/*
+ * ESP32-DevKitC HAL. Every ESP-IDF call in the receiver lives in this file.
+ *
+ * The PPS and ADC callbacks are IRAM. int64 multiply and divide in those
+ * functions would call libgcc helpers that live in flash and fault when the
+ * cache is off, so the callbacks only store 32-bit words. The slope is
+ * computed in double on the dsp task.
+ *
+ * ADC sample index is the count of channel-6 samples the DMA has delivered
+ * (including the warmup frames and any frame the queue dropped). The stamp
+ * is the GPTimer at callback entry, which is about one sample after the last
+ * conversion. sample_to_local_us maps a demod Q16 index through
+ * hardware_index = demod_index + bias.
+ */
+
+#ifndef ECZAS_NMEA_BAUD
+# if CONFIG_ECZAS_NMEA_BAUD_4800
+#  define ECZAS_NMEA_BAUD 4800
+# elif CONFIG_ECZAS_NMEA_BAUD_9600
+#  define ECZAS_NMEA_BAUD 9600
+# else
+#  define ECZAS_NMEA_BAUD 115200
+# endif
+#endif
+
+#define LO_REQUEST_HZ 225989u
+#define LO_EXPECT_HZ 225988u
+#define LO_GPIO 18
+
+#define PIN_ADC GPIO_NUM_34
+#define PIN_PPS 23
+#define PIN_LED4 26
+#define PIN_NMEA_TX GPIO_NUM_17
+#define PIN_NMEA_RX GPIO_NUM_16
+#define PPS_PINS_MASK ((1u << PIN_PPS) | (1u << PIN_LED4))
+
+#define ADC_SLOTS 16
+#define ADC_WARMUP_FRAMES 10
+#define FS_EVT_SPAN_US 2000000LL
+#define PPS_ARM_SLACK_US 30
+#define PPS_WIDTH_DEFAULT_US 100000u
+#define DIAG_CAP 4096u
+#define NMEA_CAP 256u
+
+_Static_assert(SOC_ADC_DIGI_RESULT_BYTES == 2, "ESP32 ADC DMA result is 2 bytes");
+_Static_assert((ECZAS_ADC_FRAME * SOC_ADC_DIGI_RESULT_BYTES) % SOC_ADC_DIGI_DATA_BYTES_PER_CONV == 0,
+               "ADC DMA frame must be a multiple of the converter word");
+
+static const char *TAG = "eczas";
+
+static const gpio_num_t led_gpio[5] = {
+    GPIO_NUM_NC,
+    GPIO_NUM_21, /* LED1 FRM */
+    GPIO_NUM_22, /* LED2 DCD */
+    GPIO_NUM_19, /* LED3 FIX */
+    GPIO_NUM_26  /* LED4, copy of 1PPS */
+};
+
+static gptimer_handle_t g_timer;
+static adc_continuous_handle_t g_adc;
+static int nmea_uart_ok;
+
+static TaskHandle_t app_task_h;
+static TaskHandle_t dsp_task_h;
+
+static portMUX_TYPE diag_mux = portMUX_INITIALIZER_UNLOCKED;
+static uint8_t diag_buf[DIAG_CAP];
+static size_t diag_head;
+static size_t diag_tail;
+static size_t diag_used;
+
+static uint8_t nmea_buf[NMEA_CAP];
+static size_t nmea_len;
+static int nmea_pending;
+
+/* PPS phase: 0 idle, 1 rise armed, 2 high (fall armed). Task writes 1,
+ * the ISR writes 2 and then 0. 32-bit atomic; the fall time is published
+ * before the release store and read after the acquire load. */
+static int pps_phase;
+static volatile uint32_t pps_fall_lo;
+static volatile uint32_t pps_fall_hi;
+static volatile uint32_t pps_width_u32;
+static gptimer_alarm_config_t pps_isr_alarm;
+
+/* Hardware sample counter and the regression anchors. ISR writes words,
+ * dsp task reconstructs int64. */
+static volatile uint32_t hw_lo;
+static volatile uint32_t hw_hi;
+static struct {
+    uint32_t seq;
+    volatile uint32_t n0_lo, n0_hi, t0_lo, t0_hi;
+    volatile uint32_t n1_lo, n1_hi, t1_lo, t1_hi;
+    volatile uint32_t ready;
+} reg;
+
+static int64_t bias_samples;
+
+static int16_t isr_samples[ECZAS_ADC_FRAME];
+static struct {
+    int16_t s[ECZAS_ADC_FRAME];
+    int n;
+    uint32_t hw_lo;
+    uint32_t hw_hi;
+} slots[ADC_SLOTS];
+static uint32_t q_w;
+static uint32_t q_r;
+
+static uint32_t frames_seen;
+static uint32_t empty_frames;
+static uint32_t queued_frames;
+static uint32_t overflow_frames;
+static uint32_t pool_ovf_count;
+static volatile uint32_t raw0;
+static volatile uint32_t raw1;
+static uint32_t raw_seen;
+
+static int fs_evt_done;
+
+static void hal_diag_write(void *ctx, const uint8_t *buf, size_t n);
+
+static int emit_evt(const char *text)
+{
+    char line[160];
+    int n;
+
+    if (!text)
+        return -1;
+    n = eczas_diag_evt(line, sizeof line, text);
+    if (n < 0)
+        return -1;
+    hal_diag_write(NULL, (const uint8_t *)line, (size_t)n);
+    return 0;
+}
+
+static void hal_diag_write(void *ctx, const uint8_t *buf, size_t n)
+{
+    size_t i;
+
+    (void)ctx;
+    if (!buf || n == 0 || n > DIAG_CAP)
+        return;
+    portENTER_CRITICAL(&diag_mux);
+    if (diag_used + n > DIAG_CAP) {
+        portEXIT_CRITICAL(&diag_mux);
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        diag_buf[diag_head] = buf[i];
+        diag_head++;
+        if (diag_head == DIAG_CAP)
+            diag_head = 0;
+    }
+    diag_used += n;
+    portEXIT_CRITICAL(&diag_mux);
+}
+
+void eczas_hal_diag_flush(void)
+{
+    uint8_t tmp[256];
+
+    for (;;) {
+        size_t n;
+        size_t i;
+
+        portENTER_CRITICAL(&diag_mux);
+        n = diag_used;
+        if (n > sizeof tmp)
+            n = sizeof tmp;
+        for (i = 0; i < n; i++) {
+            tmp[i] = diag_buf[diag_tail];
+            diag_tail++;
+            if (diag_tail == DIAG_CAP)
+                diag_tail = 0;
+        }
+        diag_used -= n;
+        portEXIT_CRITICAL(&diag_mux);
+        if (n == 0)
+            break;
+        uart_write_bytes(UART_NUM_0, tmp, n);
+    }
+}
+
+static void gpio_setup(void)
+{
+    gpio_num_t pins[5];
+    int i;
+
+    pins[0] = GPIO_NUM_21;
+    pins[1] = GPIO_NUM_22;
+    pins[2] = GPIO_NUM_19;
+    pins[3] = GPIO_NUM_26;
+    pins[4] = GPIO_NUM_23;
+    for (i = 0; i < 5; i++) {
+        gpio_config_t io;
+        esp_err_t err;
+
+        memset(&io, 0, sizeof io);
+        io.pin_bit_mask = 1ULL << (unsigned)pins[i];
+        io.mode = GPIO_MODE_OUTPUT;
+        io.pull_up_en = GPIO_PULLUP_DISABLE;
+        io.pull_down_en = GPIO_PULLDOWN_DISABLE;
+        io.intr_type = GPIO_INTR_DISABLE;
+        err = gpio_config(&io);
+        if (err != ESP_OK)
+            ESP_LOGE(TAG, "gpio %d config %d", (int)pins[i], (int)err);
+        gpio_set_level(pins[i], 0);
+    }
+}
+
+static void uart_setup(void)
+{
+    uart_config_t ucfg;
+    esp_err_t err;
+
+    memset(&ucfg, 0, sizeof ucfg);
+    ucfg.baud_rate = ECZAS_NMEA_BAUD;
+    ucfg.data_bits = UART_DATA_8_BITS;
+    ucfg.parity = UART_PARITY_DISABLE;
+    ucfg.stop_bits = UART_STOP_BITS_1;
+    ucfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
+    ucfg.source_clk = UART_SCLK_DEFAULT;
+    err = uart_driver_install(UART_NUM_2, 256, 256, 0, NULL, 0);
+    if (err == ESP_OK)
+        err = uart_param_config(UART_NUM_2, &ucfg);
+    if (err == ESP_OK)
+        err = uart_set_pin(UART_NUM_2, PIN_NMEA_TX, PIN_NMEA_RX,
+                           UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    if (err != ESP_OK) {
+        char text[64];
+
+        ESP_LOGE(TAG, "uart2 %d", (int)err);
+        snprintf(text, sizeof text, "UART2 setup failed (%d)", (int)err);
+        emit_evt(text);
+        return;
+    }
+    gpio_set_pull_mode(PIN_NMEA_RX, GPIO_PULLUP_ONLY);
+    nmea_uart_ok = 1;
+    ESP_LOGI(TAG, "NMEA UART2 %d 8N1 TX %d RX %d", ECZAS_NMEA_BAUD,
+             (int)PIN_NMEA_TX, (int)PIN_NMEA_RX);
+}
+
+static void lo_setup(void)
+{
+    ledc_timer_config_t timer;
+    ledc_channel_config_t ch;
+    esp_err_t err_timer;
+    esp_err_t err_ch;
+    uint32_t conf;
+    uint32_t div;
+    uint32_t frac;
+    uint32_t integ;
+    uint32_t lim;
+    uint32_t tick;
+    uint32_t got;
+    uint32_t hw;
+    uint32_t prec;
+
+    memset(&timer, 0, sizeof timer);
+    timer.speed_mode = LEDC_HIGH_SPEED_MODE;
+    timer.duty_resolution = LEDC_TIMER_1_BIT;
+    timer.timer_num = LEDC_TIMER_0;
+    timer.freq_hz = LO_REQUEST_HZ;
+    timer.clk_cfg = LEDC_USE_APB_CLK;
+    err_timer = ledc_timer_config(&timer);
+
+    memset(&ch, 0, sizeof ch);
+    ch.gpio_num = LO_GPIO;
+    ch.speed_mode = LEDC_HIGH_SPEED_MODE;
+    ch.channel = LEDC_CHANNEL_0;
+    ch.intr_type = LEDC_INTR_DISABLE;
+    ch.timer_sel = LEDC_TIMER_0;
+    ch.duty = 1; /* 1-bit timer: high for 1 of 2 counts */
+    ch.hpoint = 0;
+    err_ch = ledc_channel_config(&ch);
+
+    conf = REG_READ(LEDC_HSTIMER0_CONF_REG);
+    div = (conf >> LEDC_DIV_NUM_HSTIMER0_S) & LEDC_DIV_NUM_HSTIMER0_V;
+    frac = div & 0xFFu;
+    integ = div >> 8;
+    lim = (conf >> LEDC_HSTIMER0_DUTY_RES_S) & LEDC_HSTIMER0_DUTY_RES_V;
+    tick = (conf & LEDC_TICK_SEL_HSTIMER0) ? 1u : 0u;
+    got = ledc_get_freq(LEDC_HIGH_SPEED_MODE, LEDC_TIMER_0);
+    prec = (lim < 16u) ? (1u << lim) : 0u;
+    hw = 0;
+    if (frac == 0u && integ != 0u && prec != 0u)
+        hw = 80000000u / (integ * prec);
+
+    ESP_LOGI(TAG,
+             "LO conf=0x%08lx div=0x%08lx integ=%lu frac=%lu lim=%lu tick=%lu get_freq=%lu hw=%lu",
+             (unsigned long)conf, (unsigned long)div, (unsigned long)integ,
+             (unsigned long)frac, (unsigned long)lim, (unsigned long)tick,
+             (unsigned long)got, (unsigned long)hw);
+
+    if (err_timer != ESP_OK || err_ch != ESP_OK) {
+        char text[80];
+
+        snprintf(text, sizeof text, "LO config timer %d channel %d",
+                 (int)err_timer, (int)err_ch);
+        emit_evt(text);
+    }
+    /* Plan check: ledc_get_freq() == 225988 and a zero fractional divider.
+     * ESP-IDF 5.5.3 rounds, so a divider of 177.0 reports 225989. Keep the
+     * programmed divider and say so. assert() stays out: a default IDF
+     * build would reboot. */
+    if (got != LO_EXPECT_HZ || frac != 0u) {
+        char text[128];
+
+        snprintf(text, sizeof text,
+                 "LO ledc_get_freq %lu expected %lu div 0x%08lx frac %lu hw %lu tick %lu",
+                 (unsigned long)got, (unsigned long)LO_EXPECT_HZ,
+                 (unsigned long)div, (unsigned long)frac,
+                 (unsigned long)hw, (unsigned long)tick);
+        emit_evt(text);
+    }
+}
+
+static int timer_setup(void)
+{
+    gptimer_config_t cfg;
+    gptimer_event_callbacks_t cbs;
+    esp_err_t err;
+    uint32_t res = 0;
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.clk_src = GPTIMER_CLK_SRC_DEFAULT;
+    cfg.direction = GPTIMER_COUNT_UP;
+    cfg.resolution_hz = 1000000;
+    cfg.intr_priority = 3;
+    err = gptimer_new_timer(&cfg, &g_timer);
+    if (err != ESP_OK) {
+        cfg.intr_priority = 0;
+        err = gptimer_new_timer(&cfg, &g_timer);
+    }
+    if (err != ESP_OK || !g_timer) {
+        ESP_LOGE(TAG, "gptimer new %d", (int)err);
+        return -1;
+    }
+
+    memset(&cbs, 0, sizeof cbs);
+    cbs.on_alarm = pps_on_alarm;
+    err = gptimer_register_event_callbacks(g_timer, &cbs, NULL);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "gptimer callback %d", (int)err);
+        return -1;
+    }
+    err = gptimer_enable(g_timer);
+    if (err == ESP_OK)
+        err = gptimer_set_raw_count(g_timer, 0);
+    if (err == ESP_OK)
+        err = gptimer_start(g_timer);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "gptimer start %d", (int)err);
+        return -1;
+    }
+    if (gptimer_get_resolution(g_timer, &res) != ESP_OK || res != 1000000u) {
+        char text[64];
+
+        snprintf(text, sizeof text, "gptimer resolution %lu", (unsigned long)res);
+        emit_evt(text);
+        ESP_LOGE(TAG, "gptimer resolution %lu", (unsigned long)res);
+    }
+    return 0;
+}
+
+int eczas_hal_bringup(void)
+{
+    memset(&pps_isr_alarm, 0, sizeof pps_isr_alarm);
+    gpio_setup();
+    if (timer_setup() != 0)
+        return -1;
+    uart_setup();
+    lo_setup();
+    return 0;
+}
+
+int64_t eczas_hal_read_us(void)
+{
+    union {
+        uint64_t u;
+        uint32_t w[2];
+    } parts;
+
+    parts.w[0] = 0;
+    parts.w[1] = 0;
+    if (!g_timer)
+        return 0;
+    if (gptimer_get_raw_count(g_timer, &parts.u) != ESP_OK)
+        return 0;
+    return (int64_t)parts.u;
+}
+
+static int64_t hal_now_us(void *ctx)
+{
+    (void)ctx;
+    return eczas_hal_read_us();
+}
+
+void eczas_hal_bind_app_task(void *task)
+{
+    __atomic_store_n(&app_task_h, (TaskHandle_t)task, __ATOMIC_RELEASE);
+}
+
+void eczas_hal_bind_dsp_task(void *task)
+{
+    __atomic_store_n(&dsp_task_h, (TaskHandle_t)task, __ATOMIC_RELEASE);
+}
+
+static void IRAM_ATTR pins_pulse(int high)
+{
+    if (high)
+        REG_WRITE(GPIO_OUT_W1TS_REG, PPS_PINS_MASK);
+    else
+        REG_WRITE(GPIO_OUT_W1TC_REG, PPS_PINS_MASK);
+}
+
+static void IRAM_ATTR alarm_words(uint32_t lo, uint32_t hi)
+{
+    volatile uint32_t *p = (volatile uint32_t *)&pps_isr_alarm.alarm_count;
+
+    p[0] = lo;
+    p[1] = hi;
+}
+
+/* Rise: pins high, arm the fall, wake the app task. Fall: pins low, disarm.
+ * No malloc, no UART, no printf. The fall compare is 32-bit so this stays
+ * off libgcc. */
+static bool IRAM_ATTR pps_on_alarm(gptimer_handle_t timer,
+                                   const gptimer_alarm_event_data_t *edata,
+                                   void *user)
+{
+    int phase;
+    uint32_t now_lo = 0;
+    uint32_t now_hi = 0;
+    BaseType_t hp = pdFALSE;
+
+    (void)user;
+    phase = __atomic_load_n(&pps_phase, __ATOMIC_ACQUIRE);
+    if (edata) {
+        const volatile uint32_t *p = (const volatile uint32_t *)&edata->count_value;
+
+        now_lo = p[0];
+        now_hi = p[1];
+    }
+    if (phase == 1) {
+        uint32_t fall_lo = pps_fall_lo;
+        uint32_t fall_hi = pps_fall_hi;
+        uint32_t width = pps_width_u32;
+        uint32_t soon_lo;
+        uint32_t soon_hi;
+        int fall_past;
+        TaskHandle_t task;
+
+        pins_pulse(1);
+        if (width < 1000u)
+            width = PPS_WIDTH_DEFAULT_US;
+        soon_lo = now_lo + 1000u;
+        soon_hi = now_hi + (soon_lo < now_lo ? 1u : 0u);
+        if (fall_hi != soon_hi)
+            fall_past = fall_hi < soon_hi;
+        else
+            fall_past = fall_lo < soon_lo;
+        if (fall_past) {
+            fall_lo = now_lo + width;
+            fall_hi = now_hi + (fall_lo < now_lo ? 1u : 0u);
+        }
+        __atomic_store_n(&pps_phase, 2, __ATOMIC_RELEASE);
+        alarm_words(fall_lo, fall_hi);
+        gptimer_set_alarm_action(timer, &pps_isr_alarm);
+        task = __atomic_load_n(&app_task_h, __ATOMIC_ACQUIRE);
+        if (task)
+            vTaskNotifyGiveFromISR(task, &hp);
+    } else {
+        pins_pulse(0);
+        __atomic_store_n(&pps_phase, 0, __ATOMIC_RELEASE);
+        gptimer_set_alarm_action(timer, NULL);
+    }
+    return hp == pdTRUE;
+}
+
+static void hal_pps_schedule(void *ctx, int64_t rise, int64_t width)
+{
+    gptimer_alarm_config_t cfg;
+    union {
+        uint64_t u;
+        uint32_t w[2];
+    } now_u;
+    int attempt;
+
+    (void)ctx;
+    if (!g_timer)
+        return;
+    if (width < 1)
+        width = (int64_t)PPS_WIDTH_DEFAULT_US;
+    if (width > 2000000)
+        width = 2000000;
+    pps_width_u32 = (uint32_t)width;
+    {
+        int64_t fall = rise + width;
+
+        if (fall < 0)
+            fall = 0;
+        pps_fall_lo = (uint32_t)(uint64_t)fall;
+        pps_fall_hi = (uint32_t)((uint64_t)fall >> 32);
+    }
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    __atomic_store_n(&pps_phase, 1, __ATOMIC_RELEASE);
+
+    memset(&cfg, 0, sizeof cfg);
+    for (attempt = 0; attempt < 3; attempt++) {
+        int64_t now_i;
+        int64_t alarm;
+
+        if (__atomic_load_n(&pps_phase, __ATOMIC_ACQUIRE) != 1)
+            return;
+        now_u.w[0] = 0;
+        now_u.w[1] = 0;
+        if (gptimer_get_raw_count(g_timer, &now_u.u) != ESP_OK)
+            return;
+        now_i = (int64_t)now_u.u;
+        if (rise > now_i + PPS_ARM_SLACK_US)
+            alarm = rise;
+        else
+            alarm = now_i + PPS_ARM_SLACK_US;
+        cfg.alarm_count = (uint64_t)alarm;
+        if (gptimer_set_alarm_action(g_timer, &cfg) != ESP_OK)
+            return;
+        if (__atomic_load_n(&pps_phase, __ATOMIC_ACQUIRE) != 1)
+            return;
+        if (gptimer_get_raw_count(g_timer, &now_u.u) != ESP_OK)
+            return;
+        if ((int64_t)now_u.u < alarm)
+            return;
+    }
+}
+
+static void hal_led_set(void *ctx, int id, int on)
+{
+    (void)ctx;
+    if (id < ECZAS_LED_FRM || id > ECZAS_LED_PPS)
+        return;
+    gpio_set_level(led_gpio[id], on ? 1 : 0);
+}
+
+static void hal_nmea_write(void *ctx, const uint8_t *buf, size_t n)
+{
+    (void)ctx;
+    if (!buf || n == 0 || n > NMEA_CAP)
+        return;
+    memcpy(nmea_buf, buf, n);
+    nmea_len = n;
+    nmea_pending = 1;
+}
+
+int eczas_hal_nmea_pending(void)
+{
+    return nmea_pending;
+}
+
+void eczas_hal_nmea_send(void)
+{
+    if (!nmea_pending || nmea_len == 0)
+        return;
+    if (nmea_uart_ok)
+        uart_write_bytes(UART_NUM_2, nmea_buf, nmea_len);
+    nmea_pending = 0;
+}
+
+static void IRAM_ATTR hw_add(uint32_t add)
+{
+    uint32_t lo = hw_lo + add;
+
+    if (lo < hw_lo)
+        hw_hi = hw_hi + 1u;
+    hw_lo = lo;
+}
+
+static void IRAM_ATTR reg_push(uint32_t n_lo, uint32_t n_hi, uint32_t t_lo, uint32_t t_hi)
+{
+    uint32_t seq = __atomic_load_n(&reg.seq, __ATOMIC_RELAXED);
+
+    __atomic_store_n(&reg.seq, seq + 1u, __ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    if (reg.ready == 0u) {
+        reg.n0_lo = n_lo;
+        reg.n0_hi = n_hi;
+        reg.t0_lo = t_lo;
+        reg.t0_hi = t_hi;
+        reg.n1_lo = n_lo;
+        reg.n1_hi = n_hi;
+        reg.t1_lo = t_lo;
+        reg.t1_hi = t_hi;
+        reg.ready = 1u;
+    } else {
+        reg.n1_lo = n_lo;
+        reg.n1_hi = n_hi;
+        reg.t1_lo = t_lo;
+        reg.t1_hi = t_hi;
+        if (reg.ready < 2u && (n_lo != reg.n0_lo || n_hi != reg.n0_hi))
+            reg.ready = 2u;
+    }
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    __atomic_store_n(&reg.seq, seq + 2u, __ATOMIC_RELEASE);
+}
+
+static void IRAM_ATTR timer_words(uint32_t *lo, uint32_t *hi)
+{
+    union {
+        uint64_t u;
+        uint32_t w[2];
+    } parts;
+
+    parts.w[0] = 0;
+    parts.w[1] = 0;
+    if (g_timer)
+        gptimer_get_raw_count(g_timer, &parts.u);
+    *lo = parts.w[0];
+    *hi = parts.w[1];
+}
+
+/* TYPE1 (ESP32): bits [11:0] data, [15:12] channel. Stride is
+ * SOC_ADC_DIGI_RESULT_BYTES, as in the IDF continuous-read example. */
+static int IRAM_ATTR parse_ch6(const uint8_t *buf, uint32_t nbytes, int16_t *out, int cap)
+{
+    uint32_t step = SOC_ADC_DIGI_RESULT_BYTES;
+    uint32_t i;
+    int n = 0;
+
+    if (step < 2u)
+        step = 2u;
+    for (i = 0; i + step <= nbytes && n < cap; i += step) {
+        uint16_t raw = (uint16_t)buf[i] | ((uint16_t)buf[i + 1] << 8);
+
+        if (((raw >> 12) & 0xF) == ADC_CHANNEL_6)
+            out[n++] = (int16_t)(raw & 0x0FFF);
+    }
+    return n;
+}
+
+static bool IRAM_ATTR adc_done(adc_continuous_handle_t handle,
+                               const adc_continuous_evt_data_t *edata,
+                               void *user)
+{
+    uint32_t t_lo = 0;
+    uint32_t t_hi = 0;
+    uint32_t seen;
+    uint32_t w;
+    uint32_t r;
+    uint32_t next;
+    int n;
+    BaseType_t hp = pdFALSE;
+    TaskHandle_t task;
+
+    (void)handle;
+    (void)user;
+    timer_words(&t_lo, &t_hi);
+    seen = __atomic_fetch_add(&frames_seen, 1u, __ATOMIC_RELAXED) + 1u;
+    if (!edata || !edata->conv_frame_buffer || edata->size < 2u) {
+        __atomic_fetch_add(&empty_frames, 1u, __ATOMIC_RELAXED);
+        return false;
+    }
+    if (__atomic_load_n(&raw_seen, __ATOMIC_RELAXED) == 0u && edata->size >= 4u) {
+        const uint8_t *b = edata->conv_frame_buffer;
+
+        raw0 = (uint32_t)b[0] | ((uint32_t)b[1] << 8);
+        raw1 = (uint32_t)b[2] | ((uint32_t)b[3] << 8);
+        __atomic_store_n(&raw_seen, 1u, __ATOMIC_RELEASE);
+    }
+    /* Parse straight into the free slot. A second copy is what made gcc
+     * emit memcpy, and that call is not IRAM-safe. */
+    w = __atomic_load_n(&q_w, __ATOMIC_RELAXED);
+    r = __atomic_load_n(&q_r, __ATOMIC_ACQUIRE);
+    next = (w + 1u) % ADC_SLOTS;
+    n = parse_ch6(edata->conv_frame_buffer, edata->size,
+                  next == r ? isr_samples : slots[w].s, ECZAS_ADC_FRAME);
+    if (n <= 0) {
+        __atomic_fetch_add(&empty_frames, 1u, __ATOMIC_RELAXED);
+        return false;
+    }
+    hw_add((uint32_t)n);
+    if (seen <= (uint32_t)ADC_WARMUP_FRAMES)
+        return false;
+    reg_push(hw_lo, hw_hi, t_lo, t_hi);
+    if (next == r) {
+        __atomic_fetch_add(&overflow_frames, 1u, __ATOMIC_RELAXED);
+        return false;
+    }
+    slots[w].n = n;
+    slots[w].hw_lo = hw_lo;
+    slots[w].hw_hi = hw_hi;
+    __atomic_store_n(&q_w, next, __ATOMIC_RELEASE);
+    __atomic_fetch_add(&queued_frames, 1u, __ATOMIC_RELAXED);
+    task = __atomic_load_n(&dsp_task_h, __ATOMIC_ACQUIRE);
+    if (task)
+        vTaskNotifyGiveFromISR(task, &hp);
+    return hp == pdTRUE;
+}
+
+static bool IRAM_ATTR adc_pool_ovf(adc_continuous_handle_t handle,
+                                   const adc_continuous_evt_data_t *edata,
+                                   void *user)
+{
+    (void)handle;
+    (void)edata;
+    (void)user;
+    __atomic_fetch_add(&pool_ovf_count, 1u, __ATOMIC_RELAXED);
+    return false;
+}
+
+int eczas_hal_start_adc(void)
+{
+    adc_continuous_handle_cfg_t hcfg;
+    adc_continuous_config_t cfg;
+    adc_digi_pattern_config_t pattern;
+    adc_continuous_evt_cbs_t cbs;
+    esp_err_t err;
+    char text[64];
+
+    if (g_adc)
+        return 0;
+
+    memset(&hcfg, 0, sizeof hcfg);
+    hcfg.max_store_buf_size = (uint32_t)ECZAS_ADC_FRAME * SOC_ADC_DIGI_RESULT_BYTES * 8u;
+    hcfg.conv_frame_size = (uint32_t)ECZAS_ADC_FRAME * SOC_ADC_DIGI_RESULT_BYTES;
+    err = adc_continuous_new_handle(&hcfg, &g_adc);
+    if (err != ESP_OK || !g_adc) {
+        ESP_LOGE(TAG, "adc handle %d", (int)err);
+        snprintf(text, sizeof text, "adc handle failed (%d)", (int)err);
+        emit_evt(text);
+        g_adc = NULL;
+        return -1;
+    }
+
+    memset(&pattern, 0, sizeof pattern);
+    pattern.atten = ADC_ATTEN_DB_12;
+    pattern.channel = ADC_CHANNEL_6;
+    pattern.unit = ADC_UNIT_1;
+    pattern.bit_width = ADC_BITWIDTH_12;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.pattern_num = 1;
+    cfg.adc_pattern = &pattern;
+    cfg.sample_freq_hz = 40000;
+    cfg.conv_mode = ADC_CONV_SINGLE_UNIT_1;
+    cfg.format = ADC_DIGI_OUTPUT_FORMAT_TYPE1;
+    err = adc_continuous_config(g_adc, &cfg);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "adc config %d", (int)err);
+        snprintf(text, sizeof text, "adc config failed (%d)", (int)err);
+        emit_evt(text);
+        return -1;
+    }
+
+    memset(&cbs, 0, sizeof cbs);
+    cbs.on_conv_done = adc_done;
+    cbs.on_pool_ovf = adc_pool_ovf;
+    err = adc_continuous_register_event_callbacks(g_adc, &cbs, NULL);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "adc callback %d", (int)err);
+        snprintf(text, sizeof text, "adc callback failed (%d)", (int)err);
+        emit_evt(text);
+        return -1;
+    }
+    adc_continuous_flush_pool(g_adc);
+    err = adc_continuous_start(g_adc);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "adc start %d", (int)err);
+        snprintf(text, sizeof text, "adc start failed (%d)", (int)err);
+        emit_evt(text);
+        return -1;
+    }
+    ESP_LOGI(TAG, "ADC1 ch6 GPIO%d 40 kHz frame %d", (int)PIN_ADC, ECZAS_ADC_FRAME);
+    return 0;
+}
+
+int eczas_hal_take_frame(int16_t *dst, int cap, int *n_out, int64_t *hw_end)
+{
+    uint32_t r;
+    uint32_t w;
+    int n;
+
+    if (!dst || !n_out || !hw_end || cap <= 0)
+        return 0;
+    r = __atomic_load_n(&q_r, __ATOMIC_RELAXED);
+    w = __atomic_load_n(&q_w, __ATOMIC_ACQUIRE);
+    if (r == w)
+        return 0;
+    n = slots[r].n;
+    if (n > cap)
+        n = cap;
+    if (n < 0)
+        n = 0;
+    if (n > 0)
+        memcpy(dst, slots[r].s, (size_t)n * sizeof(int16_t));
+    *hw_end = (int64_t)((uint64_t)slots[r].hw_lo | ((uint64_t)slots[r].hw_hi << 32));
+    *n_out = n;
+    __atomic_store_n(&q_r, (r + 1u) % ADC_SLOTS, __ATOMIC_RELEASE);
+    return 1;
+}
+
+void eczas_hal_set_bias(int64_t bias)
+{
+    bias_samples = bias;
+}
+
+static int64_t join_u64(uint32_t lo, uint32_t hi)
+{
+    return (int64_t)((uint64_t)lo | ((uint64_t)hi << 32));
+}
+
+static void reg_snapshot(int64_t *n0, int64_t *t0, int64_t *n1, int64_t *t1, int *ready)
+{
+    uint32_t n0_lo = 0;
+    uint32_t n0_hi = 0;
+    uint32_t t0_lo = 0;
+    uint32_t t0_hi = 0;
+    uint32_t n1_lo = 0;
+    uint32_t n1_hi = 0;
+    uint32_t t1_lo = 0;
+    uint32_t t1_hi = 0;
+    uint32_t rdy = 0;
+    int i;
+
+    for (i = 0; i < 16; i++) {
+        uint32_t s1 = __atomic_load_n(&reg.seq, __ATOMIC_ACQUIRE);
+
+        if (s1 & 1u)
+            continue;
+        n0_lo = reg.n0_lo;
+        n0_hi = reg.n0_hi;
+        t0_lo = reg.t0_lo;
+        t0_hi = reg.t0_hi;
+        n1_lo = reg.n1_lo;
+        n1_hi = reg.n1_hi;
+        t1_lo = reg.t1_lo;
+        t1_hi = reg.t1_hi;
+        rdy = reg.ready;
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (s1 == __atomic_load_n(&reg.seq, __ATOMIC_ACQUIRE))
+            break;
+    }
+    *n0 = join_u64(n0_lo, n0_hi);
+    *t0 = join_u64(t0_lo, t0_hi);
+    *n1 = join_u64(n1_lo, n1_hi);
+    *t1 = join_u64(t1_lo, t1_hi);
+    *ready = (int)rdy;
+}
+
+static int64_t round_i64(double x)
+{
+    if (x >= 0.0)
+        return (int64_t)(x + 0.5);
+    return (int64_t)(x - 0.5);
+}
+
+static int64_t hal_sample_to_local_us(void *ctx, int64_t sample_q16)
+{
+    int64_t n0;
+    int64_t t0;
+    int64_t n1;
+    int64_t t1;
+    int ready;
+    int64_t whole;
+    double frac;
+    double hw;
+    double slope;
+    double us;
+
+    (void)ctx;
+    reg_snapshot(&n0, &t0, &n1, &t1, &ready);
+    whole = sample_q16 >> 16;
+    frac = (double)((uint64_t)sample_q16 & 65535u) / 65536.0;
+    hw = (double)(whole + bias_samples) + frac;
+    if (ready < 2 || n1 == n0)
+        slope = 25.0;
+    else
+        slope = (double)(t1 - t0) / (double)(n1 - n0);
+    us = (double)t1 + (hw - (double)n1) * slope;
+    return round_i64(us);
+}
+
+void eczas_hal_maybe_fs_evt(void)
+{
+    int64_t n0;
+    int64_t t0;
+    int64_t n1;
+    int64_t t1;
+    int ready;
+    int64_t dn;
+    int64_t dt;
+    int64_t tenths;
+    uint32_t drops;
+    char text[96];
+    long long whole;
+    long long frac;
+
+    if (fs_evt_done)
+        return;
+    reg_snapshot(&n0, &t0, &n1, &t1, &ready);
+    if (ready < 2 || t1 - t0 < FS_EVT_SPAN_US)
+        return;
+    dn = n1 - n0;
+    dt = t1 - t0;
+    if (dn <= 0 || dt <= 0)
+        return;
+    if (dn > INT64_MAX / 10000000LL)
+        tenths = (dn / dt) * 10000000LL;
+    else
+        tenths = (dn * 10000000LL) / dt;
+    whole = (long long)(tenths / 10);
+    frac = (long long)(tenths % 10);
+    drops = __atomic_load_n(&overflow_frames, __ATOMIC_RELAXED)
+          + __atomic_load_n(&pool_ovf_count, __ATOMIC_RELAXED);
+    if (drops == 0u)
+        snprintf(text, sizeof text, "adc fs %lld.%lld Hz", whole, frac);
+    else
+        snprintf(text, sizeof text, "adc fs %lld.%lld Hz drops %lu",
+                 whole, frac, (unsigned long)drops);
+    if (emit_evt(text) == 0) {
+        fs_evt_done = 1;
+        ESP_LOGI(TAG, "%s", text);
+    }
+}
+
+void eczas_hal_adc_housekeeping(void)
+{
+    static int raw_logged;
+    static int no_conv_evt;
+    static int empty_evt;
+    static int idle_polls;
+    uint32_t seen;
+    uint32_t queued;
+    uint32_t empty;
+
+    if (!raw_logged && __atomic_load_n(&raw_seen, __ATOMIC_ACQUIRE) != 0u) {
+        ESP_LOGI(TAG, "adc raw 0x%04lx 0x%04lx",
+                 (unsigned long)raw0, (unsigned long)raw1);
+        raw_logged = 1;
+    }
+
+    seen = __atomic_load_n(&frames_seen, __ATOMIC_RELAXED);
+    queued = __atomic_load_n(&queued_frames, __ATOMIC_RELAXED);
+    empty = __atomic_load_n(&empty_frames, __ATOMIC_RELAXED);
+    if (seen == 0u) {
+        idle_polls++;
+        if (idle_polls >= 4 && !no_conv_evt) {
+            emit_evt("adc no conversions");
+            no_conv_evt = 1;
+        }
+        return;
+    }
+    if (!empty_evt && queued == 0u && empty >= 8u && seen > (uint32_t)ADC_WARMUP_FRAMES + 8u) {
+        char text[80];
+
+        snprintf(text, sizeof text, "adc no ch6 samples raw 0x%04lx 0x%04lx",
+                 (unsigned long)raw0, (unsigned long)raw1);
+        if (emit_evt(text) == 0)
+            empty_evt = 1;
+    }
+}
+
+void eczas_hal_fill(eczas_hal_t *hal)
+{
+    memset(hal, 0, sizeof *hal);
+    hal->now_us = hal_now_us;
+    hal->sample_to_local_us = hal_sample_to_local_us;
+    hal->pps_schedule = hal_pps_schedule;
+    hal->led_set = hal_led_set;
+    hal->uart_nmea_write = hal_nmea_write;
+    hal->uart_diag_write = hal_diag_write;
+}

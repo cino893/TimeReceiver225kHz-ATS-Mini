@@ -1,0 +1,58 @@
+# Firmware
+
+ESP32-DevKitC / ESP32-WROOM-32 image. PlatformIO `framework = espidf` (not Arduino). `core/` and `app/` are linked as ESP-IDF components; the HAL in `src/` is the only code that calls ESP-IDF.
+
+Pinned platform: `espressif32@6.13.0`, which pulls `framework-espidf` 3.50503.0 (ESP-IDF 5.5.3). That is the last 6.x platform, and it has `adc_continuous`, LEDC and GPTimer. See `ESP32/NOTES.md`.
+
+## Pinout
+
+| Signal | GPIO | Notes |
+| --- | --- | --- |
+| ADC | 34 | ADC1 channel 6, 12-bit, 12 dB, 40 kHz, 400-sample DMA frames |
+| LO | 18 | LEDC high-speed, 1-bit, APB, requested 225989 Hz |
+| 1PPS | 23 | 100 ms high, GPTimer alarm |
+| NMEA TX | 17 | UART2, 8N1, 115200 unless the Kconfig choice says otherwise |
+| NMEA RX | 16 | optional, pulled up |
+| Diag | UART0 | GPIO1 TX / GPIO3 RX, DevKit USB, 115200 |
+| LED1 FRM | 21 | active high |
+| LED2 DCD | 22 | active high |
+| LED3 FIX | 19 | active high |
+| LED4 | 26 | active high, follows the 1PPS pulse |
+
+Wi-Fi and Bluetooth are not initialized. `sdkconfig.defaults` turns both off.
+
+## Build, flash, monitor
+
+```
+cd ESP32/firmware
+pio run -e esp32dev
+pio run -e esp32dev -t upload
+pio device monitor
+```
+
+NMEA baud is the Kconfig choice `ECZAS_NMEA_BAUD` (115200, 9600, 4800). `pio run -t menuconfig` under the "e-CzasPL receiver" menu. A preprocessor definition `ECZAS_NMEA_BAUD` overrides that choice. UART0 stays 115200.
+
+## Lines after boot
+
+On the USB console (UART0):
+
+- The IDF banner, then `I (...) eczas: LO conf=0x........ div=0x........ ... get_freq=... hw=...`
+- On ESP-IDF 5.5.3, `ledc_get_freq` rounds, so a correct divider `0xb100` (177.0) still fails the plan's `== 225988` test. Expect `EVT,LO ledc_get_freq 225989 expected 225988 div 0x0000b100 frac 0 hw 225988 tick 1`. The programmed divider is left as it is. Hardware frequency is 80 MHz / 354 = 225988.70 Hz.
+- `I (...) eczas: ADC1 ch6 GPIO34 40 kHz frame 400`
+- `I (...) eczas: tasks started`
+- `I (...) eczas: adc raw 0x.... 0x....` once the first DMA buffer arrives
+- About one second after conversions start, `STS,...` about once per second. `adc_min`, `adc_max` and `adc_rms` are the raw 12-bit codes (0..4095), not rescaled.
+- About two seconds after the first kept frame, one `EVT,adc fs <whole>.<tenth> Hz`. A `drops N` suffix means the sample queue or the DMA pool overflowed.
+
+UART2 (GPIO17), not the USB console, emits `$GPRMC,,V,,,,,,,,,,N*53` once a second until FIX. The `$` is written from `app_task` after the PPS ISR notifies it.
+
+## Not verifiable without a board
+
+- The real ADC rate against 40 kHz, and the `EVT,adc fs` number
+- LO jitter, and the silicon value of `ledc_get_freq` and `LEDC_HSTIMER0_CONF_REG`
+- 1PPS against a GPS receiver, and that `$` leaves the UART within 2 ms of the GPIO edge
+- NMEA baud on the wire, including 9600 and 4800
+- LED polarity and wiring
+- `STS` min/max/rms with a real 225 kHz signal
+- That the radios are silent (the sdkconfig only shows they are compiled out)
+- dsp-task stack headroom while a frame is decoded

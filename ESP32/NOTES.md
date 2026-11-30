@@ -169,3 +169,79 @@ T05:
   `demod_snr` or `demod_offsets`, then `eczas-host selftest --quick`.
   Selftest exit 0 or 2 is accepted. The script still exits non-zero
   while those two demod tests fail. That is the expected CI result.
+
+T06:
+- Platform is `espressif32@6.13.0`. `pio run` installed
+  `framework-espidf @ 3.50503.0 (5.5.3)`. That is the last 6.x platform
+  and it has `adc_continuous` (conversion-done callback with the frame
+  buffer), LEDC high-speed and GPTimer. 7.x is ESP-IDF 6. Arduino is
+  not used.
+- `ledc_get_freq` in this IDF rounds. `components/esp_driver_ledc/src/ledc.c`
+  returns `((src << 8) + precision * divider / 2) / (precision * divider)`.
+  Request 225989 Hz, 1-bit (precision 2), APB 80 MHz:
+  `div = ((80000000 << 8) + 225989) / (225989 * 2) = 45312 = 0xB100`,
+  integer 177, fraction 0. Hardware frequency is `80000000 / (177 * 2)
+  = 225988.70056 Hz`. The same rounded formula returns 225989, so the
+  plan's `ledc_get_freq() == 225988` does not hold on 5.5.3 even when
+  the fraction is 0. The firmware reads `LEDC_HSTIMER0_CONF_REG`
+  (`DR_REG_LEDC_BASE + 0x140`). The divider is `LEDC_DIV_NUM_HSTIMER0`,
+  bits [22:5], Q10.8, low 8 bits the fraction. On mismatch it emits
+  `EVT,LO ledc_get_freq <got> expected 225988 div 0x........ frac <f> hw <hz> tick <0|1>`
+  and keeps the programmed divider. `assert()` is not used: a default
+  IDF build leaves assertions enabled and would reboot.
+- The sample clock is a regression from hardware sample index to the
+  1 MHz GPTimer, not a runtime rewrite of `fs_in`. The ADC callback
+  (IRAM) only stores 32-bit anchor words. int64 multiply/divide there
+  would call libgcc in flash. Samples are parsed straight into the
+  free ring slot so the callback does not call `memcpy` either. The
+  dsp task turns the anchors into
+  double: `us = t1 + (hw - n1) * (t1 - t0) / (n1 - n0)`. Until two
+  distinct points the slope is the nominal 25 µs/sample. One
+  `EVT,adc fs <whole>.<tenth> Hz` is emitted once the anchor span
+  reaches 2 s. A 60 s line is not printed. 100 ppm of sample-rate
+  error is about 0.1 Hz at the IF, inside the ±60 Hz acquisition.
+  The stamp is the timer at callback entry, about one sample (25 µs)
+  after the last conversion.
+- Hardware index counts channel-6 samples, including the first 10
+  frames (dropped, about 100 ms) and any frame the queue does not
+  deliver. `bias = hw_end - demod_count`, set on the dsp task before
+  `eczas_demod_process`, so warmup and drops do not bend the slope.
+  Demod callbacks run on the dsp task (process is synchronous). Diag
+  text is copied into a static ring under a spinlock; `app_task`
+  writes UART0. The callback does not call UART.
+- 1PPS is one GPTimer alarm in an IRAM ISR. The app calls
+  `pps_schedule` only once `now >= rise`, and a 64-bit GPTimer does
+  not fire a compare that is already behind, so a past rise is armed
+  at `now + 30 µs`. The ISR sets or clears GPIO23 and GPIO26, arms or
+  disarms the next alarm, and notifies `app_task`. It does not
+  malloc, print, or touch UART. NMEA is copied in `uart_nmea_write`
+  and shifted from `app_task` after that notification, with a 2 ms
+  cap. The first poll emits the catch-up pulse for local time 0.
+  Its LED4 off-time is already in the past, so the task may clear
+  GPIO26 on the next poll while the ISR holds GPIO23 for `width_us`
+  (or `now + width` when the scheduled fall is already behind).
+- Delays passed to `eczas_app_init` are 0. Demod t0 is already CIC/FIR
+  group-delay compensated (~31 ms); a second digital subtraction would
+  pull 1PPS early. `cfg_get` / `cfg_set` are NULL.
+- Samples passed to the demodulator are the raw 12-bit codes, 0..4095,
+  as int16. The DC block removes the ~2048 bias. `eczas_app_on_stats`
+  prints min/max/rms. They are not rescaled.
+- Wi-Fi and Bluetooth are not initialized. `CONFIG_BT_ENABLED` has a
+  prompt and is n. `CONFIG_ESP_WIFI_ENABLED` in ESP-IDF 5.5.3 has no
+  prompt and defaults to y, so a defaults assignment is ignored.
+  `src/Kconfig.projbuild` adds a prompt; the defaults file then sets n
+  and the generated sdkconfig leaves it unset. The IDF "Wi-Fi off" stub
+  still compiles `wifi_default_ap.c`, whose header #errors on a SoC
+  with `SOC_WIFI_SUPPORTED`. `src/no_wifi_stub.h` is force-included into
+  that one file with the same fallback types the header uses for chips
+  without Wi-Fi. Nothing calls `esp_wifi_init`. Flash size is 4 MB,
+  matching the esp32dev board (the IDF default is 2 MB).
+- `-Wall -Wextra -Werror -std=c11` is applied to `firmware/src` only.
+  IDF headers and `core/` / `app/` are not built with that `-Werror`.
+  The IDF headers did not force `-std=gnu11`. `core/` still has the
+  pre-existing unused `st` in `demod.c`; that file is not modified.
+  `tools/ci_host.sh` is not required to exit 0.
+  `CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE` stays on, which is
+  why the LO check does not call `assert()`.
+- Own sources do not include ESP-IDF from `core/` or `app/`. No hook
+  was added there.

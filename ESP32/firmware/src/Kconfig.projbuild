@@ -1,0 +1,28 @@
+# IDF 5.5 defines this with no prompt and default y, so sdkconfig.defaults
+# cannot turn it off. A second definition adds a prompt; the defaults file
+# then sets n and the Wi-Fi driver is left out of the image.
+config ESP_WIFI_ENABLED
+    bool "Enable Wi-Fi"
+
+menu "e-CzasPL receiver"
+
+choice ECZAS_NMEA_BAUD
+    prompt "NMEA UART2 baud rate"
+    default ECZAS_NMEA_BAUD_115200
+    help
+        UART2 TX is GPIO17, 8N1. UART0 (the DevKit USB console) stays
+        at 115200. Defining ECZAS_NMEA_BAUD on the compiler command line
+        overrides this choice.
+
+config ECZAS_NMEA_BAUD_115200
+    bool "115200"
+
+config ECZAS_NMEA_BAUD_9600
+    bool "9600"
+
+config ECZAS_NMEA_BAUD_4800
+    bool "4800"
+
+endchoice
+
+endmenu
