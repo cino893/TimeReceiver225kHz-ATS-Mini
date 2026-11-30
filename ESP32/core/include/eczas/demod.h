@@ -1,0 +1,227 @@
+#ifndef ECZAS_DEMOD_H
+#define ECZAS_DEMOD_H
+
+#include "eczas/config.h"
+#include "eczas/dsp.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* Streaming e-CzasPL demodulator (plan §4.3).
+ *
+ * No heap traffic after eczas_demod_init. The hot path is float; the sample
+ * clock is int64_t. double is used only while designing filters and when a
+ * frame's t0 is converted to Q16.
+ *
+ * Input samples are real int16 at fs_in = R*1000. The chain is a 5 Hz DC
+ * block, a quadrature NCO, a 4th-order CIC down to 1 kHz and a linear-phase
+ * FIR. Reported t0 is compensated for the CIC and FIR group delays.
+ *
+ * Carrier tracking is an FLL followed by a 2nd-order PLL and runs only in
+ * idle (and during the initial pull-in). Preamble search correlates the
+ * baseband phase with the 16-bit 0x5555 triangle and does not assume the
+ * sign of D. Coherent decisions are decision-directed. Differential decisions
+ * are the fallback. Mode "both" emits the coherent frame when it validates.
+ */
+
+enum {
+    ECZAS_DEMOD_COHERENT = 1,
+    ECZAS_DEMOD_DIFFERENTIAL = 2,
+    ECZAS_DEMOD_BOTH = 3
+};
+
+enum {
+    ECZAS_DET_COHERENT = 0,
+    ECZAS_DET_DIFFERENTIAL = 1
+};
+
+typedef struct eczas_demod_config {
+    int fs_in;                 /* Hz, multiple of 1000, 1..ECZAS_R_MAX kHz */
+    float f_if_hz;
+    float acq_hz;              /* one-sided acquisition range around f_if */
+    float lpf_hz;              /* FIR cutoff at the 1 kHz baseband rate */
+    int mode;                  /* ECZAS_DEMOD_* */
+} eczas_demod_config_t;
+
+typedef struct eczas_demod_frame {
+    uint8_t bytes[12];         /* decided on-air bytes */
+    int64_t t0_q16;            /* input-sample index of the ramp start, * 65536 */
+    float D_deg;               /* signed depth: phase(bit 0) - phase(bit 1) */
+    float cnr_db;
+    int detector;              /* ECZAS_DET_* */
+    int foreign;               /* 1 when the marker is 0x1F (not a time frame) */
+} eczas_demod_frame_t;
+
+typedef struct eczas_demod_stats {
+    float cnr_db;
+    float phase_rms_deg;
+    float f_if_hz;
+    float adc_rms;
+    int16_t adc_min;
+    int16_t adc_max;
+    int locked;                /* 1 once the PLL has pulled in */
+    int64_t sample_q16;        /* input sample at the end of this 1 s block */
+} eczas_demod_stats_t;
+
+typedef void (*eczas_demod_on_dcd_fn)(void *user, int on, int64_t sample_q16);
+typedef void (*eczas_demod_on_frame_fn)(void *user, const eczas_demod_frame_t *frame);
+typedef void (*eczas_demod_on_stats_fn)(void *user, const eczas_demod_stats_t *stats);
+
+#define ECZAS_DEMOD_PHASE_RING 4096
+#define ECZAS_DEMOD_TMPL       (ECZAS_PREAMBLE_BITS * ECZAS_BIT_MS)
+#define ECZAS_DEMOD_CANDS      48
+
+typedef struct eczas_ma {
+    float buf[ECZAS_R_MAX];
+    int pos;
+    float sum;
+} eczas_ma_t;
+
+typedef struct eczas_demod {
+    eczas_demod_config_t cfg;
+    int R;
+    float inv_fs;
+
+    float dc_r;
+    float dc_x1;
+    float dc_y1;
+
+    uint32_t nco_phase;
+    uint32_t nco_step;
+    float nco_tab[ECZAS_NCO_TAB];
+
+    eczas_ma_t ma[2][4];
+    int cic_count;
+    int cic_resync;
+    float cic_inv_r;
+    float gd_cic;              /* input samples */
+    float gd_fir;              /* baseband samples */
+
+    float fir_h[ECZAS_LPF_TAPS];
+    float fir_z[2][ECZAS_LPF_TAPS];
+    int fir_pos;
+    float fir_enbw_hz;
+    /* Wider FIR used only to locate the preamble. The narrow LPF rounds
+     * the triangle enough that its correlation peak wanders by more than
+     * the 0.2 ms t0 budget. */
+    float fir_hw[ECZAS_LPF_TAPS];
+    float fir_zw[2][ECZAS_LPF_TAPS];
+    int fir_pos_w;
+    float phase_wide[ECZAS_DEMOD_PHASE_RING];
+
+    float tmpl[ECZAS_DEMOD_TMPL];
+    float tmpl_energy;
+
+    float phase_ring[ECZAS_DEMOD_PHASE_RING];
+    int64_t bb_count;          /* FIR outputs produced */
+    int64_t in_count;          /* input samples consumed */
+
+    int track;                 /* 0 FLL, 1 PLL */
+    int pll_ready;
+    int pullin;
+    float f_nco;
+    float f_base;              /* integrator frequency, without the P kick */
+    float f_avg;
+    float pll_integ;
+    float kp;
+    float ki;
+    float kp_wide;
+    float ki_wide;
+    float dd_kp;
+    float dd_ki;
+    float amp_avg;
+    int fll_ok_run;
+    int reacq;
+    int phase_stuck;
+    float prev_phase;
+    int have_prev_phase;
+
+    float drift_hz_s;
+    float drift_f[40];
+    float drift_t[40];
+    int drift_n;
+    int drift_i;
+    int drift_timer;
+
+    float cnr_i, cnr_q, cnr_p;
+    float last_cnr_db;
+    float ph_sum, ph_sum2;
+    int cnr_n;
+    int ph_n;
+    float adc_sq;
+    int adc_n;
+    int16_t adc_min, adc_max;
+    int64_t next_stats_in;
+
+    int64_t blank_until_bb;
+
+    struct {
+        int used;
+        float rho;
+        double m0;             /* fractional bb index of template start */
+        int chain;
+    } cand[ECZAS_DEMOD_CANDS];
+    int n_cand;
+    int64_t cand_first_bb;
+    int64_t cand_last_bb;
+    int64_t hold_bb;
+    float rho_prev, rho_prev2;
+    int rho_have;
+
+    int frame_on;
+    double frame_m0;
+    double frame_n0;
+    int64_t frame_q16;
+    float frame_D;
+    float frame_phi_ref;
+    float frame_dd_integ;
+    float frame_f_freeze;
+    double frame_m_freeze;
+    float frame_drift;
+    int freq_hold;
+    float f_hold;
+    int frame_dcd;
+    int64_t frame_end_bb;
+    int64_t frame_dcd_bb;
+
+    /* Frames share an exact 3 s grid. Averaging the epoch across the
+     * frames seen so far is what brings the reported t0 inside 0.2 ms;
+     * a single frame's ramp fit is a little wider than that. One frame
+     * is held so it can be reported with the next measurement included. */
+    int grid_hold_valid;
+    int grid_origin_valid;
+    int grid_hold_slot;
+    int grid_n;
+    double grid_origin;
+    double grid_epoch_sum;
+    eczas_demod_frame_t grid_hold;
+
+    /* Decision alignment. Byte-exact frames whose correlation peak already
+     * agreed with the fit vote on the 3 s epoch. Only the last few votes
+     * are kept, so a recording whose sample clock walks a few ppm does not
+     * drag the bit clock off the later frames. */
+    int dec_n;
+    int dec_i;
+    int dec_forced_slot;
+    float dec_peak_rho;
+    double dec_last_peak;
+    double dec_hist[16];
+
+    eczas_demod_on_dcd_fn on_dcd;
+    eczas_demod_on_frame_fn on_frame;
+    eczas_demod_on_stats_fn on_stats;
+    void *user;
+} eczas_demod_t;
+
+void eczas_demod_config_init(eczas_demod_config_t *cfg);
+
+/* 0 on success, -1 if cfg is unusable. */
+int eczas_demod_init(eczas_demod_t *d, const eczas_demod_config_t *cfg,
+                     eczas_demod_on_dcd_fn on_dcd,
+                     eczas_demod_on_frame_fn on_frame,
+                     eczas_demod_on_stats_fn on_stats,
+                     void *user);
+
+void eczas_demod_process(eczas_demod_t *d, const int16_t *x, size_t n);
+
+#endif

@@ -31,3 +31,47 @@ T02:
   stays POSIX (plan §3.7: N does not count leap seconds). No extra 23:59:60
   sample is inserted.
 - A ramp longer than one bit is cut off when the next bit starts.
+
+T03:
+- LPF cutoff sweep, OK* counts. Recordings are decoded frames (the plan's
+  bar is 36 and 3). S2 is 60 s, CNR 15 dB, AM 0.2, image −30 dBc, 20 time
+  frames. S3 is 60 s, CNR 10 dB, 20 time frames. IF 1000 Hz on the WAVs,
+  988.7 Hz on the synth, acquisition ±60 Hz.
+
+  | fc Hz | 224k_2102 | 224k_1836 | S2 | S3 |
+  |------:|----------:|----------:|---:|---:|
+  | 40 | 40 | 3 | 20 | 1 |
+  | 50 | 42 | 3 | 20 | 1 |
+  | 60 | 40 | 3 | 19 | 1 |
+  | 80 | 39 | 3 | 11 | 0 |
+  | 100 | 36 | 3 | 8 | 0 |
+
+  Default stays 40 Hz. 50 Hz wins one recording by two frames, and both
+  are above the plan's 36, but 50 Hz drops the CNR 15 dB coherent run from
+  60/60 to 59/60, which misses the 99% bar on a 60-frame test. 40 Hz holds
+  that run and the 0.2 ms clean timing.
+- Coherent CNR 15 dB on the 3-minute seed-3 test is 60/60 OK*. A 10-minute
+  run of the same seed is 196/200 (98%): the missing preambles correlate
+  below 0.58 and are not decodable from that phase track. The test stays
+  at 99%.
+- Differential CNR 15 dB is 16/60 OK* (27%), not 95%. After the 40 Hz
+  filter the bit step is about 0.45 rad and the noise on a difference of
+  two decision samples is about 0.16 rad, so a toggle detector accumulates
+  several slips per frame. Repairing one or two slips does not reach 95%.
+  A Monte Carlo of the same chase, given the unfiltered 36° eye and the
+  thermal noise of a 40 Hz filter, tops out near 92%, and narrowing the
+  filter to buy that last few percent shrinks the eye by more than it
+  cuts the noise. The assert is unchanged.
+- Coherent CNR 10 dB is 2/60 OK* (3%), not 80%. The same filtered eye is
+  about 1.1 standard deviations wide; a Monte Carlo with that eye and the
+  demodulator's chase depth is about 4% OK*. The assert is unchanged.
+- At CNR 20 dB the 1 ms ramp is 81% OK* and the 10 ms ramp is 65%. The
+  correlator template is the 19 ms triangle, and a shorter edge moves the
+  peak by a fraction of a bit, enough to throw the marker. 0x680C is 78%:
+  the 16-bit prefix sits on the same correlation plateau as 0x5555, and
+  taking the earliest peak sometimes arms the prefix. These three asserts
+  stay at 99%. The other offset cases (IF ±30 Hz, 0.1 Hz/s, both depths,
+  19 ms, inverted sign, AM 0.3 with DCC) are at or above 99% over 10 minutes.
+- Host speed: one hour of 40 kS/s audio through `eczas_demod_process` in
+  about 2.2 s (Release). The ASan build shortens that run and does not
+  apply the 10 s cap.

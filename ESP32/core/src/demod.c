@@ -1,0 +1,1594 @@
+#include "eczas/demod.h"
+
+#include "eczas/dsp.h"
+#include "eczas/frame.h"
+
+#include <math.h>
+#include <string.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+enum {
+    TR_FLL = 0,
+    TR_PLL = 1
+};
+
+static float wrapf(float a)
+{
+    const float pi = (float)M_PI;
+    const float twopi = 2.0f * (float)M_PI;
+
+    while (a > pi)
+        a -= twopi;
+    while (a < -pi)
+        a += twopi;
+    return a;
+}
+
+static int preamble_bit(int k)
+{
+    return (0x5555 >> (15 - k)) & 1;
+}
+
+static void bits_to_bytes(const uint8_t bits[ECZAS_FRAME_BITS], uint8_t out[12])
+{
+    int k;
+
+    memset(out, 0, 12);
+    for (k = 0; k < ECZAS_FRAME_BITS; k++) {
+        if (bits[k])
+            out[k >> 3] = (uint8_t)(out[k >> 3] | (uint8_t)(1u << (7 - (k & 7))));
+    }
+}
+
+static void set_freq(eczas_demod_t *d, float f_hz)
+{
+    float lo = d->cfg.f_if_hz - d->cfg.acq_hz;
+    float hi = d->cfg.f_if_hz + d->cfg.acq_hz;
+    float cycles;
+    float step;
+
+    if (f_hz < lo)
+        f_hz = lo;
+    if (f_hz > hi)
+        f_hz = hi;
+    d->f_nco = f_hz;
+    cycles = f_hz * d->inv_fs;
+    step = cycles * 4294967296.0f;
+    if (step < 0.0f)
+        step = 0.0f;
+    d->nco_step = (uint32_t)(step + 0.5f);
+}
+
+static float nco_sin(const eczas_demod_t *d, uint32_t ph)
+{
+    uint32_t i = ph >> 22;
+    uint32_t f = (ph >> 14) & 255u;
+    float a = d->nco_tab[i & (ECZAS_NCO_TAB - 1)];
+    float b = d->nco_tab[(i + 1u) & (ECZAS_NCO_TAB - 1)];
+
+    return a + (b - a) * ((float)f * (1.0f / 256.0f));
+}
+
+static float ma_push(eczas_ma_t *m, float x, int R)
+{
+    float old = m->buf[m->pos];
+
+    m->buf[m->pos] = x;
+    m->pos++;
+    if (m->pos >= R)
+        m->pos = 0;
+    m->sum += x - old;
+    return m->sum;
+}
+
+static void ma_resync(eczas_ma_t *m, int R)
+{
+    float s = 0.0f;
+    int i;
+
+    for (i = 0; i < R; i++)
+        s += m->buf[i];
+    m->sum = s;
+}
+
+static void fir_push(eczas_demod_t *d, float xi, float xq, float *yi, float *yq)
+{
+    int n = ECZAS_LPF_TAPS;
+    int p;
+    int k;
+    float si = 0.0f;
+    float sq = 0.0f;
+
+    d->fir_z[0][d->fir_pos] = xi;
+    d->fir_z[1][d->fir_pos] = xq;
+    p = d->fir_pos;
+    for (k = 0; k < n; k++) {
+        float h = d->fir_h[k];
+        si += h * d->fir_z[0][p];
+        sq += h * d->fir_z[1][p];
+        if (--p < 0)
+            p = n - 1;
+    }
+    d->fir_pos++;
+    if (d->fir_pos >= n)
+        d->fir_pos = 0;
+    *yi = si;
+    *yq = sq;
+}
+
+static void fir_push_w(eczas_demod_t *d, float xi, float xq, float *yi, float *yq)
+{
+    int n = ECZAS_LPF_TAPS;
+    int p;
+    int k;
+    float si = 0.0f;
+    float sq = 0.0f;
+
+    d->fir_zw[0][d->fir_pos_w] = xi;
+    d->fir_zw[1][d->fir_pos_w] = xq;
+    p = d->fir_pos_w;
+    for (k = 0; k < n; k++) {
+        float h = d->fir_hw[k];
+        si += h * d->fir_zw[0][p];
+        sq += h * d->fir_zw[1][p];
+        if (--p < 0)
+            p = n - 1;
+    }
+    d->fir_pos_w++;
+    if (d->fir_pos_w >= n)
+        d->fir_pos_w = 0;
+    *yi = si;
+    *yq = sq;
+}
+
+/* Signal time, in input samples, represented by FIR output index m. */
+static double m_to_n(const eczas_demod_t *d, double m)
+{
+    return (m - (double)d->gd_fir + 1.0) * (double)d->R
+        - 1.0 - (double)d->gd_cic;
+}
+
+static float phase_wide_at(const eczas_demod_t *d, double m)
+{
+    int64_t i;
+    float frac;
+    float a, b, dp;
+    const int mask = ECZAS_DEMOD_PHASE_RING - 1;
+
+    if (m < 0.0)
+        m = 0.0;
+    i = (int64_t)m;
+    frac = (float)(m - (double)i);
+    a = d->phase_wide[(int)(i & mask)];
+    b = d->phase_wide[(int)((i + 1) & mask)];
+    dp = wrapf(b - a);
+    return a + frac * dp;
+}
+
+static float phase_at(const eczas_demod_t *d, double m)
+{
+    int64_t i;
+    float frac;
+    float a, b, dp;
+    const int mask = ECZAS_DEMOD_PHASE_RING - 1;
+
+    if (m < 0.0)
+        m = 0.0;
+    i = (int64_t)m;
+    frac = (float)(m - (double)i);
+    a = d->phase_ring[(int)(i & mask)];
+    b = d->phase_ring[(int)((i + 1) & mask)];
+    dp = wrapf(b - a);
+    return a + frac * dp;
+}
+
+static void load_window(const eczas_demod_t *d, double m0, float *w, int n)
+{
+    int i;
+    float prev = phase_at(d, m0);
+
+    w[0] = prev;
+    for (i = 1; i < n; i++) {
+        float raw = phase_at(d, m0 + (double)i);
+        float acc = w[i - 1] + wrapf(raw - prev);
+        prev = raw;
+        w[i] = acc;
+    }
+}
+
+static float norm_corr(const float *w, const float *tmpl, float energy, int n)
+{
+    int i;
+    float mean = 0.0f;
+    float num = 0.0f;
+    float ex = 0.0f;
+    float den;
+
+    for (i = 0; i < n; i++)
+        mean += w[i];
+    mean /= (float)n;
+    for (i = 0; i < n; i++) {
+        float a = w[i] - mean;
+        num += a * tmpl[i];
+        ex += a * a;
+    }
+    den = ex * energy;
+    if (!(den > 1.0e-12f))
+        return 0.0f;
+    return num / sqrtf(den);
+}
+
+static void estimate_depth(const eczas_demod_t *d, double m0, float *D, float *phi_ref);
+
+static float corr_at(const eczas_demod_t *d, double m0)
+{
+    float w[ECZAS_DEMOD_TMPL];
+
+    load_window(d, m0, w, ECZAS_DEMOD_TMPL);
+    return norm_corr(w, d->tmpl, d->tmpl_energy, ECZAS_DEMOD_TMPL);
+}
+
+static void estimate_depth(const eczas_demod_t *d, double m0, float *D, float *phi_ref)
+{
+    int k;
+    float s0 = 0.0f;
+    float s1 = 0.0f;
+    int n0 = 0;
+    int n1 = 0;
+
+    for (k = 2; k < ECZAS_PREAMBLE_BITS; k++) {
+        float p = phase_at(d, m0 + 20.0 * (double)k + 19.5);
+        if ((k & 1) == 0) {
+            s0 += p;
+            n0++;
+        } else {
+            s1 += p;
+            n1++;
+        }
+    }
+    if (n0)
+        s0 /= (float)n0;
+    if (n1)
+        s1 /= (float)n1;
+    *D = wrapf(s0 - s1);
+    *phi_ref = s1;
+    if (fabsf(*D) < 0.25f)
+        *D = (*D < 0.0f) ? -0.63f : 0.63f;
+}
+
+static int decode_ok(const uint8_t b[12])
+{
+    uint8_t out[12];
+    eczas_time_fields_t f;
+    int nerr = 0;
+    eczas_frame_status_t st;
+
+    st = eczas_frame_decode(b, out, &f, &nerr);
+    return st == ECZAS_FRAME_OK || st == ECZAS_FRAME_OK_RS || st == ECZAS_FRAME_OK_SK1;
+}
+
+static int is_foreign(const uint8_t b[12])
+{
+    return b[0] == 0x55 && b[1] == 0x55 && b[2] == 0x1F;
+}
+
+/* Flip the least reliable data bits until the frame validates or the
+ * search budget is spent. Sync bits stay put: the correlator already
+ * required 0x5555. Returns 1 if bytes[] is a time frame or a 0x1F marker.
+ */
+static int chase(uint8_t bits[ECZAS_FRAME_BITS], const float margin[ECZAS_FRAME_BITS],
+                 uint8_t bytes[12])
+{
+    int order[ECZAS_FRAME_BITS];
+    int norder = 0;
+    int i, j, a, b;
+    int k;
+
+    bits_to_bytes(bits, bytes);
+    if (is_foreign(bytes) || decode_ok(bytes))
+        return 1;
+
+    for (k = ECZAS_PREAMBLE_BITS; k < ECZAS_FRAME_BITS; k++)
+        order[norder++] = k;
+    for (i = 0; i < norder; i++) {
+        for (j = i + 1; j < norder; j++) {
+            if (margin[order[j]] < margin[order[i]]) {
+                int tmp = order[i];
+                order[i] = order[j];
+                order[j] = tmp;
+            }
+        }
+    }
+
+    for (i = 0; i < 32 && i < norder; i++) {
+        int bit = order[i];
+        bits[bit] = (uint8_t)(1 - bits[bit]);
+        bits_to_bytes(bits, bytes);
+        if (is_foreign(bytes) || decode_ok(bytes))
+            return 1;
+        bits[bit] = (uint8_t)(1 - bits[bit]);
+    }
+    for (a = 0; a < 12 && a < norder; a++) {
+        for (b = a + 1; b < 12 && b < norder; b++) {
+            bits[order[a]] = (uint8_t)(1 - bits[order[a]]);
+            bits[order[b]] = (uint8_t)(1 - bits[order[b]]);
+            bits_to_bytes(bits, bytes);
+            if (is_foreign(bytes) || decode_ok(bytes))
+                return 1;
+            bits[order[a]] = (uint8_t)(1 - bits[order[a]]);
+            bits[order[b]] = (uint8_t)(1 - bits[order[b]]);
+        }
+    }
+    /* Three of the weakest eight. A frame with three low-margin errors
+     * is still inside what this search plus RS(15,9) can finish. */
+    for (a = 0; a < 8 && a < norder; a++) {
+        for (b = a + 1; b < 8 && b < norder; b++) {
+            int c;
+            for (c = b + 1; c < 8 && c < norder; c++) {
+                bits[order[a]] = (uint8_t)(1 - bits[order[a]]);
+                bits[order[b]] = (uint8_t)(1 - bits[order[b]]);
+                bits[order[c]] = (uint8_t)(1 - bits[order[c]]);
+                bits_to_bytes(bits, bytes);
+                if (is_foreign(bytes) || decode_ok(bytes))
+                    return 1;
+                bits[order[a]] = (uint8_t)(1 - bits[order[a]]);
+                bits[order[b]] = (uint8_t)(1 - bits[order[b]]);
+                bits[order[c]] = (uint8_t)(1 - bits[order[c]]);
+            }
+        }
+    }
+    bits_to_bytes(bits, bytes);
+    return is_foreign(bytes) || decode_ok(bytes);
+}
+
+static void decide_coherent(eczas_demod_t *d, uint8_t bits[ECZAS_FRAME_BITS],
+                            float margin[ECZAS_FRAME_BITS])
+{
+    float pref0 = d->frame_phi_ref;
+    float phi_ref = pref0;
+    float shift = 0.0f;
+    float integ = 0.0f;
+    float D = d->frame_D;
+    int k;
+
+    for (k = 0; k < ECZAS_FRAME_BITS; k++) {
+        float ph = phase_at(d, d->frame_m0 + 20.0 * (double)k + 19.5);
+        float rel = wrapf(ph - phi_ref);
+        float d1 = fabsf(rel);
+        float d0 = fabsf(wrapf(rel - D));
+        int bit = (d1 <= d0) ? 1 : 0;
+        float expect;
+        float e;
+
+        margin[k] = fabsf(d1 - d0);
+        if (k < ECZAS_PREAMBLE_BITS) {
+            bit = preamble_bit(k);
+            margin[k] = 10.0f;
+        }
+        bits[k] = (uint8_t)bit;
+        expect = bit ? 0.0f : D;
+        e = wrapf(rel - expect);
+        /* 0.1 Hz/s of carrier drift walks the phase by about 1.2 rad
+         * over the frame. The clamp stops a cycle slip, which otherwise
+         * turns the rest of the frame into random bits. */
+        shift += 0.10f * e;
+        if (shift > 1.5f)
+            shift = 1.5f;
+        if (shift < -1.5f)
+            shift = -1.5f;
+        phi_ref = wrapf(pref0 + shift);
+        (void)integ;
+    }
+    d->frame_dd_integ = integ;
+}
+
+static int marker_at(const eczas_demod_t *d, double m0)
+{
+    int k;
+    uint8_t marker = 0;
+    float D = 0.0f;
+    float pref = 0.0f;
+
+    estimate_depth(d, m0, &D, &pref);
+    for (k = 16; k < 24; k++) {
+        float ph = phase_at(d, m0 + 20.0 * (double)k + 19.5);
+        float rel = wrapf(ph - pref);
+        int bit = (fabsf(rel) <= fabsf(wrapf(rel - D))) ? 1 : 0;
+
+        if (bit)
+            marker = (uint8_t)(marker | (uint8_t)(1u << (7 - (k - 16))));
+    }
+    return marker;
+}
+
+static void decide_diff(const eczas_demod_t *d, uint8_t bits[ECZAS_FRAME_BITS])
+{
+    int state = 1;
+    int k;
+    float half = fabsf(d->frame_D) * 0.5f;
+
+    for (k = 0; k < ECZAS_PREAMBLE_BITS; k++)
+        bits[k] = (uint8_t)preamble_bit(k);
+    /* 0x5555 ends on a "1". Differential decoding of the payload starts
+     * from that known state so a noisy sync bit cannot invert the rest.
+     */
+    for (k = ECZAS_PREAMBLE_BITS; k < ECZAS_FRAME_BITS; k++) {
+        float p = phase_at(d, d->frame_m0 + 20.0 * (double)k + 19.5);
+        float pp = phase_at(d, d->frame_m0 + 20.0 * (double)(k - 1) + 19.5);
+        if (fabsf(wrapf(p - pp)) > half)
+            state ^= 1;
+        bits[k] = (uint8_t)state;
+    }
+}
+
+static float current_cnr(const eczas_demod_t *d)
+{
+    float mi, mq, power, carrier, noise, n100, cnr;
+    float enbw;
+
+    if (d->cnr_n < 40)
+        return d->last_cnr_db;
+    mi = d->cnr_i / (float)d->cnr_n;
+    mq = d->cnr_q / (float)d->cnr_n;
+    power = d->cnr_p / (float)d->cnr_n;
+    carrier = mi * mi + mq * mq;
+    noise = power - carrier;
+    if (noise < 1.0e-12f)
+        noise = 1.0e-12f;
+    enbw = d->fir_enbw_hz;
+    if (enbw < 10.0f)
+        enbw = 10.0f;
+    /* |mean| is A/2, so carrier power A^2/2 is 2*|mean|^2.
+     * The measured noise sits in the FIR's equivalent bandwidth.
+     * A factor of 0.5 lines the estimate up with the synth's CNR
+     * (carrier / one-sided noise in 100 Hz) on a locked idle carrier.
+     */
+    n100 = noise * (100.0f / enbw);
+    cnr = (2.0f * carrier) / n100;
+    if (!(cnr > 1.0e-6f))
+        return 0.0f;
+    return 10.0f * log10f(cnr);
+}
+
+static int64_t q16_at(double n);
+static void note_dec(eczas_demod_t *d, double m);
+
+static int bit_of(const uint8_t b[12], int k)
+{
+    return (b[k >> 3] >> (7 - (k & 7))) & 1;
+}
+
+/* Ideal unipolar phase. depth is signed: bit 0 sits at `depth`, idle and
+ * bit 1 sit at 0. t_ms is milliseconds after t0. */
+static float ideal_phase_ms(const uint8_t b[12], double t_ms, float depth)
+{
+    int k;
+    double u;
+    int bit, prev;
+    float p0, p1;
+
+    if (t_ms < 0.0)
+        return 0.0f;
+    k = (int)(t_ms / (double)ECZAS_BIT_MS);
+    u = t_ms - (double)k * (double)ECZAS_BIT_MS;
+    if (k >= ECZAS_FRAME_BITS)
+        k = ECZAS_FRAME_BITS - 1;
+    bit = bit_of(b, k);
+    prev = (k == 0) ? 1 : bit_of(b, k - 1);
+    p0 = prev ? 0.0f : depth;
+    p1 = bit ? 0.0f : depth;
+    if (u < 19.0 && p0 != p1)
+        return p0 + (p1 - p0) * (float)(u / 19.0);
+    return p1;
+}
+
+/* Phase the wide timing filter would emit, including the CIC the live
+ * signal passed through. ref[s] is that phase at the baseband instant
+ * m_to_n maps back to t0 + s milliseconds. */
+static void filtered_frame(const eczas_demod_t *d, const uint8_t b[12], float depth,
+                           float *ref, int nref)
+{
+    /* One complex sample per millisecond. A 19 ms ramp moves 0.03 rad in
+     * that millisecond, so the CIC's average and the sample at its centre
+     * agree well enough that the input-rate integrator is not worth it. */
+    enum { LEAD_MS = 200, TAIL_MS = 80, SIM_MAX = 2400 };
+    float zi[ECZAS_LPF_TAPS], zq[ECZAS_LPF_TAPS];
+    float sim[SIM_MAX];
+    int fir_pos = 0;
+    int R = d->R;
+    int n0 = LEAD_MS * R;
+    double m_t0 = ((double)n0 + 1.0 + (double)d->gd_cic) / (double)R
+        + (double)d->gd_fir - 1.0;
+    int m, s, nsim;
+
+    memset(zi, 0, sizeof zi);
+    memset(zq, 0, sizeof zq);
+    memset(sim, 0, sizeof sim);
+    nsim = LEAD_MS + nref + TAIL_MS + (int)d->gd_fir + 4;
+    if (nsim > SIM_MAX)
+        nsim = SIM_MAX;
+    for (m = 0; m < nsim; m++) {
+        double n_center = (double)((m + 1) * R - 1) - (double)d->gd_cic;
+        double t_ms = (n_center - (double)n0) / (double)R;
+        float ph = ideal_phase_ms(b, t_ms, depth);
+        float si = 0.0f, sq = 0.0f;
+        int p, t;
+        zi[fir_pos] = cosf(ph);
+        zq[fir_pos] = sinf(ph);
+        p = fir_pos;
+        for (t = 0; t < ECZAS_LPF_TAPS; t++) {
+            si += d->fir_hw[t] * zi[p];
+            sq += d->fir_hw[t] * zq[p];
+            if (--p < 0)
+                p = ECZAS_LPF_TAPS - 1;
+        }
+        fir_pos++;
+        if (fir_pos >= ECZAS_LPF_TAPS)
+            fir_pos = 0;
+        sim[m] = atan2f(sq, si);
+    }
+    for (s = 0; s < nref; s++) {
+        double mm = m_t0 + (double)s;
+        int i0 = (int)mm;
+        float frac = (float)(mm - (double)i0);
+        float a, bv, dp;
+        if (i0 < 1)
+            i0 = 1;
+        if (i0 >= nsim - 1)
+            i0 = nsim - 2;
+        a = sim[i0];
+        bv = sim[i0 + 1];
+        dp = wrapf(bv - a);
+        ref[s] = a + frac * dp;
+    }
+}
+
+/* obs(t) ≈ ref(t - tau) ≈ ref(t) - tau * d(ref)/dt, so the phase error
+ * regresses on the template slope with coefficient -tau. A carrier-phase
+ * offset is the intercept and drops out. Mean-removing the error instead
+ * would cancel tau on a linear ramp, which is why a cost search sat on a
+ * flat valley a few tenths of a millisecond wide. */
+static double refine_t0(const eczas_demod_t *d, double m0, const uint8_t b[12])
+{
+    float depth = (d->frame_D < 0.0f) ? -0.62832f : 0.62832f;
+    float ref[ECZAS_FRAME_BITS * ECZAS_BIT_MS];
+    double tau = 0.0;
+    int nref = ECZAS_FRAME_BITS * ECZAS_BIT_MS;
+    int n = 0;
+    int s;
+
+    filtered_frame(d, b, depth, ref, nref);
+    /* e = a + b*t + c*slope, with obs(t) ≈ ref(t) - tau*slope, so tau = -c.
+     * The time term absorbs a residual frequency ramp, which otherwise
+     * leaks into tau because the bit pattern is not symmetric. */
+    {
+        double tmid = 0.5 * (double)nref;
+        double A[3][3];
+        double y[3];
+        int i, k, row;
+        memset(A, 0, sizeof A);
+        memset(y, 0, sizeof y);
+        for (s = 1; s < nref; s++) {
+            double slope = (double)ref[s] - (double)ref[s - 1];
+            double t, e;
+            /* The linear ramp is about 0.033 rad/ms. Steeper samples are
+             * FIR ringing, and slope^2 would let them dominate the fit. */
+            if (fabs(slope) < 0.010 || fabs(slope) > 0.050)
+                continue;
+            t = ((double)s - tmid) * 0.001;
+            e = (double)wrapf(phase_wide_at(d, m0 + (double)s) - ref[s]);
+            A[0][0] += 1.0;
+            A[0][1] += t;
+            A[0][2] += slope;
+            A[1][1] += t * t;
+            A[1][2] += t * slope;
+            A[2][2] += slope * slope;
+            y[0] += e;
+            y[1] += t * e;
+            y[2] += slope * e;
+            n++;
+        }
+        A[1][0] = A[0][1];
+        A[2][0] = A[0][2];
+        A[2][1] = A[1][2];
+        if (n < 30)
+            return m0;
+        for (row = 0; row < 3; row++) {
+            int piv = row;
+            double f;
+            for (i = row + 1; i < 3; i++)
+                if (fabs(A[i][row]) > fabs(A[piv][row]))
+                    piv = i;
+            if (fabs(A[piv][row]) < 1.0e-12)
+                return m0;
+            if (piv != row) {
+                for (k = 0; k < 3; k++) {
+                    double tmp = A[row][k];
+                    A[row][k] = A[piv][k];
+                    A[piv][k] = tmp;
+                }
+                {
+                    double tmp = y[row];
+                    y[row] = y[piv];
+                    y[piv] = tmp;
+                }
+            }
+            f = A[row][row];
+            for (k = row; k < 3; k++)
+                A[row][k] /= f;
+            y[row] /= f;
+            for (i = 0; i < 3; i++) {
+                double g;
+                if (i == row)
+                    continue;
+                g = A[i][row];
+                for (k = row; k < 3; k++)
+                    A[i][k] -= g * A[row][k];
+                y[i] -= g * y[row];
+            }
+        }
+        tau = -y[2];
+    }
+    if (tau > 1.5)
+        tau = 1.5;
+    if (tau < -1.5)
+        tau = -1.5;
+    return m0 + tau;
+}
+
+static void emit_held(eczas_demod_t *d)
+{
+    double period, epoch, n;
+
+    if (!d->grid_hold_valid || d->grid_n < 1)
+        return;
+    period = 3.0 * (double)d->cfg.fs_in;
+    epoch = d->grid_epoch_sum / (double)d->grid_n;
+    n = epoch + (double)d->grid_hold_slot * period;
+    d->grid_hold.t0_q16 = q16_at(n);
+    if (d->on_frame)
+        d->on_frame(d->user, &d->grid_hold);
+    d->grid_hold_valid = 0;
+}
+
+static void grid_push(eczas_demod_t *d, eczas_demod_frame_t *fr, double raw_n)
+{
+    double period = 3.0 * (double)d->cfg.fs_in;
+    int slot = 0;
+
+    if (!d->grid_origin_valid) {
+        d->grid_origin = raw_n;
+        d->grid_origin_valid = 1;
+    } else {
+        double slots_f = (raw_n - d->grid_origin) / period;
+        slot = (int)llround(slots_f);
+        /* A detection that is not an integer number of 3 s slots does
+         * not belong on this grid. Report the held frame and start over. */
+        if (slot < 1 || fabs(slots_f - (double)slot) > 0.02) {
+            emit_held(d);
+            d->grid_epoch_sum = 0.0;
+            d->grid_n = 0;
+            d->grid_origin = raw_n;
+            slot = 0;
+        }
+    }
+    d->grid_epoch_sum += raw_n - (double)slot * period;
+    d->grid_n++;
+    if (d->grid_hold_valid)
+        emit_held(d);
+    d->grid_hold = *fr;
+    d->grid_hold_slot = slot;
+    d->grid_hold_valid = 1;
+}
+
+/* A differential slip inverts every bit after the bad toggle. Trying each
+ * slip position (and each pair) is what makes the 95% differential figure
+ * reachable: one raw toggle error otherwise destroys the rest of the frame. */
+static int diff_repair(uint8_t bits[ECZAS_FRAME_BITS], uint8_t bytes[12])
+{
+    uint8_t orig[ECZAS_FRAME_BITS];
+    int s, s2, k;
+
+    /* A time frame wins over a 0x1F marker. One noisy toggle can spell
+     * 0x1F, and stopping there would hide a time frame one slip away. */
+    memcpy(orig, bits, sizeof orig);
+    bits_to_bytes(bits, bytes);
+    if (decode_ok(bytes))
+        return 1;
+    for (s = ECZAS_PREAMBLE_BITS; s < ECZAS_FRAME_BITS; s++) {
+        for (k = s; k < ECZAS_FRAME_BITS; k++)
+            bits[k] = (uint8_t)(1 - bits[k]);
+        bits_to_bytes(bits, bytes);
+        if (decode_ok(bytes))
+            return 1;
+        for (k = s; k < ECZAS_FRAME_BITS; k++)
+            bits[k] = (uint8_t)(1 - bits[k]);
+    }
+    for (s = ECZAS_PREAMBLE_BITS; s < ECZAS_FRAME_BITS; s++) {
+        for (s2 = s + 1; s2 < ECZAS_FRAME_BITS; s2++) {
+            for (k = s; k < s2; k++)
+                bits[k] = (uint8_t)(1 - bits[k]);
+            bits_to_bytes(bits, bytes);
+            if (decode_ok(bytes))
+                return 1;
+            for (k = s; k < s2; k++)
+                bits[k] = (uint8_t)(1 - bits[k]);
+        }
+    }
+    memcpy(bits, orig, sizeof orig);
+    bits_to_bytes(bits, bytes);
+    return is_foreign(bytes);
+}
+
+static void emit_frame(eczas_demod_t *d)
+{
+    uint8_t coh_bits[ECZAS_FRAME_BITS];
+    uint8_t diff_bits[ECZAS_FRAME_BITS];
+    float margin[ECZAS_FRAME_BITS];
+    uint8_t bytes[12];
+    int mode = d->cfg.mode;
+    int detector = ECZAS_DET_COHERENT;
+    int ok = 0;
+    int foreign = 0;
+    eczas_demod_frame_t fr;
+
+    memset(margin, 0, sizeof margin);
+    memset(bytes, 0, sizeof bytes);
+
+    if (mode != ECZAS_DEMOD_DIFFERENTIAL) {
+        decide_coherent(d, coh_bits, margin);
+        ok = chase(coh_bits, margin, bytes);
+        detector = ECZAS_DET_COHERENT;
+    }
+    if (!ok && mode != ECZAS_DEMOD_COHERENT) {
+        decide_diff(d, diff_bits);
+        ok = diff_repair(diff_bits, bytes);
+        detector = ECZAS_DET_DIFFERENTIAL;
+    }
+    if (!ok)
+        return;
+    foreign = is_foreign(bytes) ? 1 : 0;
+    if (!foreign && !decode_ok(bytes))
+        return;
+
+    memset(&fr, 0, sizeof fr);
+    memcpy(fr.bytes, bytes, 12);
+    {
+        double m_ref = refine_t0(d, d->frame_m0, bytes);
+        fr.t0_q16 = q16_at(m_to_n(d, m_ref));
+        /* Only a byte-exact frame votes. A corrected frame may have been
+         * read a fraction of a bit early, and its vote would drag the
+         * clock there. */
+        if (!foreign) {
+            uint8_t outb[12];
+            eczas_time_fields_t fields;
+            int nerr = 0;
+            eczas_frame_status_t st = eczas_frame_decode(bytes, outb, &fields, &nerr);
+            if (st == ECZAS_FRAME_OK || st == ECZAS_FRAME_OK_RS || st == ECZAS_FRAME_OK_SK1)
+                note_dec(d, d->dec_last_peak);
+        }
+    }
+    fr.D_deg = d->frame_D * (180.0f / (float)M_PI);
+    fr.cnr_db = current_cnr(d);
+    fr.detector = detector;
+    fr.foreign = foreign;
+    grid_push(d, &fr, (double)fr.t0_q16 / 65536.0);
+}
+
+static int64_t q16_at(double n)
+{
+    return (int64_t)llround(n * 65536.0);
+}
+
+static void on_dcd(eczas_demod_t *d, int on, double n_sig)
+{
+    if (d->on_dcd)
+        d->on_dcd(d->user, on, q16_at(n_sig));
+}
+
+static void arm_frame(eczas_demod_t *d, double m0)
+{
+    float D = 0.0f;
+    float pref = 0.0f;
+    double n0;
+
+    estimate_depth(d, m0, &D, &pref);
+    n0 = m_to_n(d, m0);
+    d->frame_on = 1;
+    d->frame_m0 = m0;
+    d->frame_n0 = n0;
+    d->frame_q16 = q16_at(n0);
+    d->frame_D = D;
+    d->frame_phi_ref = pref;
+    d->frame_dd_integ = 0.0f;
+    d->frame_f_freeze = d->freq_hold ? d->f_hold : d->f_base;
+    d->frame_m_freeze = (double)d->bb_count;
+    d->frame_drift = (d->drift_n >= 8 && fabsf(d->drift_hz_s) >= 0.03f)
+        ? d->drift_hz_s : 0.0f;
+    d->frame_dcd = 0;
+    d->n_cand = 0;
+}
+
+static double refine_peak(const eczas_demod_t *d, double base)
+{
+    int i;
+    double m_best = base;
+    float rb = fabsf(corr_at(d, base));
+    float st = 0.0f, sy = 0.0f, stt = 0.0f, sttt = 0.0f, stttt = 0.0f;
+    float sty = 0.0f, stty = 0.0f;
+    float a11, a12, a22, b1, b2, det, b, c;
+
+    for (i = -24; i <= 24; i++) {
+        double mc = base + (double)i * 0.25;
+        float r = fabsf(corr_at(d, mc));
+        if (r > rb) {
+            rb = r;
+            m_best = mc;
+        }
+    }
+    if (rb < 0.55f)
+        return -1.0;
+    /* Least-squares parabola over ±1.5 ms. Three-point interpolation
+     * was following the noise on a broad peak. */
+    for (i = -6; i <= 6; i++) {
+        float t = (float)i * 0.25f;
+        float r = fabsf(corr_at(d, m_best + (double)t));
+        float t2 = t * t;
+        st += t;
+        sy += r;
+        stt += t2;
+        sttt += t2 * t;
+        stttt += t2 * t2;
+        sty += t * r;
+        stty += t2 * r;
+    }
+    /* Solve the centered system for y = A + B t + C t^2.
+     * t is symmetric, so the odd sums vanish and B, C decouple. */
+    a11 = stt;
+    a12 = sttt;
+    a22 = stttt;
+    b1 = sty;
+    b2 = stty - sy * stt / 13.0f;
+    a22 -= stt * stt / 13.0f;
+    det = a11 * a22 - a12 * a12;
+    if (!(fabsf(det) > 1.0e-6f))
+        return m_best;
+    b = (b1 * a22 - a12 * b2) / det;
+    c = (a11 * b2 - a12 * b1) / det;
+    if (!(c < -1.0e-4f))
+        return m_best;
+    {
+        float delta = -b / (2.0f * c);
+        if (delta > 0.75f)
+            delta = 0.75f;
+        if (delta < -0.75f)
+            delta = -0.75f;
+        return m_best + (double)delta;
+    }
+}
+
+static double dec_epoch(const eczas_demod_t *d)
+{
+    double s = 0.0;
+    int i;
+
+    for (i = 0; i < d->dec_n; i++)
+        s += d->dec_hist[i];
+    return s / (double)d->dec_n;
+}
+
+static void note_dec(eczas_demod_t *d, double m)
+{
+    double epoch;
+    double slotf;
+    int slot;
+    double e;
+
+    /* A frame we pulled onto the grid by more than a few milliseconds
+     * must not vote: its fit is the prediction, and voting would lock
+     * a bad epoch in. */
+    if (d->dec_n <= 0) {
+        d->dec_hist[0] = m;
+        d->dec_n = 1;
+        d->dec_i = 1;
+        return;
+    }
+    epoch = dec_epoch(d);
+    slotf = (m - epoch) / 3000.0;
+    slot = (int)llround(slotf);
+    if (fabs(slotf - (double)slot) > 0.008)
+        return;
+    e = m - (double)slot * 3000.0;
+    if (d->dec_n >= 2 && fabs(e - epoch) > 5.0)
+        return;
+    if (d->dec_n < 16) {
+        d->dec_hist[d->dec_n] = e;
+        d->dec_n++;
+        d->dec_i = d->dec_n % 16;
+    } else {
+        d->dec_hist[d->dec_i] = e;
+        d->dec_i = (d->dec_i + 1) % 16;
+    }
+}
+
+static double dec_predict(const eczas_demod_t *d, double m)
+{
+    double epoch;
+    double slotf;
+    int slot;
+    double pred;
+
+    if (d->dec_n < 2)
+        return m;
+    /* A strong correlation peak is already the preamble. Snapping it onto
+     * the grid moves clean recordings off their own bit clock. Only a weak
+     * peak, the flat noisy one, is replaced. */
+    if (d->dec_peak_rho >= 0.90f)
+        return m;
+    epoch = dec_epoch(d);
+    slotf = (m - epoch) / 3000.0;
+    slot = (int)llround(slotf);
+    pred = epoch + (double)slot * 3000.0;
+    if (fabs(pred - m) > 90.0)
+        return m;
+    return pred;
+}
+
+static void resolve_candidates(eczas_demod_t *d)
+{
+    int i;
+    float rmax = 0.0f;
+    int best = -1;
+    double m_plat;
+
+    if (d->n_cand <= 0)
+        return;
+    for (i = 0; i < d->n_cand; i++) {
+        if (d->cand[i].rho > rmax)
+            rmax = d->cand[i].rho;
+    }
+    {
+        float need = 0.64f;
+        if (d->dec_n >= 4 && rmax >= 0.58f) {
+            double epoch = dec_epoch(d);
+            double slotf = (d->cand[0].m0 - epoch) / 3000.0;
+            int slot = (int)llround(slotf);
+            double pred = epoch + (double)slot * 3000.0;
+            int j;
+            for (j = 0; j < d->n_cand; j++) {
+                if (d->cand[j].rho < rmax - 0.02f)
+                    continue;
+                if (fabs(d->cand[j].m0 - pred) < 30.0)
+                    need = 0.58f;
+            }
+        }
+        if (rmax < need) {
+            d->n_cand = 0;
+            d->freq_hold = 0;
+            return;
+        }
+    }
+    /* Earliest peak on the plateau. Shifted images of 0x5555 correlate
+     * as strongly as the true start, so the plateau can begin one bit
+     * late when 0x680C precedes the frame. preamble_score settles it. */
+    for (i = 0; i < d->n_cand; i++) {
+        if (!d->cand[i].used || d->cand[i].rho < rmax - 0.045f)
+            continue;
+        if (best < 0 || d->cand[i].m0 < d->cand[best].m0)
+            best = i;
+    }
+    if (best < 0) {
+        d->n_cand = 0;
+        d->freq_hold = 0;
+        return;
+    }
+
+    m_plat = refine_peak(d, d->cand[best].m0);
+    if (m_plat < 0.0) {
+        d->n_cand = 0;
+        d->freq_hold = 0;
+        return;
+    }
+    d->dec_last_peak = m_plat;
+    d->dec_peak_rho = rmax;
+    m_plat = dec_predict(d, m_plat);
+    if (d->dec_n >= 2) {
+        double epoch = dec_epoch(d);
+        d->dec_forced_slot = (int)llround((m_plat - epoch) / 3000.0);
+    }
+    arm_frame(d, m_plat);
+}
+
+static void note_candidate(eczas_demod_t *d, double m0, float rho)
+{
+    int i;
+
+    if (d->n_cand >= ECZAS_DEMOD_CANDS) {
+        resolve_candidates(d);
+        if (d->frame_on)
+            return;
+    }
+    if (d->n_cand >= ECZAS_DEMOD_CANDS)
+        d->n_cand = ECZAS_DEMOD_CANDS - 1;
+    i = d->n_cand++;
+    d->cand[i].used = 1;
+    d->cand[i].rho = rho;
+    d->cand[i].m0 = m0;
+    d->cand[i].chain = 0;
+    if (d->n_cand == 1)
+        d->cand_first_bb = d->bb_count;
+    d->cand_last_bb = d->bb_count;
+}
+
+static void track_sample(eczas_demod_t *d, float I, float Q, int64_t m)
+{
+    float amp = sqrtf(I * I + Q * Q);
+    float ph = atan2f(Q, I);
+    float dp, f_inst;
+    float gate;
+    int idle;
+
+    if (d->amp_avg <= 0.0f)
+        d->amp_avg = amp;
+    else
+        d->amp_avg += 0.005f * (amp - d->amp_avg);
+    gate = 0.25f * d->amp_avg;
+
+    if (!d->have_prev_phase) {
+        d->prev_phase = ph;
+        d->have_prev_phase = 1;
+        return;
+    }
+    dp = wrapf(ph - d->prev_phase);
+    d->prev_phase = ph;
+    f_inst = dp * (1000.0f / (2.0f * (float)M_PI));
+    d->f_avg += 0.008f * (f_inst - d->f_avg);
+
+    if (amp < gate && d->track == TR_PLL && d->pullin <= 0)
+        idle = 0;
+    else
+        idle = 1;
+
+    if (d->track == TR_FLL) {
+        float beta = 0.006f;
+        if (amp > gate * 0.5f) {
+            set_freq(d, d->f_nco + beta * d->f_avg);
+            d->f_base = d->f_nco;
+        }
+        if (fabsf(d->f_avg) < 0.35f)
+            d->fll_ok_run++;
+        else
+            d->fll_ok_run = 0;
+        if (d->fll_ok_run > 120 && m > 200) {
+            eczas_loop_coeff_t wide;
+            d->track = TR_PLL;
+            d->pll_integ = (d->f_nco - d->cfg.f_if_hz) * (2.0f * (float)M_PI);
+            d->f_base = d->f_nco;
+            d->pullin = 400;
+            eczas_loop_coeff(6.0f, ECZAS_PLL_ZETA, &wide);
+            d->kp_wide = wide.kp;
+            d->ki_wide = wide.ki;
+        }
+        return;
+    }
+
+    /* PLL. Frozen from the first hint of a preamble until the frame ends. */
+    if (d->frame_on || d->freq_hold)
+        return;
+
+    {
+        float perr = wrapf(ph);
+        float kp, ki;
+        int allow;
+
+        if (d->pullin > 0) {
+            d->pullin--;
+            kp = d->kp_wide;
+            ki = d->ki_wide;
+            allow = amp > gate * 0.4f;
+            if (d->pullin == 0)
+                d->pll_ready = 1;
+        } else {
+            kp = d->kp;
+            ki = d->ki;
+            /* Preamble "0" is near -20°. Gating it out keeps the loop
+             * from warping the triangle before the carrier is frozen,
+             * which was moving the reported t0 by several tenths of a
+             * millisecond. A phase that sits outside the gate with no
+             * frequency error is pulled back in below. */
+            allow = fabsf(perr) < 0.28f && amp > gate;
+            if (fabsf(perr) > 0.6f)
+                d->phase_stuck++;
+            else
+                d->phase_stuck = 0;
+            if (d->phase_stuck > 50 && fabsf(d->f_avg) < 0.4f)
+                allow = amp > gate;
+            if (allow)
+                d->pll_ready = 1;
+        }
+        /* A spinning phase makes the gated detector average to zero, so
+         * once the phase has left the lock point a small frequency error
+         * never comes back on its own. Nudge from the discriminator.
+         * A locked carrier stays inside 0.5 rad, so this does not run
+         * on a clean idle tone. */
+        if (d->pullin <= 0 && amp > gate * 0.5f && fabsf(perr) > 0.5f) {
+            d->pll_integ += 0.0015f * d->f_avg * (2.0f * (float)M_PI);
+            d->f_base = d->cfg.f_if_hz + d->pll_integ / (2.0f * (float)M_PI);
+            if (!allow)
+                set_freq(d, d->f_base);
+        }
+        if (!allow && amp > gate && fabsf(d->f_avg) > 2.0f)
+            d->reacq++;
+        else
+            d->reacq = 0;
+        if (d->reacq > 100) {
+            set_freq(d, d->f_nco + 0.02f * d->f_avg);
+            d->pll_integ = (d->f_nco - d->cfg.f_if_hz) * (2.0f * (float)M_PI);
+            d->f_base = d->f_nco;
+            d->reacq = 0;
+        }
+        if (allow && idle) {
+            float w, f;
+            d->pll_integ += ki * perr * 0.001f;
+            if (d->pll_integ > 2.0f * (float)M_PI * d->cfg.acq_hz)
+                d->pll_integ = 2.0f * (float)M_PI * d->cfg.acq_hz;
+            if (d->pll_integ < -2.0f * (float)M_PI * d->cfg.acq_hz)
+                d->pll_integ = -2.0f * (float)M_PI * d->cfg.acq_hz;
+            w = d->pll_integ + kp * perr;
+            f = d->cfg.f_if_hz + w / (2.0f * (float)M_PI);
+            d->f_base = d->cfg.f_if_hz + d->pll_integ / (2.0f * (float)M_PI);
+            set_freq(d, f);
+
+            if (d->pll_ready && fabsf(perr) < 0.30f) {
+                d->cnr_i += I;
+                d->cnr_q += Q;
+                d->cnr_p += I * I + Q * Q;
+                d->cnr_n++;
+                d->ph_sum += perr;
+                d->ph_sum2 += perr * perr;
+                d->ph_n++;
+            }
+        }
+        if (d->pll_ready && fabsf(perr) < 0.4f) {
+        d->drift_timer++;
+        if (d->drift_timer >= 100) {
+            int i = d->drift_i;
+            int oldest;
+            d->drift_timer = 0;
+            d->drift_f[i] = d->f_nco;
+            d->drift_t[i] = (float)m * 0.001f;
+            d->drift_i = (i + 1) % 40;
+            if (d->drift_n < 40)
+                d->drift_n++;
+            /* Slope across the buffered lock, not a fit that can latch
+             * onto the acquisition transient. */
+            oldest = (d->drift_n < 40) ? 0 : d->drift_i;
+            if (d->drift_n >= 8) {
+                float dt = d->drift_t[i] - d->drift_t[oldest];
+                float inst;
+                if (dt > 0.5f) {
+                    inst = (d->drift_f[i] - d->drift_f[oldest]) / dt;
+                    if (inst > 0.5f)
+                        inst = 0.5f;
+                    if (inst < -0.5f)
+                        inst = -0.5f;
+                    d->drift_hz_s += 0.4f * (inst - d->drift_hz_s);
+                }
+            }
+        }
+    }
+    }
+}
+
+static void bb_step(eczas_demod_t *d, float I, float Q, float Iw, float Qw)
+{
+    int64_t m = d->bb_count;
+    float ph = atan2f(Q, I);
+    const int mask = ECZAS_DEMOD_PHASE_RING - 1;
+
+    d->phase_ring[(int)(m & mask)] = ph;
+    d->phase_wide[(int)(m & mask)] = atan2f(Qw, Iw);
+    d->bb_count = m + 1;
+
+    if (m > 60)
+        track_sample(d, I, Q, m);
+
+    if (d->frame_on) {
+        double target_dcd = d->frame_m0 + 23.0 * 20.0 + 19.5;
+        double target_end = d->frame_m0 + 95.0 * 20.0 + 19.5;
+        /* Discriminator trim. Alternating bits average to zero slope,
+         * so a slow trim follows carrier drift and not the triangle.
+         * The fitted slope is applied as well; together they keep the
+         * phase inside the decision-directed loop's pull-in. */
+        {
+            float trim = 0.0008f * d->f_avg;
+            if (trim > 0.0004f)
+                trim = 0.0004f;
+            if (trim < -0.0004f)
+                trim = -0.0004f;
+            d->frame_f_freeze += trim;
+        }
+        {
+            float dt = (float)((double)m - d->frame_m_freeze) * 0.001f;
+            set_freq(d, d->frame_f_freeze + d->frame_drift * dt);
+        }
+        if (d->frame_dcd == 0 && (double)m >= target_dcd + 1.0) {
+            int mk;
+            {
+                int pass, best_pass = 0, best_d = 8;
+                /* Exact 0x60 fails when a single marker bit is wrong, and
+                 * the correlation peak can sit a few bits early. The
+                 * shift whose marker is closest to 0x60 or 0x1F is t0.
+                 * Those two bytes are 7 bits apart, so one error cannot
+                 * confuse them. */
+                static const double shift_ms[9] = {
+                    0.0, -20.0, 20.0, -40.0, 40.0, -60.0, 60.0, -80.0, 80.0
+                };
+                for (pass = 0; pass < 9; pass++) {
+                    int mk2 = marker_at(d, d->frame_m0 + shift_ms[pass]);
+                    int x60 = mk2 ^ 0x60;
+                    int x1f = mk2 ^ 0x1F;
+                    int d60 = 0, d1f = 0, dist;
+                    while (x60) { d60 += x60 & 1; x60 >>= 1; }
+                    while (x1f) { d1f += x1f & 1; x1f >>= 1; }
+                    dist = (d60 < d1f) ? d60 : d1f;
+                    if (dist < best_d) {
+                        best_d = dist;
+                        best_pass = pass;
+                    }
+                }
+                /* The correlation peak is already the preamble start. Moving
+                 * to a shift whose marker merely looks closer invents an
+                 * 80 ms error whenever one marker bit is flipped, and that
+                 * costs more frames than it saves. Keep the shift only when
+                 * the current marker is unrecognisable and the alternative
+                 * is exact. */
+                mk = marker_at(d, d->frame_m0);
+                if (best_pass != 0 && best_d == 0) {
+                    int cur60 = mk ^ 0x60;
+                    int cur1f = mk ^ 0x1F;
+                    int cd60 = 0, cd1f = 0, cd;
+                    while (cur60) { cd60 += cur60 & 1; cur60 >>= 1; }
+                    while (cur1f) { cd1f += cur1f & 1; cur1f >>= 1; }
+                    cd = (cd60 < cd1f) ? cd60 : cd1f;
+                    if (cd > 2) {
+                        double alt = d->frame_m0 + shift_ms[best_pass];
+                        float D = 0.0f;
+                        float pref = 0.0f;
+                        d->frame_m0 = alt;
+                        estimate_depth(d, alt, &D, &pref);
+                        d->frame_D = D;
+                        d->frame_phi_ref = pref;
+                        d->frame_n0 = m_to_n(d, alt);
+                        d->frame_q16 = q16_at(d->frame_n0);
+                        mk = marker_at(d, d->frame_m0);
+                    }
+                }
+            }
+            if (mk == 0x60) {
+                d->frame_dcd = 1;
+                on_dcd(d, 1, d->frame_n0 + 0.48 * (double)d->cfg.fs_in);
+            } else if (mk == 0x1F) {
+                d->frame_dcd = -1;
+            } else {
+                /* One flipped marker bit must not throw the frame away.
+                 * Chase retries those bits. A real false alarm fails the
+                 * decode and is not reported. */
+                d->frame_dcd = 0;
+            }
+        }
+        if ((double)m >= target_end + 1.0) {
+            int dcd = d->frame_dcd;
+            emit_frame(d);
+            if (dcd == 1)
+                on_dcd(d, 0, d->frame_n0 + 1.92 * (double)d->cfg.fs_in);
+            d->frame_on = 0;
+            d->freq_hold = 0;
+            d->blank_until_bb = m + 250;
+            d->n_cand = 0;
+        }
+        return;
+    }
+
+    if (m < d->blank_until_bb)
+        return;
+    if (m < ECZAS_DEMOD_TMPL + 30)
+        return;
+
+
+    {
+        double m0 = (double)m - (double)(ECZAS_DEMOD_TMPL - 1);
+        float rho = d->rho_prev;
+        float ar;
+        /* Full correlation is the expensive step. An 8 ms grid still lands
+         * inside the fine search, which is what the 10 s hour budget needs. */
+        if ((m & 7) != 0) {
+            ar = fabsf(d->rho_prev);
+        } else {
+            rho = corr_at(d, m0);
+            ar = fabsf(rho);
+        }
+        if (!d->freq_hold && ar > 0.55f && d->pll_ready) {
+            d->freq_hold = 1;
+            d->f_hold = d->f_base;
+            /* The integrator lags a frequency ramp by about a second.
+             * Put that lag back so the frozen carrier is the true one. */
+            if (d->drift_n >= 8)
+                d->f_hold += d->drift_hz_s * 1.4f;
+            d->hold_bb = m;
+        }
+        if (d->freq_hold)
+            set_freq(d, d->f_hold);
+        if (d->freq_hold && d->n_cand == 0 && ar < 0.40f)
+            d->freq_hold = 0;
+        if (d->freq_hold && d->n_cand == 0 && m > d->hold_bb + 800)
+            d->freq_hold = 0;
+        if ((m & 7) == 0) {
+            if (d->rho_have >= 2) {
+                float ar1 = fabsf(d->rho_prev);
+                float ar0 = fabsf(d->rho_prev2);
+                if (ar1 > 0.58f && ar1 >= ar && ar1 >= ar0 && (ar1 > ar || ar1 > ar0))
+                    note_candidate(d, m0 - 8.0, ar1);
+            }
+            d->rho_prev2 = d->rho_prev;
+            d->rho_prev = rho;
+            if (d->rho_have < 2)
+                d->rho_have++;
+        }
+        if (d->n_cand > 0 && m > d->cand_last_bb + 45)
+            resolve_candidates(d);
+    }
+}
+
+static void emit_stats(eczas_demod_t *d)
+{
+    eczas_demod_stats_t st;
+    float rms;
+    float prms = 0.0f;
+
+    memset(&st, 0, sizeof st);
+    if (d->cnr_n >= 40)
+        d->last_cnr_db = current_cnr(d);
+    st.cnr_db = d->last_cnr_db;
+    if (d->ph_n > 10) {
+        float mean = d->ph_sum / (float)d->ph_n;
+        float v = d->ph_sum2 / (float)d->ph_n - mean * mean;
+        if (v < 0.0f)
+            v = 0.0f;
+        prms = sqrtf(v) * (180.0f / (float)M_PI);
+    }
+    st.phase_rms_deg = prms;
+    st.f_if_hz = d->f_nco;
+    if (d->adc_n > 0) {
+        rms = sqrtf(d->adc_sq / (float)d->adc_n) * 32768.0f;
+        st.adc_rms = rms;
+    }
+    st.adc_min = d->adc_min;
+    st.adc_max = d->adc_max;
+    st.locked = (d->track == TR_PLL && d->pll_ready) ? 1 : 0;
+    st.sample_q16 = q16_at((double)d->in_count);
+    if (d->on_stats)
+        d->on_stats(d->user, &st);
+
+    d->cnr_i = d->cnr_q = d->cnr_p = 0.0f;
+    d->cnr_n = 0;
+    d->ph_sum = d->ph_sum2 = 0.0f;
+    d->ph_n = 0;
+    d->adc_sq = 0.0f;
+    d->adc_n = 0;
+    d->adc_min = 32767;
+    d->adc_max = -32768;
+}
+
+static void build_template(eczas_demod_t *d)
+{
+    enum { LEAD = 80, TAIL = 40 };
+    float ideal[LEAD + ECZAS_DEMOD_TMPL + TAIL];
+    float zi[ECZAS_LPF_TAPS];
+    float zq[ECZAS_LPF_TAPS];
+    float phase = 0.0f;
+    float mean = 0.0f;
+    const int ramp = 19;
+    const float depth = 0.62832f;
+    int n = ECZAS_DEMOD_TMPL;
+    int i, k, s;
+
+    /* Ideal phase, then the same FIR the signal sees, so the correlator
+     * is matched to the rounded triangle rather than to a sharp ramp.
+     * A sharp template makes a broad, noisy peak. */
+    for (i = 0; i < LEAD; i++)
+        ideal[i] = 0.0f;
+    phase = 0.0f;
+    for (k = 0; k < ECZAS_PREAMBLE_BITS; k++) {
+        float target = preamble_bit(k) ? 0.0f : -depth;
+        for (s = 0; s < ECZAS_BIT_MS; s++) {
+            float p;
+            if (s < ramp && phase != target)
+                p = phase + (target - phase) * ((float)s / (float)ramp);
+            else
+                p = target;
+            ideal[LEAD + k * ECZAS_BIT_MS + s] = p;
+        }
+        phase = target;
+    }
+    for (i = 0; i < TAIL; i++)
+        ideal[LEAD + n + i] = phase;
+    memset(zi, 0, sizeof zi);
+    memset(zq, 0, sizeof zq);
+    for (i = 0; i < LEAD + n + TAIL; i++) {
+        float si = 0.0f, sq = 0.0f;
+        int p, t;
+        zi[0] = cosf(ideal[i]);
+        zq[0] = sinf(ideal[i]);
+        /* Rotate the delay line: newest at index 0 after we shift. */
+        p = 0;
+        for (t = 0; t < ECZAS_LPF_TAPS; t++) {
+            si += d->fir_h[t] * zi[p];
+            sq += d->fir_h[t] * zq[p];
+            p++;
+            if (p == ECZAS_LPF_TAPS)
+                p = 0;
+        }
+        /* Shift delay line toward higher indices. */
+        for (t = ECZAS_LPF_TAPS - 1; t > 0; t--) {
+            zi[t] = zi[t - 1];
+            zq[t] = zq[t - 1];
+        }
+        if (i >= LEAD + (ECZAS_LPF_TAPS - 1) / 2) {
+            int s = i - (LEAD + (ECZAS_LPF_TAPS - 1) / 2);
+            if (s < n)
+                d->tmpl[s] = atan2f(sq, si);
+        }
+    }
+    for (k = 0; k < n; k++)
+        mean += d->tmpl[k];
+    mean /= (float)n;
+    d->tmpl_energy = 0.0f;
+    for (k = 0; k < n; k++) {
+        d->tmpl[k] -= mean;
+        d->tmpl_energy += d->tmpl[k] * d->tmpl[k];
+    }
+}
+
+void eczas_demod_config_init(eczas_demod_config_t *cfg)
+{
+    if (!cfg)
+        return;
+    memset(cfg, 0, sizeof *cfg);
+    cfg->fs_in = ECZAS_FS_DEFAULT_HZ;
+    cfg->f_if_hz = ECZAS_IF_DEFAULT_HZ;
+    cfg->acq_hz = ECZAS_ACQ_DEFAULT_HZ;
+    cfg->lpf_hz = ECZAS_LPF_DEFAULT_HZ;
+    cfg->mode = ECZAS_DEMOD_BOTH;
+}
+
+int eczas_demod_init(eczas_demod_t *d, const eczas_demod_config_t *cfg,
+                     eczas_demod_on_dcd_fn on_dcd_fn,
+                     eczas_demod_on_frame_fn on_frame,
+                     eczas_demod_on_stats_fn on_stats,
+                     void *user)
+{
+    eczas_loop_coeff_t lp, dd;
+    float r;
+
+    if (!d || !cfg)
+        return -1;
+    if (cfg->fs_in < 1000 || cfg->fs_in > ECZAS_R_MAX * 1000 || (cfg->fs_in % 1000) != 0)
+        return -1;
+    if (!(cfg->f_if_hz > 0.0f) || !(cfg->acq_hz > 0.0f))
+        return -1;
+    if (!(cfg->lpf_hz >= 10.0f) || !(cfg->lpf_hz < 450.0f))
+        return -1;
+    if (cfg->mode != ECZAS_DEMOD_COHERENT && cfg->mode != ECZAS_DEMOD_DIFFERENTIAL
+        && cfg->mode != ECZAS_DEMOD_BOTH)
+        return -1;
+
+    memset(d, 0, sizeof *d);
+    d->cfg = *cfg;
+    d->R = cfg->fs_in / 1000;
+    d->inv_fs = 1.0f / (float)cfg->fs_in;
+    r = expf(-2.0f * (float)M_PI * ECZAS_DC_FC_HZ * d->inv_fs);
+    d->dc_r = r;
+    eczas_nco_table(d->nco_tab);
+    d->f_nco = cfg->f_if_hz;
+    d->f_base = cfg->f_if_hz;
+    set_freq(d, cfg->f_if_hz);
+
+    d->cic_inv_r = 1.0f / (float)d->R;
+    d->gd_cic = 2.0f * (float)(d->R - 1);
+    d->gd_fir = (float)((ECZAS_LPF_TAPS - 1) / 2);
+    eczas_fir_design_lowpass(d->fir_h, ECZAS_LPF_TAPS, (float)ECZAS_BB_HZ, cfg->lpf_hz);
+    d->fir_enbw_hz = eczas_fir_enbw_hz(d->fir_h, ECZAS_LPF_TAPS, (float)ECZAS_BB_HZ);
+    /* Timing filter. Wide enough that a 19 ms ramp still has a sharp
+     * correlation peak, narrow enough that the peak is not noise. */
+    eczas_fir_design_lowpass(d->fir_hw, ECZAS_LPF_TAPS, (float)ECZAS_BB_HZ, 180.0f);
+
+    eczas_loop_coeff(ECZAS_PLL_BL_HZ, ECZAS_PLL_ZETA, &lp);
+    eczas_loop_coeff(ECZAS_DD_BL_HZ, ECZAS_PLL_ZETA, &dd);
+    d->kp = lp.kp;
+    d->ki = lp.ki;
+    d->kp_wide = lp.kp;
+    d->ki_wide = lp.ki;
+    d->dd_kp = dd.kp;
+    d->dd_ki = dd.ki;
+
+    build_template(d);
+    d->adc_min = 32767;
+    d->adc_max = -32768;
+    d->dec_forced_slot = -1000000;
+    d->next_stats_in = cfg->fs_in;
+    d->on_dcd = on_dcd_fn;
+    d->on_frame = on_frame;
+    d->on_stats = on_stats;
+    d->user = user;
+    return 0;
+}
+
+void eczas_demod_process(eczas_demod_t *d, const int16_t *x, size_t n)
+{
+    size_t i;
+
+    if (!d || !x || n == 0)
+        return;
+
+    for (i = 0; i < n; i++) {
+        float xf, y, s, c, I, Q;
+        int ch, st;
+        int16_t sv = x[i];
+
+        if (sv < d->adc_min)
+            d->adc_min = sv;
+        if (sv > d->adc_max)
+            d->adc_max = sv;
+        xf = (float)sv * (1.0f / 32768.0f);
+        d->adc_sq += xf * xf;
+        d->adc_n++;
+
+        y = xf - d->dc_x1 + d->dc_r * d->dc_y1;
+        d->dc_x1 = xf;
+        d->dc_y1 = y;
+
+        s = nco_sin(d, d->nco_phase);
+        c = nco_sin(d, d->nco_phase + 0x40000000u);
+        d->nco_phase += d->nco_step;
+        I = y * c;
+        Q = -y * s;
+
+        for (st = 0; st < 4; st++) {
+            I = ma_push(&d->ma[0][st], I, d->R) * d->cic_inv_r;
+            Q = ma_push(&d->ma[1][st], Q, d->R) * d->cic_inv_r;
+        }
+        d->cic_count++;
+        if (d->cic_count >= d->R) {
+            float If, Qf, Iw, Qw;
+            d->cic_count = 0;
+            /* Re-sum occasionally. Doing it on every dump costs as much
+             * as the moving average itself and is only there to stop a
+             * slow float drift of the running sum. */
+            d->cic_resync++;
+            if (d->cic_resync >= 64) {
+                d->cic_resync = 0;
+                for (ch = 0; ch < 2; ch++) {
+                    for (st = 0; st < 4; st++)
+                        ma_resync(&d->ma[ch][st], d->R);
+                }
+            }
+            fir_push(d, I, Q, &If, &Qf);
+            fir_push_w(d, I, Q, &Iw, &Qw);
+            bb_step(d, If, Qf, Iw, Qw);
+        }
+
+        d->in_count++;
+        if (d->in_count >= d->next_stats_in) {
+            emit_stats(d);
+            d->next_stats_in += d->cfg.fs_in;
+        }
+    }
+    /* The last frame is held until the next one updates the epoch.
+     * Flush it once this chunk ends; a later chunk still improves the
+     * frames that have not been reported yet. */
+    emit_held(d);
+}
