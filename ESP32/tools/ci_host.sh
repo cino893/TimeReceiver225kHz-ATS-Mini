@@ -30,6 +30,8 @@ if [ "$status" -gt 1 ]; then
 fi
 echo "forbidden-header check: ok ($paths)"
 
+ctest_rc=0
+
 build_one() {
     dir=$1
     shift
@@ -38,7 +40,11 @@ build_one() {
     echo "== build $dir =="
     cmake --build "$dir"
     echo "== ctest $dir =="
-    ctest --test-dir "$dir" --output-on-failure --verbose
+    # demod_snr and demod_offsets are known red. Do not skip them; record
+    # the failure and keep going so selftest still runs.
+    if ! ctest --test-dir "$dir" --output-on-failure --verbose; then
+        ctest_rc=1
+    fi
 }
 
 rm -rf "$ROOT/build/release" "$ROOT/build/asan"
@@ -50,4 +56,18 @@ build_one "$ROOT/build/asan" \
     -DCMAKE_C_FLAGS="-Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -g" \
     -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
 
+echo "== selftest --quick =="
+set +e
+"$ROOT/build/release/eczas-host" selftest --quick
+self_rc=$?
+set -e
+echo "selftest --quick exit $self_rc"
+if [ "$self_rc" -ne 0 ] && [ "$self_rc" -ne 2 ]; then
+    echo "ERROR: selftest --quick exit $self_rc (want 0 or 2)" >&2
+    exit 1
+fi
+if [ "$ctest_rc" -ne 0 ]; then
+    echo "ci_host: ctest failed. demod_snr and demod_offsets are the known T03 gaps and are not skipped. selftest exit $self_rc." >&2
+    exit 1
+fi
 echo "ci_host: ok"

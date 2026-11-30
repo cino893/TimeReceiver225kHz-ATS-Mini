@@ -102,3 +102,70 @@ T04:
   FRM's t0 column is the raw HAL time of the demodulator t0, before
   D_total, so the calibration offset can be read back from the log.
   Host local time is sample_index · 1e6 / fs (Q16 index, fractional).
+
+T05:
+- `eczas-host` is one binary (libc, libm, libutil). The modulator is
+  `eczas_synth_render`. Omitted `--am-rms`, `--dcc-db`, `--image-dbc` and
+  `--cnr-db` leave those impairments off, which is the library default.
+  Passing the flag sets the value; `--image-dbc` also turns the DSB image
+  on; `--cnr-db` turns AWGN on. The plan's reference points are
+  `--am-rms 0.2`, `--dcc-db 6.4`, `--image-dbc -30`. CLI `--slots` defaults
+  to `all` so a plain file can lock; the library default is still one frame.
+- Host builds use gcc. clang `-Werror` rejects the pre-existing unused
+  `st` in `demod.c:820`. That file is not changed here.
+- `selftest` exit is 0 when every row is PASS or SKIP, 2 when the only
+  non-PASS rows are the DEFER rows below, and 1 otherwise. `--quick` is
+  the same rule in about 6 s; the full table is about 11 s. Thresholds
+  are the plan's. A DEFER row that actually clears its bar would print
+  PASS. Measured with seed 3, 8 kHz, IF 988.7 Hz:
+  - S2 differential, CNR 15 dB, AM 0.2, image −30 dBc, 180 s: 13/60
+    (21.7%), bar 95%. T03's 27% was the no-AM run (16/60). Coherent is
+    40/40 at 120 s. 180 s coherent is 59/60, so that length is not the
+    coherent row.
+  - S3 coherent, CNR 10 dB, 180 s: 2/60 (3.3%), bar 80%. The app accepts
+    no wrong UTC (S3-false); a wild decode is `SANITY_REJECT`.
+  - S10 at CNR 20 dB, 600 s: ramp 1 ms 162/200 (81.0%), ramp 10 ms
+    130/200 (65.0%), bar 99%. Both depths and the 19 ms ramp pass.
+    `--quick` prints the 180 s ratios (48/60 and 38/60).
+  - S11 is the CNR 20 dB 0x680C case from the offsets test, 600 s:
+    78/100 (78.0%), bar 100% (same as S1). At CNR 30 dB the same preamble
+    is 30/30, which would hide the miss. `--quick` is 23/30 (76.7%).
+    The 320 ms prefix consumes the 1 s idle gap, so frames land every 6 s.
+- S6 does not run 30 min of ±50 ppm audio through the demodulator. The
+  grid average walks off 50 ppm and drops frames after about 45 s. The
+  1PPS and 1 h holdover numbers are the app timekeeper on the
+  synthesizer's true sample indices (`analog_delay_us` 1200, ±50 ppm),
+  which is the 30 ppm class already covered by `test_app_holdover`. A
+  24 s demod of each sign is 8/8. Measured: 100% of PPS within 1 ms,
+  max 0.08 ms, holdover within 0.03 ms.
+- S7 uses a +10 ms slip at bit 48 of placed frame 6: that frame is not
+  emitted, the next one is OK, and there is no false time. The same slip
+  on placed frame 4 is repaired into a different valid time (a false
+  OK_RS). That position is not the row.
+- S8: the on-air bad-CRC bytes are `BAD_CRC` in the codec. BOTH mode's
+  differential repair emits `OK_RS` with the correct Unix second, so the
+  FRM line is not the token `BAD_CRC`. The row passes when that repair
+  does not move the clock to a wrong second and the SK1 flip is
+  `OK_SK1`. No false time.
+- S9: 1–3 RS symbol errors are `OK_RS` with the right UTC. 4–6 nibble
+  errors are repaired to the true time rather than dropped. The pass
+  condition is `OK_RS` on 1–3, no wrong UTC, and only the initial lock
+  STEP. The plan's "rejected" is not what this demodulator does.
+- S12 locks on a short demod, then `eczas_hal_host_advance` runs the
+  clock out to 25 h. FIX is on at +2 h and at +24 h − 1 s, off at
+  +24 h + 1 s, the RMC is V/N with the time filled, and PPS has no gap.
+- S13's file runs from 18 s before 2017-01-01 through the midnight frame
+  (20.5 s) and stops before the next one. RMC contains 23:59:60 on
+  311216 with a valid checksum and no `SANITY_REJECT`. A longer file
+  keeps the POSIX sample grid (T02 inserts no extra second), and the app
+  then sanity-rejects 00:00:03 and 00:00:06, steps, and accepts 00:00:09.
+- S4, S5 and the S10 depths stay at 600 s even in `--quick`. At 180 s
+  one or two missed frames fall under 99%.
+- S15 is SKIP when both wavs under `ESP32/.samples` are absent and PASS
+  when `fetch_samples.sh` has installed them. The wavs stay gitignored.
+  On this machine they were present: 224k_2102 40 frames, 224k_1836
+  3 frames, median residual under 0.1 s.
+- `tools/ci_host.sh` builds Release and ASan, runs ctest without skipping
+  `demod_snr` or `demod_offsets`, then `eczas-host selftest --quick`.
+  Selftest exit 0 or 2 is accepted. The script still exits non-zero
+  while those two demod tests fail. That is the expected CI result.

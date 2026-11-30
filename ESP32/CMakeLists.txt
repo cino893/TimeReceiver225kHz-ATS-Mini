@@ -61,3 +61,22 @@ eczas_demod_test(demod_speed test_demod_speed.c)
 set_tests_properties(demod_real_wav PROPERTIES SKIP_RETURN_CODE 77)
 target_compile_definitions(demod_real_wav PRIVATE
     ECZAS_SAMPLES_DIR="${CMAKE_SOURCE_DIR}/.samples")
+
+# T05 host tool. host/CMakeLists.txt stays the T02 simulator library.
+add_executable(eczas-host
+    host/main.c
+    host/cmd_synth.c
+    host/cmd_decode.c
+    host/cmd_selftest.c
+    host/cmd_board.c
+    host/scenarios.c)
+target_link_libraries(eczas-host PRIVATE eczas_hal_host eczas_hostsim m util)
+target_include_directories(eczas-host PRIVATE
+    ${CMAKE_SOURCE_DIR}/host
+    ${CMAKE_SOURCE_DIR}/app/include)
+target_compile_features(eczas-host PRIVATE c_std_11)
+target_compile_options(eczas-host PRIVATE -Wall -Wextra -Werror)
+target_compile_definitions(eczas-host PRIVATE
+    ECZAS_SAMPLES_DIR="${CMAKE_SOURCE_DIR}/.samples")
+add_test(NAME cli_pty COMMAND /bin/sh ${CMAKE_SOURCE_DIR}/tests/test_cli_pty.sh
+    $<TARGET_FILE:eczas-host>)
