@@ -515,3 +515,47 @@ T10-Z02:
   still fails differential 15 dB (14/60) and coherent 10 dB (2/60).
   `demod_offsets` still fails ramp 1 ms (185/200), ramp 10 ms
   (195/200) and 0x680C (79/100).
+
+T10-Z03:
+- What: the firmware demod callbacks no longer call the app. On
+  `dsp_task` they copy a `{DCD, FRAME, STATS}` event into a static
+  FreeRTOS queue (`xQueueCreateStatic`, 16 slots) and return.
+  `xQueueSend` uses a zero wait. The frame and stats structs from
+  `demod.h` are copied by value; DCD carries the on/off flag and the
+  Q16 sample. A failed send increments a counter. `app_task` is the
+  only caller of `eczas_app_*`, including init. It removes an event
+  only while `eczas_app_next_event_us − now` is at least 50 ms,
+  checking again before each event, and it drains again immediately
+  after the NMEA sentence is written. Frame decode and the timekeeper
+  regression therefore sit outside `emit_pulse` and outside the 2 ms
+  window for `$`. If `xTaskGetCurrentTaskHandle()` is not `app_task`
+  at that drain, one `EVT,app call off app_task` is emitted and the
+  app is not touched. When the drop count grows, `app_task` writes
+  one `EVT,evq drops N` line with the cumulative total. Moving
+  `sample_to_local_us` onto `app_task` means it now reads the
+  sample-index bias while `dsp_task` writes it, so that int64 is
+  published as two 32-bit words with the same sequence count the
+  regression anchors already use.
+- Why: `eczas_app_on_dcd`, `eczas_app_on_frame` and `eczas_app_on_stats`
+  ran inside `eczas_demod_process` on core 1, while `eczas_app_poll`
+  and `eczas_app_next_event_us` ran on core 0. Both sides wrote
+  `app->tk` and `app->pulse_*` with no lock. On 32-bit Xtensa an
+  int64 store is two instructions, so a torn read can arm 1PPS from
+  a half-updated model. The host is one thread and does not show
+  that. T06 already called for these events to arrive on `app_task`
+  through a queue.
+- Before: `eczas_demod_init` was passed the three `eczas_app_on_*`
+  functions. There was no event queue. The firmware image was last
+  built in T09 (Z01 and Z02 did not touch it): RAM 113692 B (34.7%
+  of 327680), flash 263263 B (25.1% of 1048576).
+- After: `pio run -e esp32dev` SUCCESS in 10.54 s, no warnings in
+  `firmware/src` (`-Werror`). RAM 115044 B (35.1% of 327680), flash
+  266103 B (25.4% of 1048576). The three `eczas_app_on_*` calls are
+  in `drain_demod_events` and are not arguments of `eczas_demod_init`.
+  `tools/ci_host.sh` exit 1. Release and ASan each failed only
+  `demod_snr` and `demod_offsets`, the same counts as T10-Z02:
+  differential CNR 15 dB 14/60 (23.3%), coherent CNR 10 dB 2/60
+  (3.3%), coherent CNR 15 dB still 60/60; ramp 1 ms 185/200 (92.5%),
+  ramp 10 ms 195/200 (97.5%), 0x680C 79/100 (79.0%).
+  `selftest --quick` exit 2 (18 pass, 5 defer, 0 fail). No new
+  failure. The race is not visible on the host.

@@ -4,6 +4,8 @@ ESP32-DevKitC / ESP32-WROOM-32 image. PlatformIO `framework = espidf` (not Ardui
 
 Pinned platform: `espressif32@6.13.0`, which pulls `framework-espidf` 3.50503.0 (ESP-IDF 5.5.3). That is the last 6.x platform, and it has `adc_continuous`, LEDC and GPTimer. See `ESP32/NOTES.md`.
 
+`dsp_task` (core 1) runs the demodulator. Its callbacks only copy each DCD, frame and stats event into a static queue. `app_task` (core 0) is the only caller of `eczas_app_*`. It applies a queued event when the next 1PPS, LED or FIX edge is at least 50 ms away, and again just after it writes the NMEA sentence, so a frame decode does not move the pulse or the `$`.
+
 ## Pinout
 
 | Signal | GPIO | Notes |
@@ -43,6 +45,7 @@ On the USB console (UART0):
 - `I (...) eczas: adc raw 0x.... 0x....` once the first DMA buffer arrives
 - About one second after conversions start, `STS,...` about once per second. `adc_min`, `adc_max` and `adc_rms` are the raw 12-bit codes (0..4095), not rescaled.
 - About two seconds after the first kept frame, one `EVT,adc fs <whole>.<tenth> Hz`. A `drops N` suffix means the sample queue or the DMA pool overflowed.
+- `EVT,app call off app_task` and `EVT,evq drops N` must not appear in normal operation. The first means an `eczas_app_*` call did not run on `app_task`. The second means the demod-event queue overflowed; N is how many events were not copied onto it.
 
 UART2 (GPIO17), not the USB console, emits `$GPRMC,,V,,,,,,,,,,N*53` once a second until FIX. The `$` is written from `app_task` after the PPS ISR notifies it.
 
@@ -55,4 +58,5 @@ UART2 (GPIO17), not the USB console, emits `$GPRMC,,V,,,,,,,,,,N*53` once a seco
 - LED polarity and wiring
 - `STS` min/max/rms with a real 225 kHz signal
 - That the radios are silent (the sdkconfig only shows they are compiled out)
-- dsp-task stack headroom while a frame is decoded
+- dsp-task stack headroom while a frame is decoded (the decode itself runs on `app_task`)
+- That `EVT,app call off app_task` and `EVT,evq drops` stay absent while both cores run

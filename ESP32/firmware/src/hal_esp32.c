@@ -39,6 +39,10 @@ static bool pps_on_alarm(gptimer_handle_t timer,
  * is the GPTimer at callback entry, which is about one sample after the last
  * conversion. sample_to_local_us maps a demod Q16 index through
  * hardware_index = demod_index + bias.
+ *
+ * That bias is written on the dsp task and read on the app task. An
+ * int64 store on this CPU is two instructions, so the bias is two
+ * 32-bit words with a sequence count, same as the regression anchors.
  */
 
 #ifndef ECZAS_NMEA_BAUD
@@ -121,7 +125,12 @@ static struct {
     volatile uint32_t ready;
 } reg;
 
-static int64_t bias_samples;
+/* dsp task writes, app task reads. seq is odd while lo/hi are in flux. */
+static struct {
+    uint32_t seq;
+    volatile uint32_t lo;
+    volatile uint32_t hi;
+} bias_pub;
 
 static int16_t isr_samples[ECZAS_ADC_FRAME];
 static struct {
@@ -146,7 +155,7 @@ static int fs_evt_done;
 
 static void hal_diag_write(void *ctx, const uint8_t *buf, size_t n);
 
-static int emit_evt(const char *text)
+int eczas_hal_log_evt(const char *text)
 {
     char line[160];
     int n;
@@ -258,7 +267,7 @@ static void uart_setup(void)
 
         ESP_LOGE(TAG, "uart2 %d", (int)err);
         snprintf(text, sizeof text, "UART2 setup failed (%d)", (int)err);
-        emit_evt(text);
+        eczas_hal_log_evt(text);
         return;
     }
     gpio_set_pull_mode(PIN_NMEA_RX, GPIO_PULLUP_ONLY);
@@ -324,7 +333,7 @@ static void lo_setup(void)
 
         snprintf(text, sizeof text, "LO config timer %d channel %d",
                  (int)err_timer, (int)err_ch);
-        emit_evt(text);
+        eczas_hal_log_evt(text);
     }
     /* Plan check: ledc_get_freq() == 225988 and a zero fractional divider.
      * ESP-IDF 5.5.3 rounds, so a divider of 177.0 reports 225989. Keep the
@@ -338,7 +347,7 @@ static void lo_setup(void)
                  (unsigned long)got, (unsigned long)LO_EXPECT_HZ,
                  (unsigned long)div, (unsigned long)frac,
                  (unsigned long)hw, (unsigned long)tick);
-        emit_evt(text);
+        eczas_hal_log_evt(text);
     }
 }
 
@@ -384,7 +393,7 @@ static int timer_setup(void)
         char text[64];
 
         snprintf(text, sizeof text, "gptimer resolution %lu", (unsigned long)res);
-        emit_evt(text);
+        eczas_hal_log_evt(text);
         ESP_LOGE(TAG, "gptimer resolution %lu", (unsigned long)res);
     }
     return 0;
@@ -753,7 +762,7 @@ int eczas_hal_start_adc(void)
     if (err != ESP_OK || !g_adc) {
         ESP_LOGE(TAG, "adc handle %d", (int)err);
         snprintf(text, sizeof text, "adc handle failed (%d)", (int)err);
-        emit_evt(text);
+        eczas_hal_log_evt(text);
         g_adc = NULL;
         return -1;
     }
@@ -773,7 +782,7 @@ int eczas_hal_start_adc(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "adc config %d", (int)err);
         snprintf(text, sizeof text, "adc config failed (%d)", (int)err);
-        emit_evt(text);
+        eczas_hal_log_evt(text);
         return -1;
     }
 
@@ -784,7 +793,7 @@ int eczas_hal_start_adc(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "adc callback %d", (int)err);
         snprintf(text, sizeof text, "adc callback failed (%d)", (int)err);
-        emit_evt(text);
+        eczas_hal_log_evt(text);
         return -1;
     }
     adc_continuous_flush_pool(g_adc);
@@ -792,7 +801,7 @@ int eczas_hal_start_adc(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "adc start %d", (int)err);
         snprintf(text, sizeof text, "adc start failed (%d)", (int)err);
-        emit_evt(text);
+        eczas_hal_log_evt(text);
         return -1;
     }
     ESP_LOGI(TAG, "ADC1 ch6 GPIO%d 40 kHz frame %d", (int)PIN_ADC, ECZAS_ADC_FRAME);
@@ -826,12 +835,40 @@ int eczas_hal_take_frame(int16_t *dst, int cap, int *n_out, int64_t *hw_end)
 
 void eczas_hal_set_bias(int64_t bias)
 {
-    bias_samples = bias;
+    uint32_t seq = __atomic_load_n(&bias_pub.seq, __ATOMIC_RELAXED);
+    uint64_t u = (uint64_t)bias;
+
+    __atomic_store_n(&bias_pub.seq, seq + 1u, __ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    bias_pub.lo = (uint32_t)u;
+    bias_pub.hi = (uint32_t)(u >> 32);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    __atomic_store_n(&bias_pub.seq, seq + 2u, __ATOMIC_RELEASE);
 }
 
 static int64_t join_u64(uint32_t lo, uint32_t hi)
 {
     return (int64_t)((uint64_t)lo | ((uint64_t)hi << 32));
+}
+
+static int64_t bias_snapshot(void)
+{
+    int i;
+
+    for (i = 0; i < 16; i++) {
+        uint32_t s1 = __atomic_load_n(&bias_pub.seq, __ATOMIC_ACQUIRE);
+        uint32_t lo;
+        uint32_t hi;
+
+        if (s1 & 1u)
+            continue;
+        lo = bias_pub.lo;
+        hi = bias_pub.hi;
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (s1 == __atomic_load_n(&bias_pub.seq, __ATOMIC_ACQUIRE))
+            return join_u64(lo, hi);
+    }
+    return join_u64(bias_pub.lo, bias_pub.hi);
 }
 
 static void reg_snapshot(int64_t *n0, int64_t *t0, int64_t *n1, int64_t *t1, int *ready)
@@ -896,7 +933,7 @@ static int64_t hal_sample_to_local_us(void *ctx, int64_t sample_q16)
     reg_snapshot(&n0, &t0, &n1, &t1, &ready);
     whole = sample_q16 >> 16;
     frac = (double)((uint64_t)sample_q16 & 65535u) / 65536.0;
-    hw = (double)(whole + bias_samples) + frac;
+    hw = (double)(whole + bias_snapshot()) + frac;
     if (ready < 2 || n1 == n0)
         slope = 25.0;
     else
@@ -942,7 +979,7 @@ void eczas_hal_maybe_fs_evt(void)
     else
         snprintf(text, sizeof text, "adc fs %lld.%lld Hz drops %lu",
                  whole, frac, (unsigned long)drops);
-    if (emit_evt(text) == 0) {
+    if (eczas_hal_log_evt(text) == 0) {
         fs_evt_done = 1;
         ESP_LOGI(TAG, "%s", text);
     }
@@ -970,7 +1007,7 @@ void eczas_hal_adc_housekeeping(void)
     if (seen == 0u) {
         idle_polls++;
         if (idle_polls >= 4 && !no_conv_evt) {
-            emit_evt("adc no conversions");
+            eczas_hal_log_evt("adc no conversions");
             no_conv_evt = 1;
         }
         return;
@@ -980,7 +1017,7 @@ void eczas_hal_adc_housekeeping(void)
 
         snprintf(text, sizeof text, "adc no ch6 samples raw 0x%04lx 0x%04lx",
                  (unsigned long)raw0, (unsigned long)raw1);
-        if (emit_evt(text) == 0)
+        if (eczas_hal_log_evt(text) == 0)
             empty_evt = 1;
     }
 }

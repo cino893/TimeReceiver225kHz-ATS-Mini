@@ -28,7 +28,9 @@ int eczas_hal_start_adc(void);
 /* Copy one parsed frame out of the ring. 1 if a frame was taken. */
 int eczas_hal_take_frame(int16_t *dst, int cap, int *n, int64_t *hw_end);
 
-/* demod_index + bias = hardware sample index. dsp task only. */
+/* Hardware index = demod index + bias. The dsp task writes it and the
+ * app task reads it inside sample_to_local_us, so the int64 is published
+ * as two 32-bit words. */
 void eczas_hal_set_bias(int64_t bias_samples);
 
 /* One EVT after the regression span reaches 2 s. dsp task only. */
@@ -38,6 +40,11 @@ void eczas_hal_maybe_fs_evt(void);
 void eczas_hal_adc_housekeeping(void);
 
 void eczas_hal_diag_flush(void);
+
+/* One EVT line into the diag ring. Task context on either core.
+ * Does not write the UART; app_task flushes the ring. */
+int eczas_hal_log_evt(const char *text);
+
 int eczas_hal_nmea_pending(void);
 void eczas_hal_nmea_send(void);
 
