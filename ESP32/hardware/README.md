@@ -4,7 +4,17 @@ Two boards. HEAD is the small analog head (DCF ferrite, 225 kHz tank, BF545A fol
 
 Sheets are `HEAD` and `MAIN` (`kicad/head.kicad_sch`, `kicad/main.kicad_sch`), opened from `kicad/esp32_eczas_ferrite.kicad_sch`. Blocks on the sheets: HEAD, RF, MIX, AF, PWR, MCU, OUT.
 
-There is no PCB. KiCad is only the schematic, the netlist check, the BOM, and the PDF.
+There is no PCB. KiCad is the schematic, the netlist check, the BOM, the PDF, and the PNG renders in `png/`.
+
+## Sheets
+
+Root is the hierarchy and the build notes. HEAD is the ferrite tank and the BF545A follower. MAIN is the amplifier, mixer, filter, supply, DevKit sockets, and the outputs.
+
+![Root sheet](png/01-root.png)
+
+![HEAD sheet](png/02-head.png)
+
+![MAIN sheet](png/03-main.png)
 
 ## ESP32-DevKitC V4 connectors
 
@@ -155,6 +165,11 @@ kicad-cli sch erc --severity-error --exit-code-violations kicad/esp32_eczas_ferr
 kicad-cli sch export netlist -o /tmp/n.net kicad/esp32_eczas_ferrite.kicad_sch
 python3 check_netlist.py /tmp/n.net netlist_spec.csv
 kicad-cli sch export pdf -o schematic.pdf kicad/esp32_eczas_ferrite.kicad_sch
+mkdir -p png
+pdftoppm -png -r 200 schematic.pdf png/sheet
+mv png/sheet-1.png png/01-root.png
+mv png/sheet-2.png png/02-head.png
+mv png/sheet-3.png png/03-main.png
 kicad-cli sch export bom -o bom.csv \
   --fields 'Reference,Value,Footprint,${QUANTITY}' \
   --labels 'Reference,Value,Footprint,Qty' \
