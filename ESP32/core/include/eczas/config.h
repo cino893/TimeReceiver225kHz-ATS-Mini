@@ -16,7 +16,15 @@
 #define ECZAS_PLL_BL_HZ         1.0f
 #define ECZAS_PLL_ZETA          0.707f
 #define ECZAS_DD_BL_HZ          0.3f
+/* D_total = digital + analog + prop - t0_offset (plan §4.5).
+ * The demodulator already removes CIC/FIR group delay, so the firmware
+ * keeps digital at 0. Analog and propagation are copied only by the
+ * firmware image (host selftest stays at 0). ECZAS_T0_OFFSET_US is also
+ * the host default via eczas_app_config_init; leave it 0 when the host
+ * suite must not shift. Positive t0_offset moves 1PPS later. */
 #define ECZAS_T0_OFFSET_US      0
+#define ECZAS_ANALOG_DELAY_US   0
+#define ECZAS_PROP_DELAY_US     0
 
 #define ECZAS_R_MAX             64
 #define ECZAS_PREAMBLE_BITS     16

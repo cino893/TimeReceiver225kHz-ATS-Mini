@@ -297,3 +297,144 @@ T07:
   header J2 (pin 1 = 3V3). J4 is Espressif header J3 (pin 1 = GND).
   Pin 1 is the antenna end. The URL and the full pin order are in
   `ESP32/hardware/README.md`.
+
+T09:
+- Reviewed §3, §4.5, §5.8 and §7 against the tree. Field order, scramble,
+  RS(15,9), CRC-8 and `946684800 + 3·N` match. `STS` / `FRM` / `EVT` and
+  the `$GPRMC` wire (CRLF added in `eczas_app_poll`'s emit path) match
+  §4.5. GPIO 34, 18, 23, 17, 21, 22, 19, 26 match. Netlist spec matches
+  §5.8; KiCad export diff is 0. Differences that remain are listed in
+  the errata at the end of both plan documents and under Open issues
+  below. Thresholds were not lowered. `demod.c`, `dsp.c` and
+  `tests/test_demod*.c` were not edited. T08 was not added.
+- Fix: `firmware/src/main.c` assigned all four delays to 0 after
+  `eczas_app_config_init`, so editing `ECZAS_T0_OFFSET_US` never reached
+  the image. It now copies `ECZAS_T0_OFFSET_US`, and the new
+  `ECZAS_ANALOG_DELAY_US` and `ECZAS_PROP_DELAY_US`, from `config.h`.
+  All three macros default to 0, so the flashed delays are unchanged.
+  `digital_delay_us` stays 0 because the demodulator already removed
+  CIC/FIR group delay. Analog and propagation are read only by the
+  firmware. `ECZAS_T0_OFFSET_US` is also the host default via
+  `eczas_app_config_init`; selftest still expects 0. A board-only
+  residual can be assigned to `cfg.t0_offset_us` in `main.c` without
+  moving the host.
+- DSP path: `eczas_demod_process` and the CIC/NCO/FIR helpers do not
+  call malloc. The demod object is BSS on the device and
+  caller-allocated on the host. `app` formats `STS` / `FRM` / `EVT` /
+  NMEA into stack buffers. Host synth and the host event log allocate;
+  that is outside the per-sample path (T02).
+- double: the 40 kHz loop (DC block, NCO, CIC) is float. The 1 kHz
+  `bb_step` uses double for the baseband index, the frame window and
+  correlation positions, on every baseband sample. That is more often
+  than §4.2's "once per frame or per second". Left in `demod.c` for
+  T10. Filter design and `q16_at` also use double, which §4.2 allows
+  at init and at a frame boundary. `dsp.c` uses double only while
+  designing the FIR, the ENBW and the NCO table. Host carrier phase
+  stays double (T02).
+- ASan/UBSan (`build/asan`, gcc 13.3): the 18 tests that pass printed
+  no LeakSanitizer or UBSan diagnostic. `demod_snr` and `demod_offsets`
+  fail on the same asserts as Release, with the same counts, not on a
+  sanitizer fault.
+- ISR: `pps_on_alarm`, `adc_done` and `adc_pool_ovf` are `IRAM_ATTR`.
+  They do not malloc, printf or touch UART. The ADC callback parses
+  into the free ring slot and drops the frame if the ring is full.
+  The PPS ISR writes GPIO23 and GPIO26 with W1TS/W1TC, arms the fall
+  through `gptimer_set_alarm_action` on a static config, and notifies
+  `app_task`. NMEA is copied in the task and sent after that notify,
+  with a 2 ms cap. `sdkconfig.defaults` sets
+  `CONFIG_GPTIMER_CTRL_FUNC_IN_IRAM`,
+  `CONFIG_ADC_CONTINUOUS_ISR_IRAM_SAFE` and
+  `CONFIG_GPIO_CTRL_FUNC_IN_IRAM`. The driver calls take a spinlock,
+  not a queue that waits.
+- Overflow, year = 365.25 days. `int64` microseconds reach `2^63−1`
+  at 292271 years (GPTimer at 1 MHz, read as int64). A Q16 sample
+  index (`sample * 65536` in int64) at 40 kHz reaches `2^63−1` at
+  111.49 years. Both are past one year of continuous running. A raw
+  int64 sample count at 40 kHz lasts about 7.3 million years. At one
+  year the double product inside `q16_at` has an ulp of 16 Q16 codes,
+  6.1 ns at 40 kHz. At the Q16 ceiling that ulp is 0.39 µs. The
+  timekeeper's double fit of absolute microseconds keeps a 1 µs ulp
+  out to `2^53` µs, about 285 years, which covers the Q16 horizon.
+  `frames_seen` is a uint32 diagnostic and wraps after 497 days at
+  100 DMA frames/s. It is not the time base.
+- `tools/fetch_samples.sh`: both wavs already present and matched the
+  pinned sha256 (`224k_1836.wav` 24836140 B, `224k_2102.wav` 19341868 B).
+- `tools/ci_host.sh` exit 1. Release ctest 24.26 s, ASan ctest 70.68 s.
+  18/20 passed in each build. Failed, and only these: `demod_snr`,
+  `demod_offsets`. Passed: `nmea_format`, `app_fix_logic`,
+  `app_holdover`, `app_pps_nmea_timing`, `demod_clean`, `demod_real_wav`,
+  `demod_speed`, `cli_pty`, `synth_phase_shape`, `synth_cnr`,
+  `synth_frames_roundtrip`, `wav_roundtrip`, `crc_check_value`,
+  `frame_encode_vectors`, `frame_decode_vectors`, `rs_exhaustive_1_2`,
+  `rs_random_3`, `rs_false_accept_4_6`. Forbidden-header grep: ok.
+  Release `demod_clean`: 40/40 and 40/40, max |t0| 0.024 ms and
+  0.038 ms. `demod_real_wav`: 40/46-class need 36, worst 0.0168 s;
+  3/4-class need 3, worst 0.0025 s. `demod_speed`: 2.130 s for 1 h at
+  40 kS/s. `demod_snr`: coherent 15 dB 60/60, differential 15 dB
+  16/60 (26.7%), coherent 10 dB 2/60 (3.3%). `demod_offsets`: ramp
+  1 ms 162/200 (81.0%), ramp 10 ms 130/200 (65.0%), 0x680C 78/100
+  (78.0%); the other offset rows are ≥ 99%. RS false-accept after CRC
+  is 4/10000 (0.040%), under the 0.3% bar.
+- `selftest --quick` inside that script: exit 2, 6.1 s, pass 18,
+  defer 5, fail 0, skip 0. S15 PASS (40 and 3). Full
+  `build/release/eczas-host selftest` afterwards: exit 2, 10.8 s,
+  same five DEFER rows, S15 PASS. Table below is the full run.
+  `--quick` shortens S1 and S14 to 3/3, S2 coherent to 20/20, the
+  ramps to 48/60 and 38/60, and S11 to 23/30. The 600 s rows are
+  the same in both.
+
+  | id | result | measured |
+  | --- | --- | --- |
+  | S1 | PASS | 8 kHz 30/30, false 0, PPS max 0.12 ms; 40 kHz 30/30, false 0, PPS max 0.07 ms |
+  | S2-coh | PASS | 40/40 (100%), bar 99% |
+  | S2-diff | DEFER | 13/60 (21.7%), bar 95% |
+  | S3-coh | DEFER | 2/60 (3.3%), bar 80% |
+  | S3-false | PASS | accepted wrong times 0 |
+  | S4 | PASS | 198/200 (99.0%), bar 99% |
+  | S5-if+ | PASS | 198/200 (99.0%) |
+  | S5-if- | PASS | 198/200 (99.0%) |
+  | S5-drift | PASS | 200/200 (100%) |
+  | S6 | PASS | ±50 ppm demod 8/8; PPS 100% within 1 ms, max 0.08 ms; holdover within 0.03 ms. Not 30 min of audio through the demodulator |
+  | S7 | PASS | slipped frame rejected, next OK, false 0. The checked slip is frame 6, not frame 4 |
+  | S8 | PASS | on-air bytes are BAD_CRC in the codec; BOTH prints OK_RS with the right second; SK1 is OK_SK1; false 0 |
+  | S9 | PASS | 1–3 OK_RS 3/3; 4–6 wrong UTC 0; one initial STEP. 4–6 symbols are repaired, not dropped |
+  | S10-D32.4 | PASS | 198/200 (99.0%) |
+  | S10-D39.6 | PASS | 200/200 (100%) |
+  | S10-ramp1 | DEFER | 162/200 (81.0%), bar 99% |
+  | S10-ramp10 | DEFER | 130/200 (65.0%), bar 99% |
+  | S10-ramp19 | PASS | 200/200 (100%) |
+  | S11 | DEFER | 0x680C at CNR 20 dB, 78/100 (78.0%), bar 100%; false 0; PPS max 0.38 ms |
+  | S12 | PASS | FIX on at 2 h and at 24 h − 1 s, off at 24 h + 1 s, RMC V/N, no PPS gap |
+  | S13 | PASS | RMC 23:59:60, sanity rejects 0 |
+  | S14 | PASS | 8 kHz 30/30, false 0, PPS max 0.12 ms |
+  | S15 | PASS | 224k_2102 40 (need 36), dev 0.017 s; 224k_1836 3 (need 3), dev 0.003 s |
+
+- `pio run -e esp32dev`: SUCCESS in 10.67 s. `espressif32@6.13.0`,
+  ESP-IDF 5.5.3. RAM 113692 B (34.7% of 327680). Flash 263263 B
+  (25.1% of 1048576). No warning on the rebuilt `src/main.c`
+  (`-Werror` on `firmware/src`).
+- KiCad 8.0.9 ERC `--severity-error --exit-code-violations`: 0
+  violations, exit 0. `check_netlist.py`: `0 differences`, exit 0.
+- `git status --porcelain` on `README.md`, `doc/*.pdf`, `KiCAD`,
+  `Eagle`, `Firmware`, `img`, `LICENSE`: empty.
+
+Open issues (not fixed here; T10):
+
+- Plan §8 R1. Nothing in this environment compares ESP32 1PPS with a
+  GPS 1PPS, so `ECZAS_T0_OFFSET_US` and the analog delay are still 0.
+  The procedure is in `ESP32/README.md`.
+- Demod bars left red, asserts unchanged: differential CNR 15 dB
+  16/60 (26.7%) against 95%; coherent CNR 10 dB 2/60 (3.3%) against
+  80%; ramp 1 ms 81.0% and ramp 10 ms 65.0% against 99%; 0x680C
+  78.0% against 99% in `demod_offsets` and against 100% in S11.
+- S6, S7, S8 and S9 pass on the softer reading in the T05 notes.
+  The plan's sentences are stricter. Thresholds were not edited.
+- `ledc_get_freq` returns 225989 for divider 177.0 (hardware
+  225988.70 Hz). `no_wifi_stub.h` exists so `wifi_default_ap.c`
+  compiles with Wi-Fi configured off. Neither was changed.
+- `demod.c` line 820: `st` is accumulated and never read. gcc
+  `-Werror` accepts it; clang does not. Left in place.
+- No board, so real ADC fs, LO jitter and the 2 ms NMEA window on
+  the wire are still unchecked (plan §8 R12). DSB image and the lack
+  of AGC are properties of variant A, not bugs to patch in this pass.
+- double in the 1 kHz baseband step, as above.

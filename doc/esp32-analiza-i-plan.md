@@ -828,3 +828,28 @@ Na sprzęcie (poza tym środowiskiem, checklista w README):
 - Piny wg §4.5. Wartości elementów wg §5.8.
 - Wariant B tylko jako opcja.
 - Brak PCB; jest schemat z notatkami.
+
+---
+
+## Errata / stan po realizacji
+
+Stan po T01–T07. T08 (SI4735) nie został zrobiony. T09 nie obniża progów demodulatora i nie edytuje `ESP32/core/src/demod.c`, `dsp.c` ani `ESP32/tests/test_demod*.c`. `tools/ci_host.sh` dalej kończy się niezerowo, bo `demod_snr` i `demod_offsets` są czerwone; skrypt ich nie pomija.
+
+Zgodne z planem: kolejność pól i operacji z §3 (scramble, RS(15,9), CRC-8, epoka `946684800 + 3·N`), formaty `STS` / `FRM` / `EVT` / `$GPRMC` i piny z §4.5, netlista z §5.8 (0 różnic). Kryteria §7, których demodulator nie trzyma, zostają przy oryginalnych progach jako DEFER albo jako czerwony ctest.
+
+Rozbieżności zostawione albo opisane, nie „naprawione” w demodulatorze:
+
+- LPF domyślnie 40 Hz, nie 60 Hz z §8. Przebieg {40, 50, 60, 80, 100} jest w `ESP32/NOTES.md` (T03). 40 Hz trzyma koherentne CNR 15 dB; 50 Hz spada z 60/60 do 59/60.
+- Regresja timekeepera jest nieważona. §4.4 mówi „ważona” i nie podaje wag. Równe wagi to zwykłe najmniejsze kwadraty przy jednakowym szumie t0.
+- `digital_delay_us` jest 0. Demodulator już odejmuje opóźnienie grupowe CIC+FIR (około 31 ms). Drugie odejmowanie przesunęłoby 1PPS do przodu.
+- U3B przy rezystorach z §5.8 (R23 4k7, R24 2k2, RV1 100k) ma wzmocnienie `1 + (2,2 kΩ + 0…100 kΩ) / 4,7 kΩ = 1,47…22,7`, nie 23,7. Schemat trzyma te trzy elementy. Napis 23,7 jest cytatem z planu.
+- `selftest` zwraca 0 (same PASS albo SKIP), 2 (jedynymi nie-PASS są wiersze DEFER przy progach z §7) albo 1. §6 mówi o kodzie 0 albo 1. DEFER: S2 różnicowy, S3 koherentny, S10 rampa 1 ms i 10 ms, S11.
+- Pominięte `--am-rms`, `--dcc-db`, `--image-dbc` i `--cnr-db` zostawiają zakłócenie wyłączone. Liczby z §6 są wartością podanej flagi.
+- Pętla 40 kHz w `eczas_demod_process` jest na `float` i nic nie alokuje. Krok 1 kHz używa `double` do indeksu próbki w każdej milisekundzie, częściej niż „raz na ramkę albo sekundę” z §4.2. Zostawione w `demod.c`. `double` syntezatora jest tylko na hoście.
+- `ledc_get_freq` w ESP-IDF 5.5.3 zwraca 225989 przy dzielniku 177,0 (sprzętowo 225988,70 Hz). Firmware wypisuje EVT i nie woła `assert`.
+- `firmware/src/no_wifi_stub.h` jest wciągany tylko do `wifi_default_ap.c`, bo IDF 5.5.3 kompiluje ten plik przy wyłączonym Wi-Fi. Nic nie woła `esp_wifi_init`.
+- S6–S9 zaliczają się miękcej niż zdanie §7: slip sprawdzany na jednej ramce, zły CRC w trybie BOTH bywa `OK_RS` z dobrą sekundą, 4–6 symboli RS jest naprawiane, a ±50 ppm nie idzie 30 min przez demodulator. Progi nie są ruszone.
+- W `demod.c` około linii 820 suma `st` jest liczona i nigdzie nie czytana. GCC z `-Werror` to przyjmuje, clang nie. Zostawione.
+- Obraz firmware kopiuje `ECZAS_T0_OFFSET_US`, `ECZAS_ANALOG_DELAY_US` i `ECZAS_PROP_DELAY_US` z `core/include/eczas/config.h` (domyślnie 0). Wcześniej `main.c` wpisywał cztery zera po `eczas_app_config_init`, więc sama zmiana makra t0 nie wchodziła do obrazu. Analog i propagacja są tylko we firmware. Makro t0 wchodzi też do hosta przez `eczas_app_config_init`; selftest zakłada 0.
+
+Horyzont liczników przy 40 kHz i roku 365,25 doby: `int64` mikrosekund do `2^63−1` to 292271 lat; indeks Q16 (`próbka · 65536`) to 111,49 lat. Oba są dłuższe niż rok. Szczegóły i tabela S1–S15 są w `ESP32/NOTES.md`, sekcja T09.

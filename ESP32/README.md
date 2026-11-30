@@ -1,70 +1,113 @@
 # ESP32 e-CzasPL receiver
 
-Host-testable core for the PCSK-225 (225 kHz) time service. This tree starts
-with the frame codec: CRC-8, scramble, Reed-Solomon RS(15,9) and the 12-byte
-time frame. The same `core/` sources are a plain static library on the host
-and an ESP-IDF component when `ESP_PLATFORM` is set.
+Host-tested receiver for the Polish long-wave time service (PCSK-225, 225 kHz).
+The on-air frame is 12 bytes at 50 bit/s, phase-modulated on the AM carrier.
+This tree is the ESP32 design: codec, demodulator, application, host tool,
+firmware HAL, and the ferrite-head schematic. The older dsPIC / SI4735
+sources at the repository root are not part of this build.
 
-## Layout
+The design notes are `doc/esp32-analiza-i-plan.md` (the plan) and
+`doc/esp32-kolejka.md` (the task queue). Decisions that do not match the
+plan are in the “Errata / stan po realizacji” section at the end of both,
+and in `NOTES.md`.
 
-- `core/` — C11 library `eczas_core` (no ESP-IDF headers)
-- `tests/` — ctest binaries and the on-air vectors from the plan, section 3.10
-- `tools/ci_host.sh` — Release build, ASan/UBSan build, ctest, header check
+## Architecture
+
+```
+antenna head (225 kHz LC + JFET) -- cable -- mixer (74HC4053, LO on GPIO18)
+        -- audio ~989 Hz -- ADC GPIO34 -- demodulator -- app -- 1PPS / NMEA
+```
+
+| Directory | Role |
+| --- | --- |
+| `core/` | C11 library. CRC-8, RS(15,9), scramble, frame codec, streaming demodulator. No ESP-IDF or FreeRTOS headers. Static library on the host, ESP-IDF component in the firmware. |
+| `app/` | FIX, sanity check, timekeeper, 1PPS schedule, NMEA RMC, `STS` / `FRM` / `EVT`, LED logic. Hardware access is the function table in `app/include/eczas_app/hal.h`. |
+| `host/` | Signal synthesizer, WAV I/O, simulated HAL, and the `eczas-host` binary. |
+| `firmware/` | ESP32-DevKitC HAL only: ADC, LEDC local oscillator, GPTimer 1PPS, UART. |
+| `hardware/` | KiCad 8 schematic (variant A, no PCB), netlist check, BOM, PDF. |
+| `tests/` | ctest binaries. Recordings are not committed. |
+| `tools/ci_host.sh` | Release build, ASan/UBSan build, ctest, header check, `selftest --quick`. |
+
+Time fields stay UTC. `unix = 946684800 + 3 * N`, where `N` counts 3 s
+periods since 2000-01-01. The local offset `tz` is not added into RMC.
+`t0` is the start of the first preamble ramp. The demodulator reports it
+as a Q16 input-sample index with CIC and FIR group delay already removed.
+
+Variant B (SI4735) is not in this tree.
 
 ## Host build
+
+The host compiler is gcc. `demod.c` still has an unused sum (`st` near
+line 820) that clang rejects under `-Werror`, and this environment's
+clang has no ASan runtime. `tools/ci_host.sh` exports `CC=gcc`.
 
 ```
 cd ESP32 && tools/ci_host.sh
 ```
 
-Or by hand:
+That script builds `build/release` and `build/asan`, runs ctest in both,
+then `build/release/eczas-host selftest --quick`. ctest stays red on
+`demod_snr` and `demod_offsets`. The script does not skip them, so its
+exit status stays non-zero while those two fail. `selftest --quick` is
+accepted when it exits 0 or 2.
 
-```
-cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build/release
-ctest --test-dir build/release --output-on-failure
-```
-
-`eczas_frame_encode` / `eczas_frame_decode` speak the on-air byte order.
-Time fields stay in UTC: `unix = 946684800 + 3 * n3`. Local offset is `tz`.
-
-The host tree is gcc, not clang. `demod.c` has a pre-existing unused
-variable that clang rejects under `-Werror`, and this VM's clang has no
-ASan runtime. `tools/ci_host.sh` exports `CC=gcc`.
-
-## eczas-host
-
-One binary, four subcommands. Build it with the host tree:
+By hand:
 
 ```
 cd ESP32
 CC=gcc cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
+ctest --test-dir build --output-on-failure
 build/eczas-host selftest --quick
 ```
 
-`tools/ci_host.sh` builds Release and ASan, runs ctest (including
-`cli_pty`), then `build/release/eczas-host selftest --quick`. ctest stays
-red on `demod_snr` and `demod_offsets`. Selftest exit 0 or 2 is accepted;
-exit 1 is not. The script still exits non-zero while those two demod
-tests fail.
+Flags are C11 with `-Wall -Wextra -Werror`. The ASan/UBSan tree is the
+second build inside `tools/ci_host.sh`.
+
+On-air WAVs are fetched, not committed:
+
+```
+cd ESP32 && tools/fetch_samples.sh
+```
+
+That checks `224k_1836.wav` and `224k_2102.wav` into `ESP32/.samples/`
+from sp5wwp/e-Czas commit `4f3d056`. With both files present, selftest
+row S15 runs instead of SKIP.
+
+## Firmware build
+
+ESP32-DevKitC, PlatformIO `espressif32@6.13.0` / ESP-IDF 5.5.3,
+`board = esp32dev`, `framework = espidf`. Pinout, flash, monitor, and
+the boot lines are in `firmware/README.md`.
+
+```
+cd ESP32/firmware && pio run -e esp32dev
+pio run -e esp32dev -t upload
+pio device monitor
+```
+
+`firmware/CMakeLists.txt` adds `../core` and `../app`. Wi-Fi and
+Bluetooth are not initialized. `core/` and `app/` still have no ESP-IDF
+includes.
+
+## eczas-host
+
+One binary, four subcommands. The modulator is `eczas_synth_render`.
+
+```
+cd ESP32
+CC=gcc cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target eczas-host
+```
 
 ### synth
 
-Writes WAV or raw S16LE and a sibling `<output>.truth.jsonl` (stdout raw
-writes `truth.jsonl` in the current directory). The modulator is
-`eczas_synth_render`. There is no second one.
-
-Omitted `--am-rms`, `--dcc-db`, `--image-dbc` and `--cnr-db` leave those
-impairments off, which is the library default. Passing the flag turns the
-impairment on and sets the value. The plan's reference points are
-`--am-rms 0.2`, `--dcc-db 6.4`, `--image-dbc -30` (also sets the DSB image
-on) and whatever `--cnr-db` the scenario names. `--image-dbc` accepts a
-leading minus.
-
-`--slots` defaults to `all` (a time frame every eligible 3 s slot) so a
-plain file can lock the app. The library default remains one frame. Other
-slot names: `first`, `decoy` (same as `time+decoy`), `random`, `none`.
+Writes WAV or raw S16LE and a sibling `<output>.truth.jsonl`. Omitted
+`--am-rms`, `--dcc-db`, `--image-dbc`, and `--cnr-db` leave that
+impairment off. Passing the flag turns it on. The plan's reference
+points are `--am-rms 0.2`, `--dcc-db 6.4`, `--image-dbc -30`.
+`--slots` defaults to `all` (a time frame on every 3 s slot). The
+library default is still one frame.
 
 ```
 build/eczas-host synth --fs 40000 --start 2026-11-30T10:30:00Z \
@@ -75,41 +118,45 @@ build/eczas-host synth --fs 40000 --start 2026-11-30T10:30:00Z \
 
 WAV, raw S16LE, or `-` for raw stdin. Raw input needs `--fs`. `--if`
 defaults to 988.7. `--mode` is `coherent`, `differential`, or `both`
-(the default). Text lines:
+(the default).
+
+```
+build/eczas-host decode -i /tmp/t.wav --fs 40000 --if 988.7
+```
 
 ```
 FRM,<t0_us>,<24 hex>,<status>,<rs_nerr>,<D>,<C|D>,<utc|->
 TIME,<utc>
 ```
 
-`TIME` is printed only for OK, OK_RS and OK_SK1. `--json` prints one
-object per line (`kind` `frm` or `time`).
+`TIME` is printed only for `OK`, `OK_RS`, and `OK_SK1`. `--json` prints
+one object per line.
 
 ### selftest
 
-`eczas-host selftest` prints S1–S15. `--quick` is the short run (under
-30 s) and uses the same exit rule:
+`eczas-host selftest` prints the S1–S15 table from plan §7.
+`--quick` is the short run (under 30 s) and uses the same exit rule:
 
 - 0 when every row is PASS or SKIP
 - 2 when the only non-PASS rows are the known DEFER rows
 - 1 when any other row fails
 
-DEFER is a measured miss against the plan's threshold. The threshold is
-not lowered to force a PASS. S15 is SKIP when both wav files under
-`ESP32/.samples` are absent, and PASS when `tools/fetch_samples.sh` has
-put them there. The wavs are not committed.
+DEFER means a measured miss against the plan's threshold. The threshold
+is not lowered. The deferred rows are differential CNR 15 dB (S2),
+coherent CNR 10 dB (S3), the 1 ms and 10 ms ramps (S10), and preamble
+`0x680C` (S11). S15 is SKIP when both wav files are absent and PASS
+when `tools/fetch_samples.sh` has installed them.
 
 ### board
 
-The firmware app, through `hal_host`.
+The firmware application behind `hal_host`.
 
 ```
 build/eczas-host board --source wav:/tmp/t.wav --nmea-out /tmp/n.txt
 build/eczas-host board --source synth:fs=8000,duration=12 --realtime --pty
 ```
 
-`--source` is `synth`, `synth:k=v,...`, `wav:PATH`, or `stdin` (raw,
-needs `--fs`). The same long flags as `synth` work on the command line.
+`--source` is `synth`, `synth:k=v,...`, `wav:PATH`, or `stdin`.
 PPS and LED lines go to stdout:
 
 ```
@@ -117,26 +164,67 @@ PPS,<sample>,<utc>
 LED,<n>,<0|1>,<sample>
 ```
 
-NMEA goes to `--nmea-out`, the pty, or stdout. Diag goes to `--diag-out`
-or stdout. `--pty` prints the slave path and flushes it before audio
-starts. `--realtime` paces on the system clock and, for a synth source,
-starts at the current UTC second. `tests/test_cli_pty.sh` is the ctest
-`cli_pty`: a 3 s read of the slave yields at least two `$GPRMC` sentences
-with a valid XOR checksum.
+NMEA goes to `--nmea-out`, the pty, or stdout. Diagnostics go to
+`--diag-out` or stdout. `--pty` prints the slave path before audio
+starts. `--realtime` paces on the system clock. `tests/test_cli_pty.sh`
+is the ctest `cli_pty`.
 
-## Firmware
+## Calibrating ECZAS_T0_OFFSET_US and the analog delay
 
-ESP32-DevKitC image, PlatformIO `espressif32@6.13.0` / ESP-IDF 5.5.3,
-`board = esp32dev`, `framework = espidf`. Pinout, flash, monitor and the
-boot lines are in `firmware/README.md`.
+`t0` in the `FRM` line is the raw local time of the ramp start, before
+delays are removed, so the log shows the uncalibrated stamp.
+`D_total = digital_delay_us + analog_delay_us + prop_delay_us - t0_offset_us`.
+The timekeeper sees `corrected = raw - D_total`. A larger `D_total`
+fires 1PPS earlier.
 
-```
-cd ESP32/firmware && pio run -e esp32dev
-pio run -e esp32dev -t upload
-pio device monitor
-```
+`digital_delay_us` stays 0. The demodulator already subtracts the CIC
+and FIR group delay (about 31 ms). Subtracting it again would advance
+1PPS by that much.
 
-`firmware/CMakeLists.txt` adds `../core` and `../app` as components. The
-HAL is `firmware/src`. `core/` and `app/` still have no ESP-IDF or
-FreeRTOS includes. `tools/ci_host.sh` is unchanged and still exits
-non-zero while `demod_snr` and `demod_offsets` fail.
+The other three are macros in `core/include/eczas/config.h`, all default
+0. `firmware/src/main.c` copies them into the app config.
+
+| Macro | What it is | Who reads it |
+| --- | --- | --- |
+| `ECZAS_ANALOG_DELAY_US` | LC tank plus the MFB low-pass. The plan's estimate is about 900 µs (85 µs + 0.82 ms) until a measurement replaces it. | Firmware only |
+| `ECZAS_PROP_DELAY_US` | Ground-wave delay, about 1 ms per 300 km. Solec Kujawski to Warsaw is about 0.8 ms. | Firmware only |
+| `ECZAS_T0_OFFSET_US` | Residual after those two: ramp-start versus half-depth (up to 9.5 ms) and the transmitter's fixed delay. | Firmware and `eczas_app_config_init` on the host |
+
+Positive `ECZAS_T0_OFFSET_US` moves the ESP32 pulse later.
+
+Procedure, plan §8 R1:
+
+1. Put the analog estimate and the path delay into the two macros. Leave the t0 macro at 0. Flash the firmware.
+2. For at least one hour, record GPIO23 (J4 pin 2, or J5 pin 3 after R26) against a GPS 1PPS on a scope or a logic analyzer. Use the rising edges.
+3. Take the mean of `(t_GPS - t_ESP32)` in microseconds. Add it to `ECZAS_T0_OFFSET_US`. A positive mean means the ESP32 edge is early.
+4. Rebuild, flash, and check that the mean is near zero.
+
+Without a GPS, NTP on a PC (±5 ms) only shows errors of about 10 ms or larger.
+
+`ECZAS_T0_OFFSET_US` is also the host default. `eczas-host selftest` and
+`tools/ci_host.sh` expect 0. Analog and propagation macros do not move
+the host. For a board-only residual, assign `cfg.t0_offset_us` in
+`firmware/src/main.c` and leave the macro at 0.
+
+## Known limits
+
+- **DSB image.** The 74HC4053 mixer does not reject the other sideband. Programme audio near 2 kHz folds into the phase detector. The plan estimates 1–7° of extra phase noise. There is no SSB filter in variant A.
+- **No AGC.** Level is the RV1 trim. Phase decisions do not use amplitude, but the ADC still has to stay inside the 12 dB window (about 150–2450 mV). The target at the ADC is 0.8 V peak-to-peak.
+- **ADC sample rate.** The continuous ADC is asked for 40 kHz. The real rate is not known without a board. The firmware fits sample index to the 1 MHz GPTimer and prints one `EVT,adc fs` line after a 2 s span. More than about 100 ppm is absorbed by that fit, not by rewriting `fs_in`.
+- **Deferred demodulator bars.** These stay at the plan's thresholds and currently miss them: differential decode at CNR 15 dB (95%), coherent decode at CNR 10 dB (80%), ramps of 1 ms and 10 ms at CNR 20 dB (99%), and preamble `0x680C` (same bar as a clean frame). Coherent CNR 15 dB, IF offset, drift, both phase depths, the 19 ms ramp, inverted phase, and AM with carrier control are inside the plan's bars. Numbers are in `NOTES.md` under T03, T05, and T09.
+- **LO reading.** ESP-IDF 5.5.3 `ledc_get_freq` rounds 225988.70 Hz to 225989. The programmed divider is 177.0. The firmware logs the mismatch and keeps the divider. See `NOTES.md` T06.
+- **Absolute time.** The GPS comparison above is still open (plan §8 R1). Nothing in this environment has a 1PPS reference.
+- **Selftest softness.** S6 does not run 30 minutes of ±50 ppm audio through the demodulator. S7 checks one slip position. S8 can print `OK_RS` where the plan names `BAD_CRC`. S9 repairs 4–6 RS-symbol errors instead of dropping them. The pass conditions are the ones in `NOTES.md` T05. Thresholds were not loosened. T10 reviews them.
+- **T08.** The SI4735 fallback was not built.
+
+## Sources
+
+The plan's source table is `doc/esp32-analiza-i-plan.md`, section
+“Źródła”. The pieces this tree actually implements are:
+
+- Frame, CRC, RS, and the on-air vectors: plan §3, checked against sp5wwp/e-Czas `4f3d056` and sp6hfe/e-CzasPL `01c450fc`. The reference decoders were not copied.
+- Modulation and the 1PPS instant: plan §3.2 and §3.8, including Sadowski, Metrol. Meas. Syst. 32(4) 2025.
+- NMEA sentences: plan §3.10 D, the first of which is the original firmware dump.
+- Recordings: `tools/fetch_samples.sh` (GPL-3.0 upstream, not committed).
+- Front end: plan §5, ferrite data from J-K-Kowalski PCSK225-Antenna.
+- Pins and line formats: plan §4.5. Schematic nets: plan §5.8.

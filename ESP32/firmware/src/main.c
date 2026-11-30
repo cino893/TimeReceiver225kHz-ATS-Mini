@@ -114,10 +114,13 @@ void app_main(void)
 
     eczas_hal_fill(&hal);
     eczas_app_config_init(&cfg);
+    /* config.h. digital stays 0: reported t0 already has the CIC/FIR
+     * delay removed. Analog and prop are firmware-only macros so a
+     * board calibration does not move host selftest. */
     cfg.digital_delay_us = 0;
-    cfg.analog_delay_us = 0;
-    cfg.prop_delay_us = 0;
-    cfg.t0_offset_us = 0;
+    cfg.analog_delay_us = ECZAS_ANALOG_DELAY_US;
+    cfg.prop_delay_us = ECZAS_PROP_DELAY_US;
+    cfg.t0_offset_us = ECZAS_T0_OFFSET_US;
     if (eczas_app_init(&g_app, &cfg, &hal) != 0) {
         ESP_LOGE(TAG, "app init failed");
         return;
