@@ -302,9 +302,10 @@ Egzekutor implementacji to Grok 4.7 z reasoning extra high (`grok-4.7-xhigh`). T
   1. Opinia o kodzie i o rozwiązaniu: protokół, demodulator, aplikacja, narzędzie hosta, firmware HAL, schemat głowicy ferrytowej. Werdykt wprost: przyjąć albo poprawić.
   2. Lista zleceń dla Groka. Każde zlecenie: plik, co jest nie tak, jaka zmiana, jaki test ma to złapać. Brak zleceń jest dopuszczalnym wynikiem i musi być napisany wprost.
   3. Osobno: rzeczy, których nie da się rozstrzygnąć bez sprzętu albo bez GPS 1PPS. Tych nie zleca się jako poprawki kodu.
+  4. **Koszt i platforma.** Recenzent może odrzucić ESP32, jeśli tańszy i prostszy zestaw z AliExpress daje ten sam odbiór. Przykłady, które wolno zaproponować: Raspberry Pi Pico / Pico W, STM32 (np. tania płytka „Blue Pill”, Nucleo albo gotowy moduł), inny mikrokontroler z ADC i timerem, gotowy moduł radiowy. Kryterium: mniej części, mniejszy rachunek, prostszy montaż, bez utraty dekodowania fazy 225 kHz. W recenzji ma być konkretna lista zakupowa (nazwa, po co, rząd ceny) i werdykt: zostać przy ESP32 albo przenieść. Przeniesienie jest zleceniem dla Groka, nie zadaniem recenzenta.
 - **Test akceptacyjny:** plik recenzji istnieje, ma werdykt i listę zleceń (albo jawne „brak zleceń”). `tools/ci_host.sh` nie jest ruszany przez tego recenzenta.
 
-Po T10 dyrygent oddaje zlecenia z recenzji Grokowi 4.7 high, pojedynczo i synchronicznie. Grok poprawia, testuje i commituje. Opus do poprawek nie wraca. Porządki w starym drzewie (KiCad, Eagle, HEX i reszta, która nie jest już potrzebna) są dopiero po tych poprawkach, żeby recenzja jeszcze widziała materiał źródłowy.
+Po T10 dyrygent oddaje zlecenia z recenzji Grokowi 4.7 extra high (`grok-4.7-xhigh`), pojedynczo i synchronicznie. Grok poprawia, testuje i commituje. Opus do poprawek nie wraca. Porządki w starym drzewie (KiCad, Eagle, HEX i reszta, która nie jest już potrzebna) są dopiero po tych poprawkach, żeby recenzja jeszcze widziała materiał źródłowy.
 
 ---
 
@@ -315,5 +316,5 @@ T01 ──> T02 ──> T03 ──> T04 ──> T05
                          └────> T06 ──> T08 (opc.)
 T07 (niezależne) ───────────────────────^
 T01..T07 ──> T09 ──> T10 (Opus 5.5 high, ostatni krok)
-                 T10 zlecenia ──> Grok 4.7 high, potem porządki w starym drzewie
+                 T10 zlecenia ──> Grok 4.7 extra high, potem porządki w starym drzewie
 ```
