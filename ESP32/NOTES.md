@@ -474,3 +474,44 @@ T10-Z01:
   162/200 = 81.0%, ramp 10 ms 130/200 = 65.0%, 0x680C 78/100 = 78.0%;
   the other rows still at or above 99%), `demod_real_wav` Passed,
   `demod_stats` Passed. Same bars as T09.
+
+T10-Z02:
+- What: the 3 s grid is a least-squares line `n = epoch + slot*period`
+  over the last ≤ 16 frames and ≤ 15 min. The period starts at
+  `3*fs_in` and is clamped to ±300 ppm. The same line in the 1 kHz
+  domain drives `note_dec`, `dec_predict` and `resolve_candidates`.
+  Reported t0 is that frame's own `refine_t0` until the line has 3
+  points, then the line at that slot. The frame is emitted when it
+  ends, from past frames only, so the chunk split cannot change the
+  bytes or `t0_q16`. Two further uses of that line: a one-bit-late
+  image of `0x5555` that outgrows the true peak is armed from the
+  candidate on the line, and `refine_t0` stretches the bit clock by
+  the fitted baseband period so a 200 ppm fast clock is not read as
+  a ~0.2 ms delay. S6 plays 30 min of ±50 ppm audio with `delay_us`
+  1200 and `analog_delay_us` 1200 through `eczas_play_pcm`, then
+  advances one hour with the transmitter off. The README sentence
+  about 100 ppm now names the HAL sample-to-microsecond fit.
+- Why: a constant `3*fs_in` walks off a crystal. On the T09 binary,
+  900 s, 8 kHz, CNR 25 dB, seed 3, a time frame in every slot, the
+  lost frames and the t0 at the end were: 0 ppm 300/300 (0.058 ms),
+  +10 ppm 195/300 (4.8 ms), +20 ppm 200/300 (9.0 ms), −20 ppm
+  190/300 (7.7 ms), +50 ppm 187/300 (21.4 ms). The same binary at
+  CNR 30 dB and 180 s already dropped the frames (41/60 at +50 ppm,
+  35/60 at −200 ppm) because the late image of the preamble became
+  the taller peak and the decode sampled one bit late. Holding the
+  old frame until the next one also mixed in a future t0, so a
+  400-sample firmware chunk and a one-shot file did not agree.
+- After: `demod_clock`, 8 kHz, 1800 s, CNR 30 dB, seed 3, chunks of
+  80, a time frame in every slot. OK* and max |t0−truth| from the
+  third frame: −200 ppm 598/600 (99.67%) 0.1112 ms; −50 ppm 600/600
+  0.1036 ms; −20 ppm 600/600 0.0952 ms; 0 ppm 600/600 0.1098 ms;
+  +20 ppm 599/600 (99.83%) 0.0851 ms; +50 ppm 598/600 (99.67%)
+  0.1170 ms; +200 ppm 598/600 (99.67%) 0.1133 ms. 0 ppm and +50 ppm
+  one-shot and 80-sample chunks emitted identical bytes and
+  `t0_q16`. S6 PASS both signs: +50 ppm 1PPS 100.0% max 0.22 ms
+  hold −0.02 ms; −50 ppm 100.0% max 0.28 ms hold +0.03 ms.
+  `demod_clean`, `demod_stats`, `demod_real_wav`, `demod_speed`,
+  the frame codec tests and the app tests stayed green. `demod_snr`
+  still fails differential 15 dB (14/60) and coherent 10 dB (2/60).
+  `demod_offsets` still fails ramp 1 ms (185/200), ramp 10 ms
+  (195/200) and 0x680C (79/100).

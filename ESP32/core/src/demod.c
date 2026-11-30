@@ -556,9 +556,17 @@ static double refine_t0(const eczas_demod_t *d, double m0, const uint8_t b[12])
     float depth = (d->frame_D < 0.0f) ? -0.62832f : 0.62832f;
     float ref[ECZAS_FRAME_BITS * ECZAS_BIT_MS];
     double tau = 0.0;
+    /* Baseband samples per transmitter millisecond. The decision line's
+     * period is the sample-clock error: a 200 ppm fast clock stretches a
+     * 1.92 s frame by 0.4 ms, and an unstretched model reads that as a
+     * t0 bias of about half of it. */
+    double scale = 1.0;
     int nref = ECZAS_FRAME_BITS * ECZAS_BIT_MS;
     int n = 0;
     int s;
+
+    if (d->dec_n >= 2 && d->dec_period > 1.0)
+        scale = d->dec_period / 3000.0;
 
     filtered_frame(d, b, depth, ref, nref);
     /* e = a + b*t + c*slope, with obs(t) ≈ ref(t) - tau*slope, so tau = -c.
@@ -579,7 +587,7 @@ static double refine_t0(const eczas_demod_t *d, double m0, const uint8_t b[12])
             if (fabs(slope) < 0.010 || fabs(slope) > 0.050)
                 continue;
             t = ((double)s - tmid) * 0.001;
-            e = (double)wrapf(phase_wide_at(d, m0 + (double)s) - ref[s]);
+            e = (double)wrapf(phase_wide_at(d, m0 + (double)s * scale) - ref[s]);
             A[0][0] += 1.0;
             A[0][1] += t;
             A[0][2] += slope;
@@ -636,52 +644,108 @@ static double refine_t0(const eczas_demod_t *d, double m0, const uint8_t b[12])
         tau = 1.5;
     if (tau < -1.5)
         tau = -1.5;
-    return m0 + tau;
+    return m0 + tau * scale;
 }
 
-static void emit_held(eczas_demod_t *d)
+/* y = epoch + slot * period. Period stays inside ±300 ppm of nominal.
+ * With one point the period is nominal. Two or more points are ordinary
+ * least squares; a clamped slope gets a fresh intercept. */
+static void line_fit(const eczas_demod_pt_t *pt, int n, double nominal,
+                     double *epoch, double *period)
 {
-    double period, epoch, n;
+    const double ppm = 300.0e-6;
+    double lo = nominal * (1.0 - ppm);
+    double hi = nominal * (1.0 + ppm);
+    double b, a;
+    int i;
 
-    if (!d->grid_hold_valid || d->grid_n < 1)
+    if (n <= 1) {
+        *period = nominal;
+        *epoch = (n == 1) ? pt[0].y - nominal * (double)pt[0].slot : 0.0;
         return;
-    period = 3.0 * (double)d->cfg.fs_in;
-    epoch = d->grid_epoch_sum / (double)d->grid_n;
-    n = epoch + (double)d->grid_hold_slot * period;
-    d->grid_hold.t0_q16 = q16_at(n);
-    if (d->on_frame)
-        d->on_frame(d->user, &d->grid_hold);
-    d->grid_hold_valid = 0;
+    }
+    {
+        double sm = 0.0, ym = 0.0, sxx = 0.0, sxy = 0.0;
+
+        for (i = 0; i < n; i++) {
+            sm += (double)pt[i].slot;
+            ym += pt[i].y;
+        }
+        sm /= (double)n;
+        ym /= (double)n;
+        for (i = 0; i < n; i++) {
+            double ds = (double)pt[i].slot - sm;
+            sxx += ds * ds;
+            sxy += ds * (pt[i].y - ym);
+        }
+        /* Two points one slot apart have sxx = 0.5 and a well-defined
+         * slope. Only a zero span is degenerate. */
+        if (!(sxx > 1.0e-6))
+            b = nominal;
+        else
+            b = sxy / sxx;
+    }
+    if (!(b > lo))
+        b = lo;
+    if (b > hi)
+        b = hi;
+    a = 0.0;
+    for (i = 0; i < n; i++)
+        a += pt[i].y - b * (double)pt[i].slot;
+    *epoch = a / (double)n;
+    *period = b;
 }
 
-static void grid_push(eczas_demod_t *d, eczas_demod_frame_t *fr, double raw_n)
+/* Keep the newest point plus older ones that are still inside the cap
+ * and the time span. Oldest is index 0. */
+static void line_keep(eczas_demod_pt_t *pt, int *n, int slot, double y, double span)
 {
-    double period = 3.0 * (double)d->cfg.fs_in;
+    if (*n >= ECZAS_DEMOD_LINE) {
+        memmove(&pt[0], &pt[1], (ECZAS_DEMOD_LINE - 1) * sizeof pt[0]);
+        *n = ECZAS_DEMOD_LINE - 1;
+    }
+    pt[*n].slot = slot;
+    pt[*n].y = y;
+    (*n)++;
+    while (*n >= 2 && (pt[*n - 1].y - pt[0].y) > span) {
+        memmove(&pt[0], &pt[1], (size_t)(*n - 1) * sizeof pt[0]);
+        (*n)--;
+    }
+}
+
+/* Emit this frame now. The line includes it and nothing after it, so
+ * the reported t0 does not depend on samples that have not arrived and
+ * not on how those samples are grouped into process() calls. */
+static void grid_emit(eczas_demod_t *d, eczas_demod_frame_t *fr, double raw_n)
+{
+    double nominal = 3.0 * (double)d->cfg.fs_in;
+    double span = 900.0 * (double)d->cfg.fs_in;
+    double reported;
     int slot = 0;
 
-    if (!d->grid_origin_valid) {
-        d->grid_origin = raw_n;
-        d->grid_origin_valid = 1;
-    } else {
-        double slots_f = (raw_n - d->grid_origin) / period;
-        slot = (int)llround(slots_f);
-        /* A detection that is not an integer number of 3 s slots does
-         * not belong on this grid. Report the held frame and start over. */
-        if (slot < 1 || fabs(slots_f - (double)slot) > 0.02) {
-            emit_held(d);
-            d->grid_epoch_sum = 0.0;
+    if (d->grid_n > 0) {
+        double period = (d->grid_period > 1.0) ? d->grid_period : nominal;
+        double pred;
+
+        slot = (int)llround((raw_n - d->grid_epoch) / period);
+        pred = d->grid_epoch + (double)slot * period;
+        /* Not an integer slot of the fitted line (60 ms, the old 2% of
+         * a nominal 3 s). Start a new line rather than bend this one. */
+        if (slot <= d->grid_pt[d->grid_n - 1].slot
+            || fabs(raw_n - pred) > 0.02 * nominal) {
             d->grid_n = 0;
-            d->grid_origin = raw_n;
             slot = 0;
         }
     }
-    d->grid_epoch_sum += raw_n - (double)slot * period;
-    d->grid_n++;
-    if (d->grid_hold_valid)
-        emit_held(d);
-    d->grid_hold = *fr;
-    d->grid_hold_slot = slot;
-    d->grid_hold_valid = 1;
+    line_keep(d->grid_pt, &d->grid_n, slot, raw_n, span);
+    line_fit(d->grid_pt, d->grid_n, nominal, &d->grid_epoch, &d->grid_period);
+    if (d->grid_n >= 3)
+        reported = d->grid_epoch + (double)slot * d->grid_period;
+    else
+        reported = raw_n;
+    fr->t0_q16 = q16_at(reported);
+    if (d->on_frame)
+        d->on_frame(d->user, fr);
 }
 
 /* A differential slip inverts every bit after the bad toggle. Trying each
@@ -758,7 +822,7 @@ static void emit_frame(eczas_demod_t *d)
     memcpy(fr.bytes, bytes, 12);
     {
         double m_ref = refine_t0(d, d->frame_m0, bytes);
-        fr.t0_q16 = q16_at(m_to_n(d, m_ref));
+        double raw_n = m_to_n(d, m_ref);
         /* Only a byte-exact frame votes. A corrected frame may have been
          * read a fraction of a bit early, and its vote would drag the
          * clock there. */
@@ -770,12 +834,12 @@ static void emit_frame(eczas_demod_t *d)
             if (st == ECZAS_FRAME_OK || st == ECZAS_FRAME_OK_RS || st == ECZAS_FRAME_OK_SK1)
                 note_dec(d, d->dec_last_peak);
         }
+        fr.D_deg = d->frame_D * (180.0f / (float)M_PI);
+        fr.cnr_db = current_cnr(d);
+        fr.detector = detector;
+        fr.foreign = foreign;
+        grid_emit(d, &fr, raw_n);
     }
-    fr.D_deg = d->frame_D * (180.0f / (float)M_PI);
-    fr.cnr_db = current_cnr(d);
-    fr.detector = detector;
-    fr.foreign = foreign;
-    grid_push(d, &fr, (double)fr.t0_q16 / 65536.0);
 }
 
 static int64_t q16_at(double n)
@@ -869,68 +933,54 @@ static double refine_peak(const eczas_demod_t *d, double base)
     }
 }
 
-static double dec_epoch(const eczas_demod_t *d)
-{
-    double s = 0.0;
-    int i;
-
-    for (i = 0; i < d->dec_n; i++)
-        s += d->dec_hist[i];
-    return s / (double)d->dec_n;
-}
-
 static void note_dec(eczas_demod_t *d, double m)
 {
-    double epoch;
-    double slotf;
+    const double nominal = 3000.0;
+    double span = 900.0 * 1000.0;
+    double period;
+    double pred;
     int slot;
-    double e;
 
-    /* A frame we pulled onto the grid by more than a few milliseconds
-     * must not vote: its fit is the prediction, and voting would lock
-     * a bad epoch in. */
+    /* The unsnapped correlation peak votes. A peak we pulled onto the
+     * line by more than a few milliseconds must not vote: its position
+     * is the prediction, and voting would lock a bad epoch in. */
     if (d->dec_n <= 0) {
-        d->dec_hist[0] = m;
+        d->dec_pt[0].slot = 0;
+        d->dec_pt[0].y = m;
         d->dec_n = 1;
-        d->dec_i = 1;
+        d->dec_epoch = m;
+        d->dec_period = nominal;
         return;
     }
-    epoch = dec_epoch(d);
-    slotf = (m - epoch) / 3000.0;
-    slot = (int)llround(slotf);
-    if (fabs(slotf - (double)slot) > 0.008)
+    period = (d->dec_period > 1.0) ? d->dec_period : nominal;
+    slot = (int)llround((m - d->dec_epoch) / period);
+    pred = d->dec_epoch + (double)slot * period;
+    if (fabs(m - pred) > 0.008 * period)
         return;
-    e = m - (double)slot * 3000.0;
-    if (d->dec_n >= 2 && fabs(e - epoch) > 5.0)
+    if (d->dec_n >= 2 && fabs(m - pred) > 5.0)
         return;
-    if (d->dec_n < 16) {
-        d->dec_hist[d->dec_n] = e;
-        d->dec_n++;
-        d->dec_i = d->dec_n % 16;
-    } else {
-        d->dec_hist[d->dec_i] = e;
-        d->dec_i = (d->dec_i + 1) % 16;
-    }
+    if (slot <= d->dec_pt[d->dec_n - 1].slot)
+        return;
+    line_keep(d->dec_pt, &d->dec_n, slot, m, span);
+    line_fit(d->dec_pt, d->dec_n, nominal, &d->dec_epoch, &d->dec_period);
 }
 
 static double dec_predict(const eczas_demod_t *d, double m)
 {
-    double epoch;
-    double slotf;
-    int slot;
+    double period;
     double pred;
+    int slot;
 
     if (d->dec_n < 2)
         return m;
     /* A strong correlation peak is already the preamble. Snapping it onto
-     * the grid moves clean recordings off their own bit clock. Only a weak
+     * the line moves clean recordings off their own bit clock. Only a weak
      * peak, the flat noisy one, is replaced. */
     if (d->dec_peak_rho >= 0.90f)
         return m;
-    epoch = dec_epoch(d);
-    slotf = (m - epoch) / 3000.0;
-    slot = (int)llround(slotf);
-    pred = epoch + (double)slot * 3000.0;
+    period = (d->dec_period > 1.0) ? d->dec_period : 3000.0;
+    slot = (int)llround((m - d->dec_epoch) / period);
+    pred = d->dec_epoch + (double)slot * period;
     if (fabs(pred - m) > 90.0)
         return m;
     return pred;
@@ -952,10 +1002,10 @@ static void resolve_candidates(eczas_demod_t *d)
     {
         float need = 0.64f;
         if (d->dec_n >= 4 && rmax >= 0.58f) {
-            double epoch = dec_epoch(d);
-            double slotf = (d->cand[0].m0 - epoch) / 3000.0;
+            double period = (d->dec_period > 1.0) ? d->dec_period : 3000.0;
+            double slotf = (d->cand[0].m0 - d->dec_epoch) / period;
             int slot = (int)llround(slotf);
-            double pred = epoch + (double)slot * 3000.0;
+            double pred = d->dec_epoch + (double)slot * period;
             int j;
             for (j = 0; j < d->n_cand; j++) {
                 if (d->cand[j].rho < rmax - 0.02f)
@@ -985,6 +1035,29 @@ static void resolve_candidates(eczas_demod_t *d)
         return;
     }
 
+    /* A sample clock tens of ppm off makes the one-bit-late image of
+     * 0x5555 the taller peak for many frames in a row. The fitted line
+     * still runs through the true start, and that candidate is the one
+     * to arm. An earlier plateau (the 0x680C prefix) is left alone. */
+    if (d->dec_n >= 2) {
+        double period = (d->dec_period > 1.0) ? d->dec_period : 3000.0;
+        int slot = (int)llround((d->cand[best].m0 - d->dec_epoch) / period);
+        double pred = d->dec_epoch + (double)slot * period;
+        if (d->cand[best].m0 - pred > 10.0) {
+            int alt = -1;
+            for (i = 0; i < d->n_cand; i++) {
+                if (!d->cand[i].used || d->cand[i].rho < 0.70f)
+                    continue;
+                if (fabs(d->cand[i].m0 - pred) > 12.0)
+                    continue;
+                if (alt < 0 || d->cand[i].rho > d->cand[alt].rho)
+                    alt = i;
+            }
+            if (alt >= 0)
+                best = alt;
+        }
+    }
+
     m_plat = refine_peak(d, d->cand[best].m0);
     if (m_plat < 0.0) {
         d->n_cand = 0;
@@ -995,8 +1068,8 @@ static void resolve_candidates(eczas_demod_t *d)
     d->dec_peak_rho = rmax;
     m_plat = dec_predict(d, m_plat);
     if (d->dec_n >= 2) {
-        double epoch = dec_epoch(d);
-        d->dec_forced_slot = (int)llround((m_plat - epoch) / 3000.0);
+        double period = (d->dec_period > 1.0) ? d->dec_period : 3000.0;
+        d->dec_forced_slot = (int)llround((m_plat - d->dec_epoch) / period);
     }
     arm_frame(d, m_plat);
 }
@@ -1518,6 +1591,8 @@ int eczas_demod_init(eczas_demod_t *d, const eczas_demod_config_t *cfg,
     d->adc_min = 32767;
     d->adc_max = -32768;
     d->dec_forced_slot = -1000000;
+    d->dec_period = 3000.0;
+    d->grid_period = 3.0 * (double)cfg->fs_in;
     d->next_stats_in = cfg->fs_in;
     d->on_dcd = on_dcd_fn;
     d->on_frame = on_frame;
@@ -1588,8 +1663,6 @@ void eczas_demod_process(eczas_demod_t *d, const int16_t *x, size_t n)
             d->next_stats_in += d->cfg.fs_in;
         }
     }
-    /* The last frame is held until the next one updates the epoch.
-     * Flush it once this chunk ends; a later chunk still improves the
-     * frames that have not been reported yet. */
-    emit_held(d);
+    /* Frames leave in grid_emit at the sample where the frame ends.
+     * A chunk boundary must not change that t0 or those bytes. */
 }

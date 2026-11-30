@@ -821,9 +821,9 @@ int eczas_play_pcm(const int16_t *pcm, size_t n, double fs, float f_if,
     dcfg.mode = ECZAS_DEMOD_BOTH;
     bridge.host = host;
     bridge.app = app;
-    /* One process() call keeps the demodulator's held frame until the next
-     * measurement, which is what puts clean t0 inside 1 ms. Realtime hops
-     * so the pty keeps up with the clock; that path does not score t0. */
+    /* A frame's bytes and t0 are fixed when that frame ends, so one
+     * process() call and the realtime hops report the same frames.
+     * Realtime paces the pty; the selftest does not score that path. */
     if (eczas_demod_init(d, &dcfg, bridge_dcd, bridge_frame, bridge_stats, &bridge) != 0)
         goto done;
     if (!realtime) {
@@ -1692,75 +1692,62 @@ static void run_s9(void)
     eczas_truth_free(&tr);
 }
 
-static int s6_demod(double ppm, int *ok, int *nt)
-{
-    eczas_synth_config_t sc;
-    score_t s;
-
-    base_cfg(&sc, 24.0, 30.0);
-    sc.clock_ppm = ppm;
-    sc.delay_us = 1200.0;
-    memset(&s, 0, sizeof s);
-    if (render_demod(&sc, ECZAS_DEMOD_BOTH, &s) != 0)
-        return -1;
-    *ok = s.time_ok;
-    *nt = s.time_n;
-    return 0;
-}
-
-static int s6_clock(double ppm, double *max_ms, double *pct, double *hold_ms)
+/* 30 min of audio at ±ppm through the board path, then the transmitter
+ * is off for 1 h. 1PPS is scored after the second time frame (lock).
+ * The expected edge is the UTC second on the fast sample clock; the
+ * 1200 µs path delay is taken back out by analog_delay_us. */
+static int s6_run(double ppm, double *pct, double *max_ms, double *hold_ms)
 {
     const double fs = 8000.0;
-    const double delay_us = 1200.0;
-    const double delay_s = delay_us * 1.0e-6;
-    const double fs_eff = fs * (1.0 + ppm * 1.0e-6);
-    const int64_t start = 1796034599LL;
+    eczas_synth_config_t sc;
+    eczas_truth_t tr;
+    int16_t *pcm = NULL;
+    size_t n = 0;
     eczas_hal_host_t host;
-    eczas_hal_t hal;
-    eczas_app_config_t cfg;
-    eczas_app_t *app;
-    double t;
+    eczas_app_t *app = NULL;
+    eczas_app_config_t ac;
+    double fs_eff;
+    int64_t start;
+    int64_t gate = 0;
+    int64_t last_unix = 0;
+    int seen = 0;
     int nsec = 0;
     int within = 0;
     double maxe = 0.0;
-    int found_hold = 0;
     double hold = 1.0e9;
+    int found_hold = 0;
     size_t i;
     int rc = -1;
-    const double last_t = 1798.0;
 
-    *max_ms = 0;
-    *pct = 0;
+    *pct = 0.0;
+    *max_ms = 0.0;
     *hold_ms = 1.0e9;
-    eczas_hal_host_init(&host, fs);
-    eczas_hal_host_bind(&host, &hal);
-    eczas_app_config_init(&cfg);
-    cfg.analog_delay_us = 1200;
-    app = (eczas_app_t *)calloc(1, sizeof *app);
-    if (!app || eczas_app_init(app, &cfg, &hal) != 0)
+    base_cfg(&sc, 30.0 * 60.0, 30.0);
+    sc.clock_ppm = ppm;
+    sc.delay_us = 1200.0;
+    memset(&tr, 0, sizeof tr);
+    memset(&host, 0, sizeof host);
+    eczas_truth_init(&tr);
+    if (eczas_synth_render(&sc, &pcm, &n, &tr) != 0)
         goto done;
-    eczas_hal_host_attach(&host, app);
+    fs_eff = fs * (1.0 + ppm * 1.0e-6);
+    start = tr.meta.start_unix;
+    eczas_app_config_init(&ac);
+    ac.analog_delay_us = 1200;
+    if (eczas_play_pcm(pcm, n, fs, (float)sc.f_if, &ac, 0, NULL, NULL, &host, &app) != 0)
+        goto done;
+    if (!app || !eczas_app_fix(app))
+        goto done;
 
-    for (t = 1.0; t <= 1800.0 + 1.0e-9; t += 3.0) {
-        int64_t unix_sec = start + (int64_t)llround(t);
-        double sample = (t + delay_s) * fs_eff;
-        eczas_demod_frame_t fr;
-        eczas_time_fields_t f;
-
-        memset(&f, 0, sizeof f);
-        f.n3 = (uint32_t)((unix_sec - ECZAS_UNIX_EPOCH) / 3);
-        f.tz = 1;
-        memset(&fr, 0, sizeof fr);
-        eczas_frame_encode(&f, fr.bytes);
-        fr.t0_q16 = (int64_t)llround(sample * 65536.0);
-        fr.D_deg = 36.0f;
-        fr.cnr_db = 40.0f;
-        fr.detector = ECZAS_DET_COHERENT;
-        eczas_hal_host_advance(&host, (int64_t)llround(sample));
-        eczas_app_on_frame(app, &fr);
+    for (i = 0; i < tr.n_frames; i++) {
+        if (tr.frames[i].type != ECZAS_TRUTH_TIME)
+            continue;
+        seen++;
+        if (seen == 2)
+            gate = tr.frames[i].unix_sec;
+        last_unix = tr.frames[i].unix_sec;
     }
-    advance_to(&host, (int64_t)llround(1801.0 * fs_eff), fs);
-    if (!eczas_app_fix(app))
+    if (seen < 2 || gate == 0)
         goto done;
 
     for (i = 0; i < eczas_hal_host_nevents(&host); i++) {
@@ -1768,13 +1755,14 @@ static int s6_clock(double ppm, double *max_ms, double *pct, double *hold_ms)
         double tt;
         double expect;
         double err_ms;
+
         if (!e || e->kind != ECZAS_HOST_EVT_PPS)
             continue;
-        if (e->aux < start + 60 || e->aux > start + 1800)
+        if (e->aux < gate || e->aux > last_unix)
             continue;
         tt = (double)(e->aux - start);
         expect = tt * fs_eff;
-        err_ms = fabs((double)e->sample - expect) / fs * 1.0e3;
+        err_ms = fabs((double)e->sample - expect) / fs_eff * 1.0e3;
         nsec++;
         if (err_ms <= 1.0)
             within++;
@@ -1782,13 +1770,15 @@ static int s6_clock(double ppm, double *max_ms, double *pct, double *hold_ms)
             maxe = err_ms;
     }
     {
-        double th = last_t + 3600.0;
-        int64_t want = start + (int64_t)llround(th);
-        advance_to(&host, (int64_t)llround(th * fs_eff) + (int64_t)llround(fs), fs);
+        int64_t hold_unix = last_unix + 3600;
+        double th = (double)(hold_unix - start);
+        int64_t dest = (int64_t)llround(th * fs_eff) + (int64_t)llround(fs);
+
+        advance_to(&host, dest, fs);
         for (i = 0; i < eczas_hal_host_nevents(&host); i++) {
             const eczas_host_evt_t *e = eczas_hal_host_event(&host, i);
-            if (e && e->kind == ECZAS_HOST_EVT_PPS && e->aux == want) {
-                hold = ((double)e->sample - th * fs_eff) / fs * 1.0e3;
+            if (e && e->kind == ECZAS_HOST_EVT_PPS && e->aux == hold_unix) {
+                hold = ((double)e->sample - th * fs_eff) / fs_eff * 1.0e3;
                 found_hold = 1;
                 break;
             }
@@ -1796,13 +1786,15 @@ static int s6_clock(double ppm, double *max_ms, double *pct, double *hold_ms)
     }
     if (!found_hold || nsec < 100)
         goto done;
-    *max_ms = maxe;
     *pct = 100.0 * (double)within / (double)nsec;
+    *max_ms = maxe;
     *hold_ms = hold;
     rc = (within * 100 >= 95 * nsec && maxe <= 2.0 && fabs(hold) <= 10.0) ? 0 : 1;
 done:
     eczas_hal_host_free(&host);
     free(app);
+    free(pcm);
+    eczas_truth_free(&tr);
     return rc;
 }
 
@@ -1816,23 +1808,16 @@ static void run_s6(void)
 
     detail[0] = 0;
     for (s = 0; s < 2; s++) {
-        int ok = 0, nt = 0;
         double max_ms = 0, pct = 0, hold = 0;
         int clk;
         int n;
 
-        if (s6_demod(ppms[s], &ok, &nt) != 0) {
+        clk = s6_run(ppms[s], &pct, &max_ms, &hold);
+        if (clk != 0)
             pass = 0;
-            n = snprintf(detail + pos, sizeof detail - (size_t)pos, "%s%+.0f demod fail",
-                         pos ? "; " : "", ppms[s]);
-        } else {
-            clk = s6_clock(ppms[s], &max_ms, &pct, &hold);
-            if (clk != 0 || nt < 4 || ok != nt)
-                pass = 0;
-            n = snprintf(detail + pos, sizeof detail - (size_t)pos,
-                         "%s%+.0f demod %d/%d pps %.0f%% max %.2f ms hold %+.2f ms",
-                         pos ? "; " : "", ppms[s], ok, nt, pct, max_ms, hold);
-        }
+        n = snprintf(detail + pos, sizeof detail - (size_t)pos,
+                     "%s%+.0f pps %.1f%% max %.2f ms hold %+.2f ms",
+                     pos ? "; " : "", ppms[s], pct, max_ms, hold);
         if (n < 0 || pos + n >= (int)sizeof detail)
             break;
         pos += n;

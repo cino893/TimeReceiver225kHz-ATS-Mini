@@ -70,6 +70,14 @@ typedef void (*eczas_demod_on_stats_fn)(void *user, const eczas_demod_stats_t *s
 #define ECZAS_DEMOD_PHASE_RING 4096
 #define ECZAS_DEMOD_TMPL       (ECZAS_PREAMBLE_BITS * ECZAS_BIT_MS)
 #define ECZAS_DEMOD_CANDS      48
+#define ECZAS_DEMOD_LINE       16
+
+/* One accepted frame on a fitted slot line. y is an input-sample index
+ * on the demodulator grid and a 1 kHz baseband index on the decision line. */
+typedef struct eczas_demod_pt {
+    int slot;
+    double y;
+} eczas_demod_pt_t;
 
 typedef struct eczas_ma {
     float buf[ECZAS_R_MAX];
@@ -184,28 +192,28 @@ typedef struct eczas_demod {
     int64_t frame_end_bb;
     int64_t frame_dcd_bb;
 
-    /* Frames share an exact 3 s grid. Averaging the epoch across the
-     * frames seen so far is what brings the reported t0 inside 0.2 ms;
-     * a single frame's ramp fit is a little wider than that. One frame
-     * is held so it can be reported with the next measurement included. */
-    int grid_hold_valid;
-    int grid_origin_valid;
-    int grid_hold_slot;
+    /* Sample-index grid: n = epoch + slot * period, least squares over
+     * the last <= 16 frames and <= 15 min. Period starts at 3*fs_in and
+     * is clamped to ±300 ppm. Until three points are in the fit, reported
+     * t0 is that frame's own refine_t0; after that it is the line at the
+     * frame's slot. The frame is emitted when it ends, from this fit only,
+     * so a later frame cannot move it and the split of the input cannot
+     * change it. */
     int grid_n;
-    double grid_origin;
-    double grid_epoch_sum;
-    eczas_demod_frame_t grid_hold;
+    double grid_epoch;
+    double grid_period;
+    eczas_demod_pt_t grid_pt[ECZAS_DEMOD_LINE];
 
-    /* Decision alignment. Byte-exact frames whose correlation peak already
-     * agreed with the fit vote on the 3 s epoch. Only the last few votes
-     * are kept, so a recording whose sample clock walks a few ppm does not
-     * drag the bit clock off the later frames. */
+    /* Same line in the 1 kHz domain. note_dec, dec_predict and the
+     * candidate gate use it. A constant 3000 ms epoch walks off a
+     * crystal that is tens of ppm off. */
     int dec_n;
-    int dec_i;
     int dec_forced_slot;
     float dec_peak_rho;
     double dec_last_peak;
-    double dec_hist[16];
+    double dec_epoch;
+    double dec_period;
+    eczas_demod_pt_t dec_pt[ECZAS_DEMOD_LINE];
 
     eczas_demod_on_dcd_fn on_dcd;
     eczas_demod_on_frame_fn on_frame;

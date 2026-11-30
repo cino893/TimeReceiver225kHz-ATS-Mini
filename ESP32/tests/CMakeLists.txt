@@ -13,3 +13,11 @@ eczas_add_test(rs_exhaustive_1_2 test_rs_exhaustive.c)
 eczas_add_test(rs_random_3 test_rs_random3.c)
 eczas_add_test(rs_false_accept_4_6 test_rs_false.c)
 eczas_add_test(demod_stats test_demod_stats.c)
+
+# Needs the host synthesizer. The other demod tests are registered in
+# the top-level CMakeLists; this one stays here with them in ctest.
+add_executable(demod_clock test_demod_clock.c)
+target_link_libraries(demod_clock PRIVATE eczas_hostsim m)
+target_include_directories(demod_clock PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(demod_clock PRIVATE c_std_11)
+add_test(NAME demod_clock COMMAND demod_clock)
