@@ -292,11 +292,27 @@ Jedno zadanie to jedna sesja agenta. Zadania wykonuje się w kolejności id, chy
 
 ---
 
+## T10: Recenzja Opus 5.5 high (ostatni krok kolejki)
+
+- **Zależności:** T09. T08, jeśli został wykonany. Nic po T10 nie startuje, dopóki ta recenzja się nie skończy.
+- **Kto:** jednorazowo Claude Opus 5.5 high. Nie implementuje poprawek i nie commituje.
+- **Wolno dotykać:** tylko nowy plik `doc/esp32-recenzja-opus.md`. Reszta repo jest do odczytu, łącznie ze starym KiCad/Eagle/HEX/PDF, które w tym momencie jeszcze są w drzewie.
+- **Wynik:**
+  1. Opinia o kodzie i o rozwiązaniu: protokół, demodulator, aplikacja, narzędzie hosta, firmware HAL, schemat głowicy ferrytowej. Werdykt wprost: przyjąć albo poprawić.
+  2. Lista zleceń dla Groka. Każde zlecenie: plik, co jest nie tak, jaka zmiana, jaki test ma to złapać. Brak zleceń jest dopuszczalnym wynikiem i musi być napisany wprost.
+  3. Osobno: rzeczy, których nie da się rozstrzygnąć bez sprzętu albo bez GPS 1PPS. Tych nie zleca się jako poprawki kodu.
+- **Test akceptacyjny:** plik recenzji istnieje, ma werdykt i listę zleceń (albo jawne „brak zleceń”). `tools/ci_host.sh` nie jest ruszany przez tego recenzenta.
+
+Po T10 dyrygent oddaje zlecenia z recenzji Grokowi 4.7 high, pojedynczo i synchronicznie. Grok poprawia, testuje i commituje. Opus do poprawek nie wraca. Porządki w starym drzewie (KiCad, Eagle, HEX i reszta, która nie jest już potrzebna) są dopiero po tych poprawkach, żeby recenzja jeszcze widziała materiał źródłowy.
+
+---
+
 ## Graf zależności
 
 ```
 T01 ──> T02 ──> T03 ──> T04 ──> T05
                          └────> T06 ──> T08 (opc.)
 T07 (niezależne) ───────────────────────^
-T01..T07 ──> T09
+T01..T07 ──> T09 ──> T10 (Opus 5.5 high, ostatni krok)
+                 T10 zlecenia ──> Grok 4.7 high, potem porządki w starym drzewie
 ```
