@@ -1,0 +1,26 @@
+{
+  "meta": {
+    "filename": "esp32_eczas_ferrite.kicad_pro",
+    "version": 1
+  },
+  "sheets": [
+    [
+      "986f2384-b89a-5e22-b8f3-7fffac9da6a8",
+      "Root"
+    ],
+    [
+      "986f2384-b89a-5e22-b8f3-7fffac9da6a8/a0828358-99a2-593b-824a-7592b9a9eb05",
+      "HEAD"
+    ],
+    [
+      "986f2384-b89a-5e22-b8f3-7fffac9da6a8/51e825c0-f951-5b69-aece-b6383a4f7243",
+      "MAIN"
+    ]
+  ],
+  "text_variables": {},
+  "schematic": {
+    "meta": {
+      "version": 1
+    }
+  }
+}

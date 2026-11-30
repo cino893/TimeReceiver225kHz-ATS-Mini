@@ -245,3 +245,55 @@ T06:
   why the LO check does not call `assert()`.
 - Own sources do not include ESP-IDF from `core/` or `app/`. No hook
   was added there.
+
+T07:
+- No part from plan §5.8 is omitted, and no net from that table is
+  renamed. Values on the sheet are the §5.8 values. R11 is drawn as
+  10 kΩ. The 0 Ω strong-signal case is the note
+  "R11 = 0 ohm above 100 dBuV/m", not a second fitted value.
+- The plan's U3B span is written as 1.47…23.7. The resistors it names
+  (R23 4k7, R24 2k2, RV1 100k) compute to 1 + (2.2 kΩ + 100 kΩ) / 4.7 kΩ
+  ≈ 22.7 at the top end. The schematic keeps those three parts. The
+  note on the sheet repeats the plan's 23.7 figure and does not change
+  a value to force that number.
+- Two-terminal parts use the §5.8 column order as pin 1 then pin 2.
+  Parts whose library pin names are not the plan's names, wired by the
+  library pin numbers:
+  - BF545A (`Transistor_FET:BF545A`, NXP SOT-23 in the symbol): pin 1
+    source = HEAD_SRC, pin 2 drain = HEAD_VD, pin 3 gate = ANT_HOT.
+  - MCP1700 (`Regulator_Linear:MCP1700x-330xxTT`, value text
+    MCP1700-3302E): pin 1 GND, pin 2 VO = VOUT = +3V3A, pin 3 VI = VIN
+    = +5V_F. Same SOT-23 outline as Q1, different pin jobs.
+  - 74HC4053 is the symbol `Analog_Switch:CD4053B` with value
+    74HC4053. KiCad names are not the plan's ax/ay/select names. Pin
+    numbers match the plan and the TI/NXP CD4053: 12 A0 = ax = RF_AMP,
+    13 A1 = ay = RF_INV, 14 A = a = MIX_OUT, 11 S1 = select A = LO,
+    1 B1 = by, 2 B0 = bx, 15 B, 5 C0 = cx, 3 C1 = cy, 4 C, 9 S3 =
+    select C, 10 S2 = select B, 6 INH, 7 VEE, 8 VSS, 16 VDD = +3V3A.
+    Unused switch pins are GND, as in the plan.
+  - LED symbol pin 1 is K (cathode) to GND, pin 2 is A (anode). The
+    plan writes the chain GPIO → resistor → LED → GND and does not
+    name the anode node. Those nodes are LED_FRM_A, LED_DCD_A,
+    LED_FIX_A, LED_PPS_A, and LED_PWR_A. They are in `netlist_spec.csv`.
+  - `Device:C_Polarized` pin 1 is the terminal with the plus mark.
+- `#FLG1` on +5V_F and `#FLG2` on GND are stock `power:PWR_FLAG`
+  symbols so ERC sees a power source on those nets. They are not §5.8
+  parts (`in_bom` no). KiCad does not rename a PWR_FLAG net to
+  "PWR_FLAG", so +5V_F and GND stay separate. The six ERC pin_to_pin
+  warnings are #FLG2 against U2's grounded bidirectional pins; see
+  `ESP32/hardware/README.md`.
+- MCP6022 and MCP1700x-330xxTT are embedded with `extends` already
+  flattened (parents LM2904 and MCP1700x-300xxTT). Pin numbers are the
+  parent's. ERC does not report a library mismatch for those two once
+  the symbol library table is present.
+- HEAD_OUT and SIG_IN are different nets. The cable between J1 and J2
+  is off the sheet. +3V3D (DevKit 3V3, D5 only) is not tied to +3V3A.
+  There is one GND net; the star at U4 is a layout note, not a second
+  net.
+- Footprints that are not the 0805 / SOT-23 / SOIC default are listed
+  in `ESP32/hardware/README.md` (L1 pin header, CT1 TZC3 outline, RV1
+  Bourns 3296W, SMD electrolytics, 2.54 mm headers, 1.5 mm test pads).
+- ESP32-DevKitC V4 is J3 and J4, both `Conn_01x19`. J3 is Espressif
+  header J2 (pin 1 = 3V3). J4 is Espressif header J3 (pin 1 = GND).
+  Pin 1 is the antenna end. The URL and the full pin order are in
+  `ESP32/hardware/README.md`.
