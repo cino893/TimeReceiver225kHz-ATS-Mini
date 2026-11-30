@@ -312,6 +312,12 @@ Egzekutor implementacji to Grok 4.7 z reasoning extra high (`grok-4.7-xhigh`). T
      - płytka cyfrowa, której się nie lutuje: gotowy moduł do zaprogramowania jednym kablem (ESP32-DevKit, Raspberry Pi Pico, Blue Pill albo inny z punktu 4), z wyprowadzeniami goldpin;
      - płytka antenowa, mała, z samym torem 225 kHz (pręt ferrytowy z modułu DCF, kondensator rezonansowy, ewentualnie jeden wzmacniacz i mieszacz), połączona z cyfrową krótkim przewodem albo goldpinem.
      W recenzji ma być liczba punktów lutowniczych na płytce antenowej, lista tego, czego nie lutować wcale (bo jest na kupionym module), i werdykt, czy obecny schemat da się do tego uprościć. Jeśli da się wyciąć układ scalony, filtr albo stabilizator na rzecz gotowego modułu bez utraty dekodowania fazy, to jest zlecenie dla Groka.
+  7. **Selftest T05 nie domyka kilku wierszy planu.** Progi DEFER z punktu 5 zostały zmierzone jeszcze raz i nie są poluzowane. Recenzent ma osobno ocenić te obejścia z `ESP32/NOTES.md` (sekcja T05) i zlecić poprawkę, jeśli wynik jest za miękki:
+     - S7: slip na ramce 6 jest odrzucany, ale ten sam slip na ramce 4 składa się w fałszywy czas `OK_RS`. Test patrzy tylko na ramkę 6.
+     - S8: zły CRC w kodeku to `BAD_CRC`, ale tryb BOTH przez naprawę różnicową wypisuje `OK_RS` z poprawną sekundą. Wiersz zalicza się, gdy zegar nie skoczy na złą sekundę, a nie gdy w logu jest `BAD_CRC`.
+     - S9: 4–6 błędnych nibli RS jest naprawiane do prawdziwego czasu, zamiast być odrzucone. Warunek zaliczenia to „brak złego UTC”, nie „ramka odrzucona”.
+     - S6: ±50 ppm nie idzie przez demodulator dłużej niż około 45 s, bo siatka korelacji gubi ramki. 1PPS i holdover są liczone z timekeepera na indeksach syntezatora, nie z pełnego toru audio.
+     - W `demod.c` około linii 820 jest nieużywana zmienna `st`. GCC to łyka, clang z `-Werror` nie. Plik nie był ruszany.
 - **Test akceptacyjny:** plik recenzji istnieje, ma werdykt i listę zleceń (albo jawne „brak zleceń”). `tools/ci_host.sh` nie jest ruszany przez tego recenzenta.
 
 Po T10 dyrygent oddaje zlecenia z recenzji Grokowi 4.7 extra high (`grok-4.7-xhigh`), pojedynczo i synchronicznie. Grok poprawia, testuje i commituje. Opus do poprawek nie wraca. Porządki w starym drzewie (KiCad, Eagle, HEX i reszta, która nie jest już potrzebna) są dopiero po tych poprawkach, żeby recenzja jeszcze widziała materiał źródłowy.
