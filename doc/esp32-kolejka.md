@@ -318,6 +318,9 @@ Egzekutor implementacji to Grok 4.7 z reasoning extra high (`grok-4.7-xhigh`). T
      - S9: 4–6 błędnych nibli RS jest naprawiane do prawdziwego czasu, zamiast być odrzucone. Warunek zaliczenia to „brak złego UTC”, nie „ramka odrzucona”.
      - S6: ±50 ppm nie idzie przez demodulator dłużej niż około 45 s, bo siatka korelacji gubi ramki. 1PPS i holdover są liczone z timekeepera na indeksach syntezatora, nie z pełnego toru audio.
      - W `demod.c` około linii 820 jest nieużywana zmienna `st`. GCC to łyka, clang z `-Werror` nie. Plik nie był ruszany.
+  8. **Firmware T06 zbudowało się, ale nie było na płytce.** `pio run -e esp32dev` na `espressif32@6.13.0` / ESP-IDF 5.5.3: RAM 113692 B, flash 263263 B. WiFi i BT wyłączone w sdkconfig. Dwa miejsca do oceny, bez zlecenia „przepisz HAL”, chyba że recenzent widzi realny błąd:
+     - `ledc_get_freq` zaokrągla 225988,70 Hz do 225989, więc normalny start wypisze `EVT,LO ledc_get_freq 225989 expected 225988`, mimo że dzielnik rejestru to 177,0 (`0xB100`). Oczekiwane 225988 z planu i odczyt API się rozmijają.
+     - `src/no_wifi_stub.h` jest włączany tylko do `wifi_default_ap.c`, bo IDF 5.5.3 kompiluje ten plik także przy wyłączonym WiFi i na ESP32 wywala się na braku typu. Nic nie woła `esp_wifi_init`.
 - **Test akceptacyjny:** plik recenzji istnieje, ma werdykt i listę zleceń (albo jawne „brak zleceń”). `tools/ci_host.sh` nie jest ruszany przez tego recenzenta.
 
 Po T10 dyrygent oddaje zlecenia z recenzji Grokowi 4.7 extra high (`grok-4.7-xhigh`), pojedynczo i synchronicznie. Grok poprawia, testuje i commituje. Opus do poprawek nie wraca. Porządki w starym drzewie (KiCad, Eagle, HEX i reszta, która nie jest już potrzebna) są dopiero po tych poprawkach, żeby recenzja jeszcze widziała materiał źródłowy.
