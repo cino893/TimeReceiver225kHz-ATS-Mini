@@ -223,6 +223,19 @@ static float norm_corr(const float *w, const float *tmpl, float energy, int n)
 
 static void estimate_depth(const eczas_demod_t *d, double m0, float *D, float *phi_ref);
 
+/* Where in the bit the narrow 40 Hz filter still has an open eye.
+ * A 19 ms edge has only settled at the end of the bit. A 1 ms edge is
+ * centered on the bit start, so 19.5 ms is already the next transition
+ * and the middle of the bit is the sample that decides. */
+static double bit_phase_ms(const eczas_demod_t *d)
+{
+    if (d->frame_ramp_ms == 1)
+        return 10.0;
+    if (d->frame_ramp_ms == 10)
+        return 15.0;
+    return 19.5;
+}
+
 static float corr_at(const eczas_demod_t *d, double m0)
 {
     float w[ECZAS_DEMOD_TMPL];
@@ -240,7 +253,7 @@ static void estimate_depth(const eczas_demod_t *d, double m0, float *D, float *p
     int n1 = 0;
 
     for (k = 2; k < ECZAS_PREAMBLE_BITS; k++) {
-        float p = phase_at(d, m0 + 20.0 * (double)k + 19.5);
+        float p = phase_at(d, m0 + 20.0 * (double)k + bit_phase_ms(d));
         if ((k & 1) == 0) {
             s0 += p;
             n0++;
@@ -355,7 +368,7 @@ static void decide_coherent(eczas_demod_t *d, uint8_t bits[ECZAS_FRAME_BITS],
     int k;
 
     for (k = 0; k < ECZAS_FRAME_BITS; k++) {
-        float ph = phase_at(d, d->frame_m0 + 20.0 * (double)k + 19.5);
+        float ph = phase_at(d, d->frame_m0 + 20.0 * (double)k + bit_phase_ms(d));
         float rel = wrapf(ph - phi_ref);
         float d1 = fabsf(rel);
         float d0 = fabsf(wrapf(rel - D));
@@ -394,7 +407,7 @@ static int marker_at(const eczas_demod_t *d, double m0)
 
     estimate_depth(d, m0, &D, &pref);
     for (k = 16; k < 24; k++) {
-        float ph = phase_at(d, m0 + 20.0 * (double)k + 19.5);
+        float ph = phase_at(d, m0 + 20.0 * (double)k + bit_phase_ms(d));
         float rel = wrapf(ph - pref);
         int bit = (fabsf(rel) <= fabsf(wrapf(rel - D))) ? 1 : 0;
 
@@ -416,8 +429,8 @@ static void decide_diff(const eczas_demod_t *d, uint8_t bits[ECZAS_FRAME_BITS])
      * from that known state so a noisy sync bit cannot invert the rest.
      */
     for (k = ECZAS_PREAMBLE_BITS; k < ECZAS_FRAME_BITS; k++) {
-        float p = phase_at(d, d->frame_m0 + 20.0 * (double)k + 19.5);
-        float pp = phase_at(d, d->frame_m0 + 20.0 * (double)(k - 1) + 19.5);
+        float p = phase_at(d, d->frame_m0 + 20.0 * (double)k + bit_phase_ms(d));
+        float pp = phase_at(d, d->frame_m0 + 20.0 * (double)(k - 1) + bit_phase_ms(d));
         if (fabsf(wrapf(p - pp)) > half)
             state ^= 1;
         bits[k] = (uint8_t)state;
@@ -462,8 +475,9 @@ static int bit_of(const uint8_t b[12], int k)
 }
 
 /* Ideal unipolar phase. depth is signed: bit 0 sits at `depth`, idle and
- * bit 1 sit at 0. t_ms is milliseconds after t0. */
-static float ideal_phase_ms(const uint8_t b[12], double t_ms, float depth)
+ * bit 1 sit at 0. t_ms is milliseconds after t0, the start of the ramp.
+ * ramp_ms is the edge chosen for this frame (1, 10 or 19). */
+static float ideal_phase_ms(const uint8_t b[12], double t_ms, float depth, int ramp_ms)
 {
     int k;
     double u;
@@ -472,6 +486,8 @@ static float ideal_phase_ms(const uint8_t b[12], double t_ms, float depth)
 
     if (t_ms < 0.0)
         return 0.0f;
+    if (ramp_ms < 1)
+        ramp_ms = 19;
     k = (int)(t_ms / (double)ECZAS_BIT_MS);
     u = t_ms - (double)k * (double)ECZAS_BIT_MS;
     if (k >= ECZAS_FRAME_BITS)
@@ -480,8 +496,8 @@ static float ideal_phase_ms(const uint8_t b[12], double t_ms, float depth)
     prev = (k == 0) ? 1 : bit_of(b, k - 1);
     p0 = prev ? 0.0f : depth;
     p1 = bit ? 0.0f : depth;
-    if (u < 19.0 && p0 != p1)
-        return p0 + (p1 - p0) * (float)(u / 19.0);
+    if (u < (double)ramp_ms && p0 != p1)
+        return p0 + (p1 - p0) * (float)(u / (double)ramp_ms);
     return p1;
 }
 
@@ -489,11 +505,13 @@ static float ideal_phase_ms(const uint8_t b[12], double t_ms, float depth)
  * signal passed through. ref[s] is that phase at the baseband instant
  * m_to_n maps back to t0 + s milliseconds. */
 static void filtered_frame(const eczas_demod_t *d, const uint8_t b[12], float depth,
-                           float *ref, int nref)
+                           float *ref, int nref, int ramp_ms)
 {
     /* One complex sample per millisecond. A 19 ms ramp moves 0.03 rad in
      * that millisecond, so the CIC's average and the sample at its centre
-     * agree well enough that the input-rate integrator is not worth it. */
+     * agree well enough that the input-rate integrator is not worth it.
+     * A 1 ms ramp is steeper; the wide FIR, not this 1 ms grid, sets how
+     * sharp the reference edge is. */
     enum { LEAD_MS = 200, TAIL_MS = 80, SIM_MAX = 2400 };
     float zi[ECZAS_LPF_TAPS], zq[ECZAS_LPF_TAPS];
     float sim[SIM_MAX];
@@ -513,7 +531,7 @@ static void filtered_frame(const eczas_demod_t *d, const uint8_t b[12], float de
     for (m = 0; m < nsim; m++) {
         double n_center = (double)((m + 1) * R - 1) - (double)d->gd_cic;
         double t_ms = (n_center - (double)n0) / (double)R;
-        float ph = ideal_phase_ms(b, t_ms, depth);
+        float ph = ideal_phase_ms(b, t_ms, depth, ramp_ms);
         float si = 0.0f, sq = 0.0f;
         int p, t;
         zi[fir_pos] = cosf(ph);
@@ -568,7 +586,12 @@ static double refine_t0(const eczas_demod_t *d, double m0, const uint8_t b[12])
     if (d->dec_n >= 2 && d->dec_period > 1.0)
         scale = d->dec_period / 3000.0;
 
-    filtered_frame(d, b, depth, ref, nref);
+    {
+        int ramp = d->frame_ramp_ms;
+        if (ramp != 1 && ramp != 10 && ramp != 19)
+            ramp = 19;
+        filtered_frame(d, b, depth, ref, nref, ramp);
+    }
     /* e = a + b*t + c*slope, with obs(t) ≈ ref(t) - tau*slope, so tau = -c.
      * The time term absorbs a residual frequency ramp, which otherwise
      * leaks into tau because the bit pattern is not symmetric. */
@@ -723,6 +746,18 @@ static void grid_emit(eczas_demod_t *d, eczas_demod_frame_t *fr, double raw_n)
     double reported;
     int slot = 0;
 
+    /* A 24-bit start is a noisier t0 than the 16-bit parabola. The first
+     * two reports are raw, and opposite-signed noise on them walks the
+     * second-hand slope past 1 ms. A residual under 1.5 ms is noise, not
+     * a different bit: report the previous line instead. */
+    if (d->frame_soft && d->grid_n >= 1) {
+        double period = (d->grid_period > 1.0) ? d->grid_period : nominal;
+        int pslot = (int)llround((raw_n - d->grid_epoch) / period);
+        double pred = d->grid_epoch + (double)pslot * period;
+        double lim = 1.5 * (double)d->cfg.fs_in / 1000.0;
+        if (fabs(raw_n - pred) <= lim)
+            raw_n = pred;
+    }
     if (d->grid_n > 0) {
         double period = (d->grid_period > 1.0) ? d->grid_period : nominal;
         double pred;
@@ -862,6 +897,9 @@ static void arm_frame(eczas_demod_t *d, double m0)
     estimate_depth(d, m0, &D, &pref);
     n0 = m_to_n(d, m0);
     d->frame_on = 1;
+    d->frame_adj = 0;
+    d->frame_ramp_ms = 19;
+    d->frame_soft = 0;
     d->frame_m0 = m0;
     d->frame_n0 = n0;
     d->frame_q16 = q16_at(n0);
@@ -874,6 +912,65 @@ static void arm_frame(eczas_demod_t *d, double m0)
         ? d->drift_hz_s : 0.0f;
     d->frame_dcd = 0;
     d->n_cand = 0;
+}
+
+static float score24_tmpl(const eczas_demod_t *d, double m0, const float *tmpl, float energy);
+
+/* Sub-sample peak of one 24-bit template. The 16-bit parabola sits on
+ * the alternating image; this one follows the marker. */
+static double refine_score24(const eczas_demod_t *d, double base, int which, int lead)
+{
+    int i;
+    double m_best = base;
+    float rb = -1.0f;
+    const float *tmpl;
+    float energy;
+    float sy = 0.0f, stt = 0.0f, sttt = 0.0f, stttt = 0.0f;
+    float sty = 0.0f, stty = 0.0f;
+    float a11, a12, a22, b1, b2, det, b, c;
+
+    if (which < 0 || which > 1)
+        return base;
+    tmpl = lead ? d->tmpl24_pre[which] : d->tmpl24[which];
+    energy = lead ? d->tmpl24_pre_e[which] : d->tmpl24_e[which];
+    for (i = -8; i <= 8; i++) {
+        double mc = base + (double)i * 0.25;
+        float s = score24_tmpl(d, mc, tmpl, energy);
+        if (s > rb) {
+            rb = s;
+            m_best = mc;
+        }
+    }
+    for (i = -4; i <= 4; i++) {
+        float t = (float)i * 0.25f;
+        float s = score24_tmpl(d, m_best + (double)t, tmpl, energy);
+        float t2 = t * t;
+        sy += s;
+        stt += t2;
+        sttt += t2 * t;
+        stttt += t2 * t2;
+        sty += t * s;
+        stty += t2 * s;
+    }
+    a11 = stt;
+    a12 = sttt;
+    a22 = stttt;
+    b1 = sty;
+    b2 = stty;
+    det = a11 * a22 - a12 * a12;
+    if (!(det > 1.0e-8f))
+        return m_best;
+    b = (b1 * a22 - a12 * b2) / det;
+    c = (a11 * b2 - a12 * b1) / det;
+    (void)sy;
+    if (!(c < -1.0e-4f))
+        return m_best;
+    b = -b / (2.0f * c);
+    if (b > 0.5f)
+        b = 0.5f;
+    if (b < -0.5f)
+        b = -0.5f;
+    return m_best + (double)b;
 }
 
 static double refine_peak(const eczas_demod_t *d, double base)
@@ -986,14 +1083,316 @@ static double dec_predict(const eczas_demod_t *d, double m)
     return pred;
 }
 
+static void load_window_wide(const eczas_demod_t *d, double m0, float *w, int n)
+{
+    int i;
+    float prev = phase_wide_at(d, m0);
+
+    w[0] = prev;
+    for (i = 1; i < n; i++) {
+        float raw = phase_wide_at(d, m0 + (double)i);
+        w[i] = w[i - 1] + wrapf(raw - prev);
+        prev = raw;
+    }
+}
+
+/* Mean-removed |correlation| of one slice. The first preamble bit is left
+ * out of the ramp score: 0x680C ends on bit 0, so that edge is missing
+ * and a shorter template would otherwise win. */
+static float corr_abs_slice(const float *w, const float *tmpl, int i0, int n)
+{
+    float mean_w = 0.0f;
+    float mean_t = 0.0f;
+    float num = 0.0f;
+    float ew = 0.0f;
+    float et = 0.0f;
+    float den;
+    int i;
+
+    if (n < 8)
+        return 0.0f;
+    for (i = 0; i < n; i++) {
+        mean_w += w[i0 + i];
+        mean_t += tmpl[i0 + i];
+    }
+    mean_w /= (float)n;
+    mean_t /= (float)n;
+    for (i = 0; i < n; i++) {
+        float a = w[i0 + i] - mean_w;
+        float b = tmpl[i0 + i] - mean_t;
+        num += a * b;
+        ew += a * a;
+        et += b * b;
+    }
+    den = ew * et;
+    if (!(den > 1.0e-12f))
+        return 0.0f;
+    return fabsf(num / sqrtf(den));
+}
+
+static float score24_tmpl(const eczas_demod_t *d, double m0, const float *tmpl, float energy)
+{
+    float w[ECZAS_DEMOD_TMPL24];
+
+    if (m0 < 1.0)
+        return 0.0f;
+    if (m0 + (double)(ECZAS_DEMOD_TMPL24 - 1) > (double)(d->bb_count - 1))
+        return 0.0f;
+    load_window(d, m0, w, ECZAS_DEMOD_TMPL24);
+    return fabsf(norm_corr(w, tmpl, energy, ECZAS_DEMOD_TMPL24));
+}
+
+static float score24_at(const eczas_demod_t *d, double m0, int which)
+{
+    if (which < 0 || which > 1)
+        return 0.0f;
+    return score24_tmpl(d, m0, d->tmpl24[which], d->tmpl24_e[which]);
+}
+
+static float ramp_bank_at(const eczas_demod_t *d, double m0, int idx)
+{
+    float w[ECZAS_DEMOD_TMPL];
+
+    if (m0 < 1.0 || idx < 0 || idx > 2)
+        return 0.0f;
+    if (m0 + (double)(ECZAS_DEMOD_TMPL - 1) > (double)(d->bb_count - 1))
+        return 0.0f;
+    load_window_wide(d, m0, w, ECZAS_DEMOD_TMPL);
+    return corr_abs_slice(w, d->tmpl_ramp[idx], ECZAS_BIT_MS,
+                          ECZAS_DEMOD_TMPL - ECZAS_BIT_MS);
+}
+
+static void clear_burst(eczas_demod_t *d)
+{
+    d->n_cand = 0;
+    d->span_rmax = 0.0f;
+    d->span_line_rho = 0.0f;
+    d->span_best_bb = 0;
+}
+
 static void resolve_candidates(eczas_demod_t *d)
+{
+    float rmax;
+    float need;
+    double lo, hi, latest, m_best, m_final;
+    float s_best;
+    int which_best;
+    int step, nstep, k, i, pick;
+    static const int ramps[3] = {1, 10, 19};
+    /* A 10 ms edge still looks a lot like 19 ms after the 180 Hz filter.
+     * Switching on a smaller gap moves t0 by half the difference and drops
+     * frames at CNR 15, where the ramp really is 19 ms. */
+    const float ramp_margin = 0.02f;
+    float sc[3];
+    double ml[3];
+    int lead0 = 0;
+
+    if (d->span_best_bb <= 0 || !(d->span_rmax > 0.0f))
+        return;
+    /* The armed bit has to be inside the scored window. Searching
+     * earlier, while its marker is still off the end of the ring,
+     * makes the one-bit-early image the only peak in view. */
+    if ((double)(d->bb_count - 1) < d->frame_m0 + (double)(ECZAS_DEMOD_TMPL24 - 1))
+        return;
+    rmax = d->span_rmax;
+    need = 0.64f;
+    if (d->dec_n >= 4 && rmax >= 0.58f && d->span_line_rho >= rmax - 0.02f)
+        need = 0.58f;
+    if (rmax < need) {
+        d->frame_adj = 1;
+        clear_burst(d);
+        return;
+    }
+
+    /* 0x5555|0x60 against 0x5555|0x1F, around the strongest 16-bit
+     * peak. That peak is often the one-bit-late image (about 40 ms
+     * after the ramp start when 0x680C precedes the frame). The marker
+     * byte is what the two patterns do not share, so the larger 24-bit
+     * score, not the earliest 16-bit peak, is the start. A wider look
+     * back locks a noise sidelobe and arms a frame over the real one. */
+    lo = d->span_best_m - 64.0;
+    hi = d->span_best_m + 32.0;
+    if (lo > d->frame_m0 - 4.0)
+        lo = d->frame_m0 - 4.0;
+    if (hi < d->frame_m0 + 4.0)
+        hi = d->frame_m0 + 4.0;
+    latest = (double)(d->bb_count - 1) - (double)(ECZAS_DEMOD_TMPL24 - 1);
+    if (hi > latest)
+        hi = latest;
+    if (lo < 1.0)
+        lo = 1.0;
+    if (hi < lo) {
+        /* Marker not in the ring yet. Keep the burst and try again. */
+        return;
+    }
+    nstep = (int)(hi - lo);
+    if (nstep < 0)
+        nstep = 0;
+    if (nstep > 480)
+        nstep = 480;
+    m_best = d->span_best_m;
+    s_best = -1.0f;
+    which_best = 0;
+    for (step = 0; step <= nstep; step++) {
+        double m = lo + (double)step;
+        int wh;
+        for (wh = 0; wh < 2; wh++) {
+            float s = score24_at(d, m, wh);
+            if (s > s_best) {
+                s_best = s;
+                m_best = m;
+                which_best = wh;
+            }
+        }
+    }
+    for (k = -6; k <= 6; k++) {
+        double m = m_best + (double)k * 0.25;
+        float s = score24_at(d, m, which_best);
+        if (s > s_best) {
+            s_best = s;
+            m_best = m;
+        }
+    }
+    /* 0x680C ends on bit 0, so the idle-lead template has an edge that
+     * the signal does not. The bit-0 lead is the matched one, and it
+     * has to win by more than the noise on an ordinary idle gap. */
+    {
+        float s_pre = -1.0f;
+        double m_pre = m_best;
+        for (k = -8; k <= 8; k++) {
+            double m = m_best + (double)k * 0.25;
+            float s = score24_tmpl(d, m, d->tmpl24_pre[which_best],
+                                   d->tmpl24_pre_e[which_best]);
+            if (s > s_pre) {
+                s_pre = s;
+                m_pre = m;
+            }
+        }
+        if (s_pre > s_best + 0.02f) {
+            s_best = s_pre;
+            m_best = m_pre;
+            lead0 = 1;
+        }
+    }
+
+    /* A noise peak half a second off the decision line is not a frame.
+     * Arming it blanks the real preamble. Both the 16-bit peak and the
+     * 24-bit start have to miss the line; a late image of a real frame
+     * is close to the line on one of them. */
+    if (d->dec_n >= 4) {
+        double period = (d->dec_period > 1.0) ? d->dec_period : 3000.0;
+        int slot = (int)llround((m_best - d->dec_epoch) / period);
+        double pred = d->dec_epoch + (double)slot * period;
+        if (fabs(m_best - pred) > 80.0 && fabs(d->span_best_m - pred) > 80.0) {
+            /* The plateau itself is not this slot. Drop it so the real
+             * preamble, a few hundred milliseconds later, can still arm. */
+            d->frame_on = 0;
+            d->frame_adj = 1;
+            d->freq_hold = 0;
+            d->blank_until_bb = d->bb_count + 80;
+            clear_burst(d);
+            return;
+        }
+    }
+
+    /* Each ramp is scored at the lag that lines its edge up with the
+     * 19 ms pattern: half of (19 - ramp) milliseconds later. t0 is that
+     * template's start, not the end of the edge. */
+    for (i = 0; i < 3; i++) {
+        double pred = 0.5 * (19.0 - (double)ramps[i]);
+        float best = -1.0f;
+        double bm = m_best + pred;
+        for (k = -8; k <= 8; k++) {
+            double m = m_best + pred + (double)k * 0.25;
+            float s = ramp_bank_at(d, m, i);
+            if (s > best) {
+                best = s;
+                bm = m;
+            }
+        }
+        sc[i] = best;
+        ml[i] = bm;
+    }
+    pick = 2;
+    /* A weak peak is about to be snapped onto the decision line, which
+     * is the ramp start. Moving to a shorter template and sampling
+     * earlier would then sit on the edge of a real 19 ms ramp. */
+    if (rmax >= 0.90f) {
+        /* Ramp 1 moves the sample to mid-bit. A false pick there closes
+         * the eye of a real 19 ms edge, so it has to win by more. */
+        if (sc[0] > sc[2] + 0.06f && sc[0] > sc[pick])
+            pick = 0;
+        if (sc[1] > sc[2] + ramp_margin && sc[1] > sc[pick])
+            pick = 1;
+    }
+    d->frame_ramp_ms = ramps[pick];
+    m_final = ml[pick];
+    /* Same bit as the acquisition peak: the 16-bit parabola is the
+     * timing the rest of the demod was built around. The 24-bit result
+     * is used when it moved us onto a different bit (the 0x680C image). */
+    if (ramps[pick] == 19 && fabs(m_best - d->span_best_m) <= 2.0 && !lead0) {
+        double polished = refine_peak(d, d->span_best_m);
+        if (polished >= 0.0)
+            m_final = polished;
+    } else if (ramps[pick] == 19) {
+        m_final = refine_score24(d, m_best, which_best, lead0);
+    }
+    /* The plateau arm already froze the carrier. A couple of milliseconds
+     * is the same bit, and moving it changes the samples the trim was
+     * built around. A shorter ramp is a real correction. So is a 24-bit
+     * start that beats the armed bit by more than the noise, which is
+     * how 0x680C leaves its one-bit-late image. */
+    d->frame_adj = 1;
+    {
+        int relocate = (ramps[pick] != 19);
+        float D = 0.0f;
+        float pref = 0.0f;
+
+        if (!relocate && fabs(m_final - d->frame_m0) > 2.0) {
+            double ad = fabs(m_final - d->frame_m0);
+            float s_arm = lead0
+                ? score24_tmpl(d, d->frame_m0, d->tmpl24_pre[which_best],
+                               d->tmpl24_pre_e[which_best])
+                : score24_at(d, d->frame_m0, which_best);
+            /* One bit, and a weak peak: the carrier was frozen on the
+             * plateau. Moving the sample by that one bit is what turns a
+             * CNR 10 frame into a different valid codeword. A 0x680C image
+             * is two bits away and still moves. */
+            if (s_best > s_arm + 0.08f && !(ad < 28.0 && rmax < 0.80f))
+                relocate = 1;
+        }
+        if (relocate) {
+            d->frame_soft = 1;
+            d->frame_ramp_ms = ramps[pick];
+            d->dec_last_peak = m_final;
+            d->dec_peak_rho = rmax;
+            m_final = dec_predict(d, m_final);
+            if (d->dec_n >= 2) {
+                double period = (d->dec_period > 1.0) ? d->dec_period : 3000.0;
+                d->dec_forced_slot = (int)llround((m_final - d->dec_epoch) / period);
+            }
+            estimate_depth(d, m_final, &D, &pref);
+            d->frame_m0 = m_final;
+            d->frame_D = D;
+            d->frame_phi_ref = pref;
+            d->frame_n0 = m_to_n(d, m_final);
+            d->frame_q16 = q16_at(d->frame_n0);
+        }
+    }
+    clear_burst(d);
+}
+
+/* Arm from the 16-bit plateau at the historical moment, so the carrier
+ * trim that runs for the rest of the frame is the one the bit decisions
+ * were tuned against. The 24-bit score may move t0 afterwards. */
+static void arm_plateau(eczas_demod_t *d)
 {
     int i;
     float rmax = 0.0f;
     int best = -1;
     double m_plat;
 
-    if (d->n_cand <= 0)
+    if (d->n_cand <= 0 || d->frame_on)
         return;
     for (i = 0; i < d->n_cand; i++) {
         if (d->cand[i].rho > rmax)
@@ -1015,14 +1414,11 @@ static void resolve_candidates(eczas_demod_t *d)
             }
         }
         if (rmax < need) {
-            d->n_cand = 0;
+            clear_burst(d);
             d->freq_hold = 0;
             return;
         }
     }
-    /* Earliest peak on the plateau. Shifted images of 0x5555 correlate
-     * as strongly as the true start, so the plateau can begin one bit
-     * late when 0x680C precedes the frame. preamble_score settles it. */
     for (i = 0; i < d->n_cand; i++) {
         if (!d->cand[i].used || d->cand[i].rho < rmax - 0.045f)
             continue;
@@ -1030,15 +1426,10 @@ static void resolve_candidates(eczas_demod_t *d)
             best = i;
     }
     if (best < 0) {
-        d->n_cand = 0;
+        clear_burst(d);
         d->freq_hold = 0;
         return;
     }
-
-    /* A sample clock tens of ppm off makes the one-bit-late image of
-     * 0x5555 the taller peak for many frames in a row. The fitted line
-     * still runs through the true start, and that candidate is the one
-     * to arm. An earlier plateau (the 0x680C prefix) is left alone. */
     if (d->dec_n >= 2) {
         double period = (d->dec_period > 1.0) ? d->dec_period : 3000.0;
         int slot = (int)llround((d->cand[best].m0 - d->dec_epoch) / period);
@@ -1057,12 +1448,24 @@ static void resolve_candidates(eczas_demod_t *d)
                 best = alt;
         }
     }
-
     m_plat = refine_peak(d, d->cand[best].m0);
     if (m_plat < 0.0) {
-        d->n_cand = 0;
+        clear_burst(d);
         d->freq_hold = 0;
         return;
+    }
+    /* A peak a tenth of a second off a settled line is not this slot.
+     * Arming it holds the receiver across the real preamble. */
+    if (d->dec_n >= 4) {
+        double period = (d->dec_period > 1.0) ? d->dec_period : 3000.0;
+        int slot = (int)llround((m_plat - d->dec_epoch) / period);
+        double pred = d->dec_epoch + (double)slot * period;
+        if (fabs(m_plat - pred) > 80.0) {
+            clear_burst(d);
+            d->freq_hold = 0;
+            d->blank_until_bb = d->bb_count + 80;
+            return;
+        }
     }
     d->dec_last_peak = m_plat;
     d->dec_peak_rho = rmax;
@@ -1071,6 +1474,7 @@ static void resolve_candidates(eczas_demod_t *d)
         double period = (d->dec_period > 1.0) ? d->dec_period : 3000.0;
         d->dec_forced_slot = (int)llround((m_plat - d->dec_epoch) / period);
     }
+    d->n_cand = 0;
     arm_frame(d, m_plat);
 }
 
@@ -1078,21 +1482,38 @@ static void note_candidate(eczas_demod_t *d, double m0, float rho)
 {
     int i;
 
+    if (d->n_cand == 0) {
+        d->span_best_m = m0;
+        d->span_rmax = rho;
+        d->span_line_rho = 0.0f;
+        d->span_best_bb = d->bb_count;
+        d->cand_first_bb = d->bb_count;
+    } else {
+        if (rho >= d->span_rmax) {
+            d->span_rmax = rho;
+            d->span_best_m = m0;
+            d->span_best_bb = d->bb_count;
+        }
+    }
+    if (d->dec_n >= 4) {
+        double period = (d->dec_period > 1.0) ? d->dec_period : 3000.0;
+        int slot = (int)llround((m0 - d->dec_epoch) / period);
+        double pred = d->dec_epoch + (double)slot * period;
+        if (fabs(m0 - pred) < 30.0 && rho > d->span_line_rho)
+            d->span_line_rho = rho;
+    }
+    d->cand_last_bb = d->bb_count;
     if (d->n_cand >= ECZAS_DEMOD_CANDS) {
-        resolve_candidates(d);
+        arm_plateau(d);
         if (d->frame_on)
             return;
-    }
-    if (d->n_cand >= ECZAS_DEMOD_CANDS)
         d->n_cand = ECZAS_DEMOD_CANDS - 1;
+    }
     i = d->n_cand++;
     d->cand[i].used = 1;
     d->cand[i].rho = rho;
     d->cand[i].m0 = m0;
     d->cand[i].chain = 0;
-    if (d->n_cand == 1)
-        d->cand_first_bb = d->bb_count;
-    d->cand_last_bb = d->bb_count;
 }
 
 static void track_sample(eczas_demod_t *d, float I, float Q, int64_t m)
@@ -1269,8 +1690,8 @@ static void bb_step(eczas_demod_t *d, float I, float Q, float Iw, float Qw)
         track_sample(d, I, Q, m);
 
     if (d->frame_on) {
-        double target_dcd = d->frame_m0 + 23.0 * 20.0 + 19.5;
-        double target_end = d->frame_m0 + 95.0 * 20.0 + 19.5;
+        double target_dcd;
+        double target_end;
         /* Discriminator trim. Alternating bits average to zero slope,
          * so a slow trim follows carrier drift and not the triangle.
          * The fitted slope is applied as well; together they keep the
@@ -1287,6 +1708,20 @@ static void bb_step(eczas_demod_t *d, float I, float Q, float Iw, float Qw)
             float dt = (float)((double)m - d->frame_m_freeze) * 0.001f;
             set_freq(d, d->frame_f_freeze + d->frame_drift * dt);
         }
+        /* The marker is 160 ms after the 16-bit peak. Hold the bit
+         * decisions until that score has had a chance to move t0.
+         * The carrier trim above already started with the plateau. */
+        if (!d->frame_adj) {
+            resolve_candidates(d);
+            if (!d->frame_on)
+                return;
+            if (!d->frame_adj && (double)m > d->frame_m0 + 700.0)
+                d->frame_adj = 1;
+            if (!d->frame_adj)
+                return;
+        }
+        target_dcd = d->frame_m0 + 23.0 * 20.0 + 19.5;
+        target_end = d->frame_m0 + 95.0 * 20.0 + 19.5;
         if (d->frame_dcd == 0 && (double)m >= target_dcd + 1.0) {
             int mk;
             {
@@ -1411,7 +1846,7 @@ static void bb_step(eczas_demod_t *d, float I, float Q, float Iw, float Qw)
                 d->rho_have++;
         }
         if (d->n_cand > 0 && m > d->cand_last_bb + 45)
-            resolve_candidates(d);
+            arm_plateau(d);
     }
 }
 
@@ -1455,27 +1890,46 @@ static void emit_stats(eczas_demod_t *d)
     d->adc_max = -32768;
 }
 
-static void build_template(eczas_demod_t *d)
+/* pat: 0 = 16-bit 0x5555, 1 = 0x5555|0x60, 2 = 0x5555|0x1F.
+ * Buffers are static: a 24-bit ideal[] is larger than the ESP32 main
+ * task stack that calls eczas_demod_init. Init is single-threaded. */
+static int template_bit(int pat, int k)
+{
+    if (k < 16)
+        return (0x5555 >> (15 - k)) & 1;
+    if (pat == 1)
+        return (0x60 >> (7 - (k - 16))) & 1;
+    return (0x1F >> (7 - (k - 16))) & 1;
+}
+
+static void fill_template(const float *fir, int nbits, int ramp, int pat,
+                          int lead_bit, float *dst, float *energy)
 {
     enum { LEAD = 80, TAIL = 40 };
-    float ideal[LEAD + ECZAS_DEMOD_TMPL + TAIL];
-    float zi[ECZAS_LPF_TAPS];
-    float zq[ECZAS_LPF_TAPS];
+    static float ideal[LEAD + ECZAS_DEMOD_TMPL24 + TAIL];
+    static float zi[ECZAS_LPF_TAPS];
+    static float zq[ECZAS_LPF_TAPS];
     float phase = 0.0f;
     float mean = 0.0f;
-    const int ramp = 19;
     const float depth = 0.62832f;
-    int n = ECZAS_DEMOD_TMPL;
+    int n = nbits * ECZAS_BIT_MS;
     int i, k, s;
 
     /* Ideal phase, then the same FIR the signal sees, so the correlator
      * is matched to the rounded triangle rather than to a sharp ramp.
-     * A sharp template makes a broad, noisy peak. */
+     * A sharp template makes a broad, noisy peak. t0 is sample 0, the
+     * start of the first ramp, not the end of it. */
+    if (nbits < 1)
+        nbits = 1;
+    if (n > ECZAS_DEMOD_TMPL24)
+        n = ECZAS_DEMOD_TMPL24;
+    if (ramp < 1)
+        ramp = 1;
+    phase = lead_bit ? 0.0f : -depth;
     for (i = 0; i < LEAD; i++)
-        ideal[i] = 0.0f;
-    phase = 0.0f;
-    for (k = 0; k < ECZAS_PREAMBLE_BITS; k++) {
-        float target = preamble_bit(k) ? 0.0f : -depth;
+        ideal[i] = phase;
+    for (k = 0; k < nbits; k++) {
+        float target = template_bit(pat, k) ? 0.0f : -depth;
         for (s = 0; s < ECZAS_BIT_MS; s++) {
             float p;
             if (s < ramp && phase != target)
@@ -1498,8 +1952,8 @@ static void build_template(eczas_demod_t *d)
         /* Rotate the delay line: newest at index 0 after we shift. */
         p = 0;
         for (t = 0; t < ECZAS_LPF_TAPS; t++) {
-            si += d->fir_h[t] * zi[p];
-            sq += d->fir_h[t] * zq[p];
+            si += fir[t] * zi[p];
+            sq += fir[t] * zq[p];
             p++;
             if (p == ECZAS_LPF_TAPS)
                 p = 0;
@@ -1512,17 +1966,33 @@ static void build_template(eczas_demod_t *d)
         if (i >= LEAD + (ECZAS_LPF_TAPS - 1) / 2) {
             int s = i - (LEAD + (ECZAS_LPF_TAPS - 1) / 2);
             if (s < n)
-                d->tmpl[s] = atan2f(sq, si);
+                dst[s] = atan2f(sq, si);
         }
     }
     for (k = 0; k < n; k++)
-        mean += d->tmpl[k];
+        mean += dst[k];
     mean /= (float)n;
-    d->tmpl_energy = 0.0f;
+    *energy = 0.0f;
     for (k = 0; k < n; k++) {
-        d->tmpl[k] -= mean;
-        d->tmpl_energy += d->tmpl[k] * d->tmpl[k];
+        dst[k] -= mean;
+        *energy += dst[k] * dst[k];
     }
+}
+
+static void build_template(eczas_demod_t *d)
+{
+    static const int ramps[3] = {1, 10, 19};
+    int i;
+
+    /* Hot path. One 19 ms preamble, narrow FIR, every 8 ms. */
+    fill_template(d->fir_h, ECZAS_PREAMBLE_BITS, 19, 0, 1, d->tmpl, &d->tmpl_energy);
+    for (i = 0; i < 3; i++)
+        fill_template(d->fir_hw, ECZAS_PREAMBLE_BITS, ramps[i], 0, 1,
+                      d->tmpl_ramp[i], &d->tmpl_ramp_e[i]);
+    fill_template(d->fir_h, 24, 19, 1, 1, d->tmpl24[0], &d->tmpl24_e[0]);
+    fill_template(d->fir_h, 24, 19, 2, 1, d->tmpl24[1], &d->tmpl24_e[1]);
+    fill_template(d->fir_h, 24, 19, 1, 0, d->tmpl24_pre[0], &d->tmpl24_pre_e[0]);
+    fill_template(d->fir_h, 24, 19, 2, 0, d->tmpl24_pre[1], &d->tmpl24_pre_e[1]);
 }
 
 void eczas_demod_config_init(eczas_demod_config_t *cfg)
@@ -1588,6 +2058,7 @@ int eczas_demod_init(eczas_demod_t *d, const eczas_demod_config_t *cfg,
     d->dd_ki = dd.ki;
 
     build_template(d);
+    d->frame_ramp_ms = 19;
     d->adc_min = 32767;
     d->adc_max = -32768;
     d->dec_forced_slot = -1000000;

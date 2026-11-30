@@ -600,3 +600,45 @@ T10-Z04:
   ramp 1 ms 185/200 (92.5%), ramp 10 ms 195/200 (97.5%), 0x680C
   79/100 (79.0%). `selftest --quick` exit 2 (18 pass, 5 defer,
   0 fail). A correct divider produces no `EVT,LO` line.
+
+T10-Z05:
+- What: acquisition still correlates one 19 ms 16-bit 0x5555
+  template. After a candidate is armed, the frame start is the
+  larger of the 24-bit patterns 0x5555|0x60 and 0x5555|0x1F, and a
+  bank of wide-FIR templates with ramp 1, 10 and 19 ms keeps the
+  best edge. `refine_t0` models that edge. t0 stays the start of
+  the ramp. Bit decisions sample a 1 ms edge at 10 ms and a 10 ms
+  edge at 15 ms; a 19 ms edge stays at 19.5 ms. The carrier trim
+  still starts on the 16-bit plateau, and a weak one-bit move is
+  not applied, so a CNR 10 frame is not rewritten into another
+  codeword. A peak more than 80 ms off a settled decision line is
+  dropped instead of blanking the real preamble. S11 is CNR 30 dB
+  and 100%, like S1. S11-20dB is the 99% bar at CNR 20 dB.
+  S10-ramp1, S10-ramp10 and S11 are no longer deferred.
+- Why: a shorter ramp shifts the 19 ms peak by about half the
+  difference, and the marker then samples the edge. 0x5555 has a
+  plateau, so the earliest 16-bit peak sits on the 0x680C prefix.
+  S11 was deferred at CNR 20 dB with a 100% bar; the plan's 100%
+  bar is CNR 30 dB.
+- Before: ramp 1 ms 185/200 (92.5%), ramp 10 ms 195/200 (97.5%),
+  0x680C 79/100 (79.0%), all at CNR 20 dB. `selftest --quick`
+  deferred S10-ramp1, S10-ramp10 and S11 (18 pass, 5 defer, 0 fail).
+  `demod_snr` failed differential CNR 15 dB 14/60 (23.3%) and
+  coherent CNR 10 dB 2/60 (3.3%); coherent CNR 15 dB was 60/60.
+- After: `demod_offsets` passed, 44 checks, Release and ASan.
+  ramp 1 ms 200/200 (100%), ramp 10 ms 200/200 (100%), 0x680C
+  100/100 (100%). Every other offset row stayed at or above 99%
+  (if+ 199/200, if- 199/200, drift 199/200, D32.4 199/200,
+  D39.6 200/200, ramp 19 ms 200/200, invert 200/200, am+dcc
+  200/200). `demod_clean` 40/40 at both rates, max |t0| 0.094 ms
+  at 8 kHz and 0.070 ms at 40 kHz. `demod_real_wav` 65/36 and 3/3.
+  `demod_speed` 2.513 s for 3600 s of 40 kS/s audio.
+  `demod_snr` still fails the same two bars, same counts:
+  differential CNR 15 dB 14/60 (23.3%), coherent CNR 10 dB 2/60
+  (3.3%); coherent CNR 15 dB still 60/60. Release and ASan each
+  failed only `demod_snr` (22 of 23 tests passed). Clang Release
+  `-Werror` (`build/clang`) succeeded. `selftest --quick` exit 2
+  (22 pass, 2 defer, 0 fail). S10-ramp1 PASS 60/60 (100.0%),
+  S10-ramp10 PASS 60/60 (100.0%), S11 PASS CNR 30 30/30 (100.0%)
+  pps max 0.25 ms, S11-20dB PASS CNR 20 30/30 (100.0%) pps max
+  0.50 ms. S2-diff and S3-coh stay deferred.

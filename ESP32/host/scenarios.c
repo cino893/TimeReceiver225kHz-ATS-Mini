@@ -2131,36 +2131,43 @@ static void run_s15(void)
     add_row("S15", bad ? ROW_FAIL : ROW_PASS, "%s", detail);
 }
 
-static void run_s11(int quick)
+/* S11 is the plan's "like S1": CNR 30 dB and every time frame. The 99%
+ * bar at CNR 20 dB is the offsets test, kept as its own row. Neither
+ * row is deferred. Preamble spacing is 6 s (the 320 ms prefix eats the
+ * 1 s idle gap), so a 600 s file is about 100 frames, not 200. */
+static void run_s11_row(const char *id, int quick, double cnr, int need_pct)
 {
     eczas_synth_config_t sc;
     clean_score_t cs;
-    /* Preamble spacing is 6 s (the 320 ms prefix eats the 1 s idle gap),
-     * so a 600 s file is about 100 frames, not 200. */
     double sec = quick ? 180.0 : 600.0;
     int min_n = quick ? 15 : 40;
     int ratio_ok;
     double pct;
 
-    /* CNR 20 is the offsets-test point (NOTES ~78%). CNR 30 is 100% and
-     * would hide the known miss. The threshold stays 100%. */
-    base_cfg(&sc, sec, 20.0);
+    base_cfg(&sc, sec, cnr);
     sc.preamble_680c = 1;
     if (score_clean_play(&sc, &cs) != 0) {
-        add_row("S11", ROW_FAIL, "render failed");
+        add_row(id, ROW_FAIL, "render failed");
         return;
     }
     pct = cs.time_n ? 100.0 * (double)cs.time_ok / (double)cs.time_n : 0.0;
-    ratio_ok = cs.time_n >= min_n && cs.time_ok == cs.time_n;
-    if (ratio_ok && cs.false_n == 0 && cs.pps_n >= 3 && cs.pps_bad == 0 && cs.pps_max_ms <= 1.0)
-        add_row("S11", ROW_PASS, "CNR 20 %d/%d (%.1f%%) false %d pps max %.2f ms",
-                cs.time_ok, cs.time_n, pct, cs.false_n, cs.pps_max_ms);
-    else if (!ratio_ok && cs.time_n >= min_n)
-        add_row("S11", ROW_DEFER, "CNR 20 %d/%d (%.1f%%) need 100%% false %d pps max %.2f ms",
-                cs.time_ok, cs.time_n, pct, cs.false_n, cs.pps_max_ms);
+    if (need_pct >= 100)
+        ratio_ok = cs.time_n >= min_n && cs.time_ok == cs.time_n;
     else
-        add_row("S11", ROW_FAIL, "CNR 20 %d/%d (%.1f%%) false %d pps %d max %.2f ms",
-                cs.time_ok, cs.time_n, pct, cs.false_n, cs.pps_n, cs.pps_max_ms);
+        ratio_ok = cs.time_n >= min_n
+            && (long)cs.time_ok * 100 >= (long)need_pct * (long)cs.time_n;
+    if (ratio_ok && cs.false_n == 0 && cs.pps_n >= 3 && cs.pps_bad == 0 && cs.pps_max_ms <= 1.0)
+        add_row(id, ROW_PASS, "CNR %.0f %d/%d (%.1f%%) false %d pps max %.2f ms",
+                cnr, cs.time_ok, cs.time_n, pct, cs.false_n, cs.pps_max_ms);
+    else
+        add_row(id, ROW_FAIL, "CNR %.0f %d/%d (%.1f%%) need %d%% false %d pps %d max %.2f ms",
+                cnr, cs.time_ok, cs.time_n, pct, need_pct, cs.false_n, cs.pps_n, cs.pps_max_ms);
+}
+
+static void run_s11(int quick)
+{
+    run_s11_row("S11", quick, 30.0, 100);
+    run_s11_row("S11-20dB", quick, 20.0, 99);
 }
 
 int eczas_selftest_main(int quick)
@@ -2210,10 +2217,10 @@ int eczas_selftest_main(int quick)
 
     base_cfg(&sc, quick ? 180.0 : 600.0, 20.0);
     sc.ramp_ms = 1.0;
-    run_ratio_case("S10-ramp1", &sc, ECZAS_DEMOD_BOTH, 99, quick ? 40 : 150, 1);
+    run_ratio_case("S10-ramp1", &sc, ECZAS_DEMOD_BOTH, 99, quick ? 40 : 150, 0);
     base_cfg(&sc, quick ? 180.0 : 600.0, 20.0);
     sc.ramp_ms = 10.0;
-    run_ratio_case("S10-ramp10", &sc, ECZAS_DEMOD_BOTH, 99, quick ? 40 : 150, 1);
+    run_ratio_case("S10-ramp10", &sc, ECZAS_DEMOD_BOTH, 99, quick ? 40 : 150, 0);
     base_cfg(&sc, sec600, 20.0);
     sc.ramp_ms = 19.0;
     run_ratio_case("S10-ramp19", &sc, ECZAS_DEMOD_BOTH, 99, min600, 0);

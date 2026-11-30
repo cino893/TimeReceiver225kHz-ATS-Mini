@@ -19,9 +19,12 @@
  *
  * Carrier tracking is an FLL followed by a 2nd-order PLL and runs only in
  * idle (and during the initial pull-in). Preamble search correlates the
- * baseband phase with the 16-bit 0x5555 triangle and does not assume the
- * sign of D. Coherent decisions are decision-directed. Differential decisions
- * are the fallback. Mode "both" emits the coherent frame when it validates.
+ * baseband phase with the 16-bit 0x5555 triangle at a 19 ms ramp and does
+ * not assume the sign of D. After a candidate, the frame start is the
+ * larger of 0x5555|0x60 and 0x5555|0x1F, and a 1/10/19 ms ramp bank is what
+ * refine_t0 models. t0 stays the start of that ramp. Coherent decisions are
+ * decision-directed. Differential decisions are the fallback. Mode "both"
+ * emits the coherent frame when it validates.
  */
 
 enum {
@@ -69,6 +72,7 @@ typedef void (*eczas_demod_on_stats_fn)(void *user, const eczas_demod_stats_t *s
 
 #define ECZAS_DEMOD_PHASE_RING 4096
 #define ECZAS_DEMOD_TMPL       (ECZAS_PREAMBLE_BITS * ECZAS_BIT_MS)
+#define ECZAS_DEMOD_TMPL24     (24 * ECZAS_BIT_MS)
 #define ECZAS_DEMOD_CANDS      48
 #define ECZAS_DEMOD_LINE       16
 
@@ -119,6 +123,17 @@ typedef struct eczas_demod {
 
     float tmpl[ECZAS_DEMOD_TMPL];
     float tmpl_energy;
+    /* Wide-FIR copies of the 16-bit preamble at ramps 1, 10 and 19 ms.
+     * Scored once per candidate. Acquisition stays on tmpl (19 ms). */
+    float tmpl_ramp[3][ECZAS_DEMOD_TMPL];
+    float tmpl_ramp_e[3];
+    /* Narrow-FIR 0x5555|0x60 and 0x5555|0x1F, both at a 19 ms ramp.
+     * tmpl24 leads with idle. tmpl24_pre leads with bit 0, which is
+     * how 0x680C ends, so the peak is not pulled by a phantom edge. */
+    float tmpl24[2][ECZAS_DEMOD_TMPL24];
+    float tmpl24_e[2];
+    float tmpl24_pre[2][ECZAS_DEMOD_TMPL24];
+    float tmpl24_pre_e[2];
 
     float phase_ring[ECZAS_DEMOD_PHASE_RING];
     int64_t bb_count;          /* FIR outputs produced */
@@ -172,15 +187,24 @@ typedef struct eczas_demod {
     int n_cand;
     int64_t cand_first_bb;
     int64_t cand_last_bb;
+    /* Strongest peak of the current 16-bit burst, including candidates
+     * dropped after the buffer fills. */
+    double span_best_m;
+    float span_rmax;
+    float span_line_rho;
+    int64_t span_best_bb;
     int64_t hold_bb;
     float rho_prev, rho_prev2;
     int rho_have;
 
     int frame_on;
+    int frame_adj;             /* 24-bit retarget has run for this frame */
     double frame_m0;
     double frame_n0;
     int64_t frame_q16;
     float frame_D;
+    int frame_ramp_ms;         /* 1, 10 or 19; refine_t0 models this edge */
+    int frame_soft;            /* t0 came from the 24-bit score, not the 16-bit peak */
     float frame_phi_ref;
     float frame_dd_integ;
     float frame_f_freeze;
