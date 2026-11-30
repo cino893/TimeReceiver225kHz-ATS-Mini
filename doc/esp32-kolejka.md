@@ -2,6 +2,7 @@
 
 Dokument nadrzędny: `doc/esp32-analiza-i-plan.md` (dalej „Plan”). Numery § odnoszą się do Planu.
 Jedno zadanie to jedna sesja agenta. Zadania wykonuje się w kolejności id, chyba że zależności pozwalają na równoległość (T07 jest niezależne).
+Egzekutor implementacji to Grok 4.7 z reasoning extra high (`grok-4.7-xhigh`). T03 wystartowało wcześniej na `grok-4.7-high` i dobija na tym ustawieniu. Od T04 wzwyż, łącznie z poprawkami po recenzji T10, obowiązuje extra high. T10 zostaje przy Opus 5.5 high.
 
 ## Zasady wspólne dla wszystkich zadań
 
