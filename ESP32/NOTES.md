@@ -75,3 +75,30 @@ T03:
 - Host speed: one hour of 40 kS/s audio through `eczas_demod_process` in
   about 2.2 s (Release). The ASan build shortens that run and does not
   apply the 10 s cap.
+
+T04:
+- D_total = digital_delay_us + analog_delay_us + prop_delay_us - t0_offset_us,
+  and the timekeeper sees corrected t0 = raw HAL time − D_total. All four
+  default to 0 (t0_offset_us defaults to ECZAS_T0_OFFSET_US). The demodulator
+  already removes CIC and FIR group delay from the reported t0, so a second
+  digital subtraction would pull 1PPS early by about 31 ms. Set
+  digital_delay_us only for a t0 that is still late by that delay. The
+  ~0.9 ms LC+MFB analog figure is a hardware calibration, not part of the
+  host synth, so it is not baked in. cfg_get of those four keys overrides
+  the struct at init.
+- The 2 h regression is unweighted. §4.4 says "weighted" and does not name
+  the weights; equal weights are the least-squares fit for identical t0
+  noise. Slope is clamped to ±200 ppm. An output error above 50 ms steps
+  the clock; a smaller error slews at 10 ms per second, and anything under
+  50 µs snaps onto the fit.
+- Before the first lock, 1PPS is a free-running 1 Hz edge on the local
+  microsecond grid and RMC is the empty void sentence. The host PPS line
+  logs unix −1 until lock, then the POSIX second that starts on that edge.
+  An inserted leap second has no distinct POSIX value: the PPS line logs
+  23:59:59 and the RMC text is 23:59:60. One announced leap is tracked;
+  a later announcement after that leap has been applied does not add a
+  second shift.
+- EVT text is `FIX on`, `FIX off`, `STEP`, `LEAP insert`, `LEAP delete`.
+  FRM's t0 column is the raw HAL time of the demodulator t0, before
+  D_total, so the calibration offset can be read back from the log.
+  Host local time is sample_index · 1e6 / fs (Q16 index, fractional).

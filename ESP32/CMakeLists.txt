@@ -14,7 +14,32 @@ add_compile_options(-Wall -Wextra -Werror)
 enable_testing()
 add_subdirectory(core)
 add_subdirectory(host)
+add_subdirectory(app)
 add_subdirectory(tests)
+
+# Host HAL is not part of the IDF app component. T02 owns host/CMakeLists.txt.
+add_library(eczas_hal_host STATIC host/hal_host.c)
+target_include_directories(eczas_hal_host PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/host
+    ${CMAKE_CURRENT_SOURCE_DIR}/app/include)
+target_link_libraries(eczas_hal_host PUBLIC eczas_app)
+target_compile_features(eczas_hal_host PUBLIC c_std_11)
+target_compile_options(eczas_hal_host PRIVATE -Wall -Wextra -Werror)
+
+function(eczas_app_test name src)
+    add_executable(${name} ${CMAKE_SOURCE_DIR}/tests/${src})
+    target_link_libraries(${name} PRIVATE eczas_hal_host eczas_hostsim m)
+    target_include_directories(${name} PRIVATE
+        ${CMAKE_SOURCE_DIR}/tests
+        ${CMAKE_SOURCE_DIR}/host)
+    target_compile_features(${name} PRIVATE c_std_11)
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+eczas_app_test(nmea_format test_app_nmea.c)
+eczas_app_test(app_fix_logic test_app_fix.c)
+eczas_app_test(app_holdover test_app_holdover.c)
+eczas_app_test(app_pps_nmea_timing test_app_timing.c)
 
 # Demodulator tests need the host synthesizer. Registered here so
 # host/CMakeLists.txt can stay owned by T02.
