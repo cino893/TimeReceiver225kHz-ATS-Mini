@@ -21,3 +21,11 @@ target_link_libraries(demod_clock PRIVATE eczas_hostsim m)
 target_include_directories(demod_clock PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(demod_clock PRIVATE c_std_11)
 add_test(NAME demod_clock COMMAND demod_clock)
+
+# Header-only divider check. hal_esp32.c is not part of the host build.
+add_executable(lo_check test_lo_check.c)
+target_include_directories(lo_check PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/firmware/src)
+target_compile_features(lo_check PRIVATE c_std_11)
+add_test(NAME lo_check COMMAND lo_check)

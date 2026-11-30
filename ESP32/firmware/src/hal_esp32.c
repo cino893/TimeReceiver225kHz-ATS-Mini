@@ -1,4 +1,5 @@
 #include "hal_esp32.h"
+#include "lo_check.h"
 
 #include "eczas_app/diag.h"
 
@@ -56,7 +57,6 @@ static bool pps_on_alarm(gptimer_handle_t timer,
 #endif
 
 #define LO_REQUEST_HZ 225989u
-#define LO_EXPECT_HZ 225988u
 #define LO_GPIO 18
 
 #define PIN_ADC GPIO_NUM_34
@@ -291,6 +291,7 @@ static void lo_setup(void)
     uint32_t got;
     uint32_t hw;
     uint32_t prec;
+    uint32_t duty_res;
 
     memset(&timer, 0, sizeof timer);
     timer.speed_mode = LEDC_HIGH_SPEED_MODE;
@@ -316,6 +317,10 @@ static void lo_setup(void)
     integ = div >> 8;
     lim = (conf >> LEDC_HSTIMER0_DUTY_RES_S) & LEDC_HSTIMER0_DUTY_RES_V;
     tick = (conf & LEDC_TICK_SEL_HSTIMER0) ? 1u : 0u;
+    /* ESP-IDF 5.5.3 writes LEDC_TIMER_n_BIT straight into bits [4:0].
+     * LEDC_TIMER_1_BIT is 1, and the counter range is [0, 2**field],
+     * so a 1-bit timer is already 1. The field is not (bits - 1). */
+    duty_res = lim;
     got = ledc_get_freq(LEDC_HIGH_SPEED_MODE, LEDC_TIMER_0);
     prec = (lim < 16u) ? (1u << lim) : 0u;
     hw = 0;
@@ -328,25 +333,18 @@ static void lo_setup(void)
              (unsigned long)frac, (unsigned long)lim, (unsigned long)tick,
              (unsigned long)got, (unsigned long)hw);
 
-    if (err_timer != ESP_OK || err_ch != ESP_OK) {
-        char text[80];
-
-        snprintf(text, sizeof text, "LO config timer %d channel %d",
-                 (int)err_timer, (int)err_ch);
-        eczas_hal_log_evt(text);
-    }
-    /* Plan check: ledc_get_freq() == 225988 and a zero fractional divider.
-     * ESP-IDF 5.5.3 rounds, so a divider of 177.0 reports 225989. Keep the
-     * programmed divider and say so. assert() stays out: a default IDF
-     * build would reboot. */
-    if (got != LO_EXPECT_HZ || frac != 0u) {
-        char text[128];
+    /* ledc_get_freq rounds 225988.70 Hz to 225989 on ESP-IDF 5.5.3, so
+     * the pass/fail check is the divider register. get_freq and hw stay
+     * in the info line above. A correct boot prints no EVT,LO. */
+    if (err_timer != ESP_OK || err_ch != ESP_OK ||
+        lo_divider_ok(div, duty_res, tick) == 0) {
+        char text[160];
 
         snprintf(text, sizeof text,
-                 "LO ledc_get_freq %lu expected %lu div 0x%08lx frac %lu hw %lu tick %lu",
-                 (unsigned long)got, (unsigned long)LO_EXPECT_HZ,
-                 (unsigned long)div, (unsigned long)frac,
-                 (unsigned long)hw, (unsigned long)tick);
+                 "LO timer %d channel %d div 0x%08lx duty %lu tick %lu",
+                 (int)err_timer, (int)err_ch,
+                 (unsigned long)div, (unsigned long)duty_res,
+                 (unsigned long)tick);
         eczas_hal_log_evt(text);
     }
 }

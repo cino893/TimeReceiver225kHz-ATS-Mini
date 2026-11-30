@@ -134,7 +134,7 @@ Set RV1 for **0.8 V peak-to-peak** (about 280 mV rms) at the ADC. Scope TP3 or t
 ## Bring-up
 
 1. No antenna yet. USB only. D5 (red) lights from +3V3D. +3V3A at U4 pin 2 is about 3.3 V. VREF is about 1.65 V.
-2. Flash `ESP32/firmware`. On UART0 the LO line should show divider `0xb100` and hardware 225988.70 Hz. `EVT,LO ledc_get_freq 225989 expected 225988` is the IDF rounding note from T06, not a wrong divider.
+2. Flash `ESP32/firmware`. On UART0 a good boot shows divider `0xb100`, fraction 0, tick 1, and no `EVT,LO` line. The info log may still show `get_freq` 225989; that number is not a failure. Hardware frequency is 80 MHz / 354 = 225988.70 Hz.
 3. ADC sample rate. One line `EVT,adc fs <whole>.<tenth> Hz` is printed after about 2 s. It is not a 60 s average. Compare it with 40000 Hz. More than about 100 ppm (4 Hz) means the runtime rate is the measured one (plan §8 R5). eFuse ADC calibration is not required.
 4. Connect the head. Tune CT1 and RV1 as above. A usable signal is `cnr_dB` above 20 on `STS`, and frames marked OK (`FRM` lines, LED1).
 5. GPS 1PPS, plan §8 R1. Put ESP32 GPIO23 (J4 pin 2, or J5 pin 3 after R26) and a GPS PPS on two scope or logic channels for at least 1 hour. The mean difference is `ECZAS_T0_OFFSET_US`. Without a GPS, NTP on a PC (±5 ms) only shows errors of about 10 ms or more.

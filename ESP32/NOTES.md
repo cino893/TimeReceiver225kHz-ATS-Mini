@@ -559,3 +559,44 @@ T10-Z03:
   ramp 10 ms 195/200 (97.5%), 0x680C 79/100 (79.0%).
   `selftest --quick` exit 2 (18 pass, 5 defer, 0 fail). No new
   failure. The race is not visible on the host.
+
+T10-Z04:
+- What: `lo_divider_ok` in `firmware/src/lo_check.h` (plain C, no
+  ESP-IDF or FreeRTOS headers) returns 1 only for divider `0xB100`
+  (177.0 in Q10.8, fraction 0), duty resolution 1 and tick 1 (APB).
+  `lo_setup` passes the divider field already read from
+  `LEDC_HSTIMER0_CONF_REG`, the logical bit count, and tick_sel.
+  ESP-IDF 5.5.3 writes `LEDC_TIMER_1_BIT` (1) into bits [4:0]. The
+  counter range is [0, 2**field], so a 1-bit timer is already 1
+  and is not stored as (bits − 1). No +1 is applied. `ledc_get_freq`
+  and the computed `hw` hertz stay on the `ESP_LOGI` line. `EVT,LO`
+  is emitted only when `lo_divider_ok` returns 0 or
+  `ledc_timer_config` / `ledc_channel_config` returned an error.
+  Requested frequency, divider, GPIO and clock source are unchanged.
+  Host ctest `lo_check` covers `(0xB100, 1, 1)` → 1 and the four
+  rejects `0xB180`, `0xB200`, tick 0 and duty 2. The UART0,
+  bring-up and Known-limits sentences no longer tell the operator
+  to expect that error line.
+- Why: every correct boot printed
+  `EVT,LO ledc_get_freq 225989 expected 225988 ...`. The plan's
+  `== 225988` assumed a truncating API. IDF 5.5.3 rounds
+  225988.70 Hz to 225989 while the divider register is already
+  177.0 (`0xB100`, fraction 0, APB). An error line on good hardware
+  teaches the operator to ignore `EVT`.
+- Before: the check was `got != 225988 || frac != 0`. T06 calculated
+  that divider 177.0 makes `ledc_get_freq` return 225989, so a good
+  boot logged
+  `EVT,LO ledc_get_freq 225989 expected 225988 div 0x0000b100 frac 0 hw 225988 tick 1`
+  and kept the divider. The T10-Z03 image was RAM 115044 B (35.1%
+  of 327680), flash 266103 B (25.4% of 1048576).
+- After: `lo_check` passed, 5 checks, in Release and ASan.
+  `pio run -e esp32dev` SUCCESS in 33.26 s, no warnings in
+  `firmware/src` (`-Werror`). RAM 115044 B (35.1% of 327680),
+  flash 266087 B (25.4% of 1048576). Clang Release `-Werror`
+  (`build/clang`) succeeded. `tools/ci_host.sh` exit 1. Release
+  and ASan each failed only `demod_snr` and `demod_offsets`, the
+  same counts as T10-Z03: differential CNR 15 dB 14/60 (23.3%),
+  coherent CNR 10 dB 2/60 (3.3%), coherent CNR 15 dB still 60/60;
+  ramp 1 ms 185/200 (92.5%), ramp 10 ms 195/200 (97.5%), 0x680C
+  79/100 (79.0%). `selftest --quick` exit 2 (18 pass, 5 defer,
+  0 fail). A correct divider produces no `EVT,LO` line.

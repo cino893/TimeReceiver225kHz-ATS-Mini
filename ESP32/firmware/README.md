@@ -39,7 +39,7 @@ NMEA baud is the Kconfig choice `ECZAS_NMEA_BAUD` (115200, 9600, 4800). `pio run
 On the USB console (UART0):
 
 - The IDF banner, then `I (...) eczas: LO conf=0x........ div=0x........ ... get_freq=... hw=...`
-- On ESP-IDF 5.5.3, `ledc_get_freq` rounds, so a correct divider `0xb100` (177.0) still fails the plan's `== 225988` test. Expect `EVT,LO ledc_get_freq 225989 expected 225988 div 0x0000b100 frac 0 hw 225988 tick 1`. The programmed divider is left as it is. Hardware frequency is 80 MHz / 354 = 225988.70 Hz.
+- A good boot is divider `0xb100` (177.0 in Q10.8, fraction 0), tick 1 (APB), and no `EVT,LO` line. The info line may still show `get_freq` 225989: ESP-IDF 5.5.3 rounds 80 MHz / 354 = 225988.70 Hz to 225989, and that number is not a failure. `EVT,LO` is printed when the divider register is not that value, or when `ledc_timer_config` or `ledc_channel_config` returns an error.
 - `I (...) eczas: ADC1 ch6 GPIO34 40 kHz frame 400`
 - `I (...) eczas: tasks started`
 - `I (...) eczas: adc raw 0x.... 0x....` once the first DMA buffer arrives
