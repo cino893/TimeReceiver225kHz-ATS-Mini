@@ -438,3 +438,39 @@ Open issues (not fixed here; T10):
   the wire are still unchecked (plan §8 R12). DSB image and the lack
   of AGC are properties of variant A, not bugs to patch in this pass.
 - double in the 1 kHz baseband step, as above.
+
+T10-Z01:
+- What: `refine_peak` no longer keeps the unused sum `st`. `adc_sq` is
+  accumulated from the sample after the DC block (`y`), so `adc_rms`
+  is the AC RMS in code units. `adc_min` and `adc_max` stay the raw
+  codes. New ctest `demod_stats`: 3 s of
+  `2048 + 200*sin(2*pi*988.7*t)` at 40 kHz, chunks of 400. Every
+  `on_stats` except the first must have `adc_rms` in [134, 149],
+  `adc_min` 1848±4 and `adc_max` 2248±4. When clang is on PATH,
+  `tools/ci_host.sh` configures and builds `build/clang` (Release,
+  `-Wall -Wextra -Werror`, no ASan, `CC=clang`) before ctest. The
+  README caveat that clang `-Werror` rejects `demod.c` is removed.
+  CT1 in `hardware/README.md` is tuned on this AC `adc_rms`.
+- Why: clang `-Wunused-but-set-variable` with `-Werror` rejected
+  `demod.c`. gcc `-Werror` did not, so host CI stayed green. On the
+  ESP32 the ADC codes are about 0..4095 with a bias near 2048, so RMS
+  of the raw code is about sqrt(2048^2 + AC^2) and barely moves when
+  CT1 changes. Host PCM is already centered at zero, so the older
+  tests did not show that. The peak fit itself is unchanged; only the
+  unread sum was removed.
+- Before: the same 3 s tone gave `adc_rms` 2052.94, 2052.91 and
+  2052.83, with `adc_min` 1848 and `adc_max` 2248. `demod_stats`
+  failed the [134, 149] bar on the 2nd and 3rd callbacks (2/15
+  checks). `clang -std=c11 -Wall -Wextra -Werror -c core/src/demod.c`
+  exited 1: `variable 'st' set but not used`.
+- After: `adc_rms` 294.76 on the first second (DC-block transient,
+  not asserted), then 141.49 and 141.47. The tone's AC RMS is 141.42.
+  `adc_min` 1848 and `adc_max` 2248. `demod_stats` passed, 15 checks.
+  `CC=clang cmake -S . -B build/clang -DCMAKE_BUILD_TYPE=Release &&
+  cmake --build build/clang` exited 0. ctest on that tree:
+  `demod_clean` Passed (4.72 s), `demod_snr` Failed (differential
+  15 dB 16/60 = 26.7% against 95%, coherent 10 dB 2/60 = 3.3% against
+  80%; coherent 15 dB still 60/60), `demod_offsets` Failed (ramp 1 ms
+  162/200 = 81.0%, ramp 10 ms 130/200 = 65.0%, 0x680C 78/100 = 78.0%;
+  the other rows still at or above 99%), `demod_real_wav` Passed,
+  `demod_stats` Passed. Same bars as T09.

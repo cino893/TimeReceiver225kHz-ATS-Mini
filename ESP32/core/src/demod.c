@@ -817,7 +817,7 @@ static double refine_peak(const eczas_demod_t *d, double base)
     int i;
     double m_best = base;
     float rb = fabsf(corr_at(d, base));
-    float st = 0.0f, sy = 0.0f, stt = 0.0f, sttt = 0.0f, stttt = 0.0f;
+    float sy = 0.0f, stt = 0.0f, sttt = 0.0f, stttt = 0.0f;
     float sty = 0.0f, stty = 0.0f;
     float a11, a12, a22, b1, b2, det, b, c;
 
@@ -837,7 +837,6 @@ static double refine_peak(const eczas_demod_t *d, double base)
         float t = (float)i * 0.25f;
         float r = fabsf(corr_at(d, m_best + (double)t));
         float t2 = t * t;
-        st += t;
         sy += r;
         stt += t2;
         sttt += t2 * t;
@@ -1544,12 +1543,14 @@ void eczas_demod_process(eczas_demod_t *d, const int16_t *x, size_t n)
         if (sv > d->adc_max)
             d->adc_max = sv;
         xf = (float)sv * (1.0f / 32768.0f);
-        d->adc_sq += xf * xf;
-        d->adc_n++;
-
         y = xf - d->dc_x1 + d->dc_r * d->dc_y1;
         d->dc_x1 = xf;
         d->dc_y1 = y;
+        /* AC level after the DC block. The raw code carries the ADC
+         * mid-scale bias, which would otherwise dominate adc_rms.
+         * adc_min and adc_max stay the raw codes. */
+        d->adc_sq += y * y;
+        d->adc_n++;
 
         s = nco_sin(d, d->nco_phase);
         c = nco_sin(d, d->nco_phase + 0x40000000u);

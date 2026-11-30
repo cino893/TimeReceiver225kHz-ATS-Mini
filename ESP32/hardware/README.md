@@ -117,9 +117,9 @@ Desolder the ferrite from the DCF module before measuring it.
 
 For the drawn 1.5 mH example, 270 + 39 + (5 to 30) + 10 pF covers 324–349 pF, which is 228.3–220.0 kHz. Change C2 (and C1 if needed) when the measured L is not 1.5 mH. Leave CT1 as 5–30 pF.
 
-Tune CT1 for the highest `adc_rms` or `cnr_dB` on the `STS` line, or for a 225 kHz peak on TP1 (RF_AMP).
+Tune CT1 for the highest `adc_rms` or `cnr_dB` on the `STS` line, or for a 225 kHz peak on TP1 (RF_AMP). `adc_rms` is the RMS after the DC block, in ADC code units, so the reading follows the AC level at the converter.
 
-Set RV1 for **0.8 V peak-to-peak** (about 280 mV rms) at the ADC. Scope TP3 or the top of C16. `STS` fields `adc_min`, `adc_max`, and `adc_rms` are raw 12-bit codes, 0..4095, not volts. The bias is about 1.65 V (around code 2048). Attenuation is `ADC_ATTEN_DB_12`; the useful window is about 150–2450 mV, so the codes must not sit on 0 or 4095. 0.8 Vpp around 1.65 V is about 1.25–2.05 V.
+Set RV1 for **0.8 V peak-to-peak** (about 280 mV rms) at the ADC. Scope TP3 or the top of C16. `adc_min` and `adc_max` are the raw 12-bit codes, 0..4095, not volts. The bias is about 1.65 V (around code 2048). Attenuation is `ADC_ATTEN_DB_12`; the useful window is about 150–2450 mV, so the codes must not sit on 0 or 4095. 0.8 Vpp around 1.65 V is about 1.25–2.05 V. `adc_rms` is the AC part of that swing on the same code scale, with the mid-scale bias removed.
 
 ## Bring-up
 

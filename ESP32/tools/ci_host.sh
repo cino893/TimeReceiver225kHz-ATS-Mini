@@ -1,5 +1,6 @@
 #!/bin/sh
-# Host build of eczas_core: Release, ASan/UBSan, ctest, forbidden-header grep.
+# Host build: forbidden-header grep, then a clang Release -Werror build
+# (no ASan) when clang is on PATH, then gcc Release and ASan/UBSan with ctest.
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -47,7 +48,21 @@ build_one() {
     fi
 }
 
-rm -rf "$ROOT/build/release" "$ROOT/build/asan"
+rm -rf "$ROOT/build/release" "$ROOT/build/asan" "$ROOT/build/clang"
+
+# Compile with clang before ctest. demod_snr and demod_offsets stay red
+# and must not hide a clang -Werror failure. This tree has no ASan runtime
+# for clang, so the sanitizer build stays on gcc below.
+if command -v clang >/dev/null 2>&1; then
+    echo "== configure build/clang =="
+    CC=clang cmake -S "$ROOT" -B "$ROOT/build/clang" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_FLAGS="-Wall -Wextra -Werror"
+    echo "== build build/clang =="
+    cmake --build "$ROOT/build/clang"
+else
+    echo "clang not on PATH; skipping build/clang"
+fi
 
 build_one "$ROOT/build/release" -DCMAKE_BUILD_TYPE=Release
 

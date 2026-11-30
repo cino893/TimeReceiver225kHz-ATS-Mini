@@ -26,7 +26,7 @@ antenna head (225 kHz LC + JFET) -- cable -- mixer (74HC4053, LO on GPIO18)
 | `firmware/` | ESP32-DevKitC HAL only: ADC, LEDC local oscillator, GPTimer 1PPS, UART. |
 | `hardware/` | KiCad 8 schematic (variant A, no PCB), netlist check, BOM, PDF. |
 | `tests/` | ctest binaries. Recordings are not committed. |
-| `tools/ci_host.sh` | Release build, ASan/UBSan build, ctest, header check, `selftest --quick`. |
+| `tools/ci_host.sh` | Header check, clang Release `-Werror` build when clang is on PATH, gcc Release and ASan/UBSan builds, ctest, `selftest --quick`. |
 
 Time fields stay UTC. `unix = 946684800 + 3 * N`, where `N` counts 3 s
 periods since 2000-01-01. The local offset `tz` is not added into RMC.
@@ -37,16 +37,19 @@ Variant B (SI4735) is not in this tree.
 
 ## Host build
 
-The host compiler is gcc. `demod.c` still has an unused sum (`st` near
-line 820) that clang rejects under `-Werror`, and this environment's
-clang has no ASan runtime. `tools/ci_host.sh` exports `CC=gcc`.
+`tools/ci_host.sh` exports `CC=gcc` for `build/release` and `build/asan`.
+This environment's clang has no ASan runtime, so the sanitizer tree stays
+on gcc. When `clang` is on `PATH`, the script first configures and builds
+`build/clang` as Release with `-Wall -Wextra -Werror` and without ASan
+(`CC=clang`). That build runs before ctest.
 
 ```
 cd ESP32 && tools/ci_host.sh
 ```
 
-That script builds `build/release` and `build/asan`, runs ctest in both,
-then `build/release/eczas-host selftest --quick`. ctest stays red on
+That script builds `build/clang` when clang is available, then
+`build/release` and `build/asan`, runs ctest in the gcc trees, then
+`build/release/eczas-host selftest --quick`. ctest stays red on
 `demod_snr` and `demod_offsets`. The script does not skip them, so its
 exit status stays non-zero while those two fail. `selftest --quick` is
 accepted when it exits 0 or 2.
@@ -61,8 +64,8 @@ ctest --test-dir build --output-on-failure
 build/eczas-host selftest --quick
 ```
 
-Flags are C11 with `-Wall -Wextra -Werror`. The ASan/UBSan tree is the
-second build inside `tools/ci_host.sh`.
+Flags are C11 with `-Wall -Wextra -Werror`. The ASan/UBSan tree is
+`build/asan` inside `tools/ci_host.sh`.
 
 On-air WAVs are fetched, not committed:
 
