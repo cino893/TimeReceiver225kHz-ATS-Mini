@@ -13,4 +13,5 @@ add_compile_options(-Wall -Wextra -Werror)
 
 enable_testing()
 add_subdirectory(core)
+add_subdirectory(host)
 add_subdirectory(tests)
