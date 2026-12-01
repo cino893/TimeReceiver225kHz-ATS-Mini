@@ -23,8 +23,13 @@
  * not assume the sign of D. After a candidate, the frame start is the
  * larger of 0x5555|0x60 and 0x5555|0x1F, and a 1/10/19 ms ramp bank is what
  * refine_t0 models. t0 stays the start of that ramp. Coherent decisions are
- * decision-directed. Differential decisions are the fallback. Mode "both"
- * emits the coherent frame when it validates.
+ * decision-directed. A frame is repaired only inside a budget of four
+ * (chase flips + differential slips + RS symbols): at most three flips of
+ * the weakest low-margin bits, and slips only at the weakest toggle
+ * decisions. A flip or a slip is not stacked on three RS symbols.
+ * Differential decisions are the fallback. Mode "both" emits
+ * the coherent frame when it validates. A 0x60 frame that still fails is
+ * emitted unrepaired so the app can print BAD_*.
  */
 
 enum {
@@ -53,6 +58,8 @@ typedef struct eczas_demod_frame {
     float cnr_db;
     int detector;              /* ECZAS_DET_* */
     int foreign;               /* 1 when the marker is 0x1F (not a time frame) */
+    int n_flip;                /* chase bit flips in the accepted repair; 0 if none */
+    int n_slip;                /* differential slips in the accepted repair; 0 if none */
 } eczas_demod_frame_t;
 
 typedef struct eczas_demod_stats {

@@ -22,6 +22,14 @@ target_include_directories(demod_clock PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(demod_clock PRIVATE c_std_11)
 add_test(NAME demod_clock COMMAND demod_clock)
 
+# False OK* times from an unbounded chase / slip search. Links the host
+# synthesizer the same way demod_clock does.
+add_executable(demod_false_accept test_demod_false.c)
+target_link_libraries(demod_false_accept PRIVATE eczas_hostsim m)
+target_include_directories(demod_false_accept PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(demod_false_accept PRIVATE c_std_11)
+add_test(NAME demod_false_accept COMMAND demod_false_accept)
+
 # Header-only divider check. hal_esp32.c is not part of the host build.
 add_executable(lo_check test_lo_check.c)
 target_include_directories(lo_check PRIVATE

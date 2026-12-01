@@ -642,3 +642,48 @@ T10-Z05:
   S10-ramp10 PASS 60/60 (100.0%), S11 PASS CNR 30 30/30 (100.0%)
   pps max 0.25 ms, S11-20dB PASS CNR 20 30/30 (100.0%) pps max
   0.50 ms. S2-diff and S3-coh stay deferred.
+
+T10-Z06:
+- What: a frame is a time only when (chase flips + differential
+  slips) + RS symbols is at most 4, and a flip or a slip is not
+  stacked on three RS symbols. Chase tries at most three flips of
+  at most eight bits below the frame threshold: five weakest bits
+  RS does not cover (marker, static entry, CRC) and three weakest
+  codeword bits. Slips are the four weakest toggle decisions,
+  alone and in pairs. SK1 stays the codec's own retry. A 0x60
+  preamble that still fails is emitted with the coherent
+  detector's unrepaired bytes, so the app prints FRM with
+  BAD_CRC, BAD_RS, or BAD_STATIC. A failed 0x1F is not emitted
+  as a time. `eczas_demod_frame_t` carries `n_flip` and `n_slip`.
+  The FRM text is unchanged.
+- Why: the old chase tried up to 155 variants and diff_repair
+  tried 80 single slips plus 3160 pairs. Each candidate went
+  through RS t=3 and CRC-8, so a garbage frame almost always
+  became some codeword. The same search turned S8's flipped CRC
+  into a slip from bit 88 and S9's 4–6 symbol errors into a slip
+  pair plus RS. `emit_frame` dropped anything that failed
+  validation, so FRM never showed BAD_* after a detected preamble.
+- Before: 900 s, 8 kHz, seed 5, OK* whose UTC is not the truth.
+  BOTH CNR 8 dB 1 good / 2 bad, CNR 10 dB 55 good / 6 bad,
+  CNR 12 dB 197 good / 3 bad (11 bad together). Differential
+  CNR 12 dB 2 good / 27 bad. Coherent CNR 15 dB was 60/60.
+  Differential CNR 15 dB was 14/60 and coherent CNR 10 dB was
+  2/60, both already under their bars.
+- After: `demod_false_accept` passed, 12 runs, every bad count 0
+  (0.3% of 300 time frames allows none). BOTH CNR 8 dB seeds
+  5/6/7: good 1/2/2. BOTH CNR 10 dB: good 2/24/3. BOTH CNR 12 dB:
+  good 20/107/51. Differential CNR 12 dB seeds 5/6/7: good
+  1/0/0. `demod_snr` coherent CNR 15 dB still 60/60 (100%).
+  The two red bars are still red, and lower than before because
+  the repair search is capped: differential CNR 15 dB 4/60
+  (6.7%), coherent CNR 10 dB 0/60 (0.0%). Release ctest failed
+  only `demod_snr` (23 of 24 passed, including `demod_clean`,
+  `demod_real_wav`, `demod_offsets`, `demod_clock`, `demod_stats`,
+  `lo_check`, the codec tests, and the app tests). ASan ctest
+  failed only `demod_snr` as well. Clang Release `-Werror`
+  (`build/clang`) succeeded. `selftest --quick` exit 2
+  (22 pass, 2 defer, 0 fail).
+  S7 PASS slip +10 ms from bit 30 and 48 on frames 2..7: each
+  not OK*, next OK, false 0. S8 PASS BAD_CRC; SK1 OK_SK1; false 0.
+  S9 PASS 1-3 OK_RS 3/3; 4-6 not OK* (3 BAD_RS/BAD_CRC); false 0;
+  steps 1. S2-diff and S3-coh stay deferred.

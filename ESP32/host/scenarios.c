@@ -1398,84 +1398,155 @@ static void run_s3(int quick)
         add_row("S3-false", ROW_FAIL, "accepted wrong times %d (OK* lines %d)", false_n, ok_n);
 }
 
-static void run_s7(void)
+/* One placed frame, +10 ms from `bit`. The slipped frame must not be OK*,
+ * the following time frame must be OK* with the true UTC, and the app
+ * must not accept a time that is not in the truth file. */
+static int s7_one(int index, int bit, int *slipped_ok, int *next_ok, int *false_n)
 {
-    eczas_synth_err_t err[8];
+    eczas_synth_err_t err[12];
     eczas_synth_config_t sc;
     eczas_truth_t tr;
     int16_t *pcm = NULL;
     size_t n = 0;
-    eczas_demod_frame_t *fr = NULL;
-    int nfr = 0;
-    score_t s;
+    eczas_hal_host_t host;
+    eczas_app_t *app = NULL;
+    eczas_app_config_t ac;
     int i;
-    int slip = -1;
-    int next_ok = 0;
-    int slip_ok = 0;
+    int slip_i = -1;
+    int rc = -1;
+    char tag[24];
 
-    /* Bit 48 of placed frame 4 is repaired into a different valid time.
-     * Frame 6 is not emitted at all, which is the reject the scenario asks
-     * for. Both are deterministic with the noise off. */
-    for (i = 0; i < 8; i++)
+    *slipped_ok = 1;
+    *next_ok = 0;
+    *false_n = 0;
+    for (i = 0; i < 12; i++)
         eczas_synth_err_init(&err[i]);
-    err[6].bit_slip = 48;
+    err[index].bit_slip = bit;
     base_cfg(&sc, 36.0, 40.0);
     sc.awgn = 0;
     sc.err_by_index = err;
-    sc.n_err = 8;
+    sc.n_err = 12;
     memset(&tr, 0, sizeof tr);
+    memset(&host, 0, sizeof host);
     eczas_truth_init(&tr);
+    eczas_app_config_init(&ac);
     if (eczas_synth_render(&sc, &pcm, &n, &tr) != 0
-        || eczas_demod_collect(pcm, n, 8000, 988.7f, ECZAS_DEMOD_BOTH, &fr, &nfr) != 0) {
-        add_row("S7", ROW_FAIL, "render failed");
-        free(pcm);
-        eczas_truth_free(&tr);
-        return;
-    }
-    score_frames(&tr, fr, nfr, sc.fs, &s);
+        || eczas_play_pcm(pcm, n, sc.fs, (float)sc.f_if, &ac, 0, NULL, NULL, &host, &app) != 0)
+        goto done;
+
+    snprintf(tag, sizeof tag, "bit_slip:%d", bit);
     for (i = 0; i < (int)tr.n_frames; i++) {
-        int j;
-        int best = -1;
-        double bm = 1.0e9;
-        int64_t u = 0;
-        int ok;
-        if (!truth_has_err(&tr.frames[i], "bit_slip:48"))
-            continue;
-        slip = i;
-        for (j = 0; j < nfr; j++) {
-            double ms = fabs((double)(fr[j].t0_q16 - tr.frames[i].t0_q16) / 65536.0 / sc.fs * 1.0e3);
-            if (ms < bm) {
-                bm = ms;
-                best = j;
-            }
+        if (truth_has_err(&tr.frames[i], tag)) {
+            slip_i = i;
+            break;
         }
-        ok = best >= 0 && bm <= 50.0 && frame_time_ok(&fr[best], &u)
-            && u == tr.frames[i].unix_sec;
-        slip_ok = ok;
-        if (i + 1 < (int)tr.n_frames && tr.frames[i + 1].type == ECZAS_TRUTH_TIME) {
-            best = -1;
-            bm = 1.0e9;
-            for (j = 0; j < nfr; j++) {
-                double ms = fabs((double)(fr[j].t0_q16 - tr.frames[i + 1].t0_q16)
-                    / 65536.0 / sc.fs * 1.0e3);
-                if (ms < bm) {
-                    bm = ms;
-                    best = j;
-                }
-            }
-            next_ok = best >= 0 && bm <= 50.0 && frame_time_ok(&fr[best], &u)
-                && u == tr.frames[i + 1].unix_sec;
-        }
-        break;
     }
-    if (slip >= 0 && !slip_ok && next_ok && s.false_n == 0)
-        add_row("S7", ROW_PASS, "slipped frame rejected, next OK, false %d", s.false_n);
-    else
-        add_row("S7", ROW_FAIL, "slip_idx %d slipped_ok %d next_ok %d false %d",
-                slip, slip_ok, next_ok, s.false_n);
-    free(fr);
+    if (slip_i < 0)
+        goto done;
+    {
+        char status[24];
+        char utc[40];
+        char iso[40];
+        double dt = 0.0;
+        int hit;
+
+        eczas_cli_fmt_iso(tr.frames[slip_i].unix_sec, iso, sizeof iso);
+        hit = nearest_frm(&host, sc.fs, tr.frames[slip_i].t0_q16, status, sizeof status,
+                          utc, sizeof utc, &dt);
+        *slipped_ok = hit && status_ok_star(status);
+        if (slip_i + 1 < (int)tr.n_frames
+            && tr.frames[slip_i + 1].type == ECZAS_TRUTH_TIME) {
+            eczas_cli_fmt_iso(tr.frames[slip_i + 1].unix_sec, iso, sizeof iso);
+            hit = nearest_frm(&host, sc.fs, tr.frames[slip_i + 1].t0_q16,
+                              status, sizeof status, utc, sizeof utc, &dt);
+            *next_ok = hit && status_ok_star(status) && strcmp(utc, iso) == 0;
+        }
+    }
+    for (i = 0; i < (int)eczas_hal_host_nevents(&host); i++) {
+        const eczas_host_evt_t *e = eczas_hal_host_event(&host, i);
+        int64_t t0_us = 0;
+        char status[24];
+        char utc[40];
+        int match = 0;
+        size_t k;
+
+        if (!e || e->kind != ECZAS_HOST_EVT_DIAG || !e->text)
+            continue;
+        if (parse_frm(e->text, &t0_us, status, sizeof status, utc, sizeof utc) != 0)
+            continue;
+        if (!status_ok_star(status))
+            continue;
+        for (k = 0; k < tr.n_frames; k++) {
+            char iso[40];
+            if (tr.frames[k].type != ECZAS_TRUTH_TIME)
+                continue;
+            eczas_cli_fmt_iso(tr.frames[k].unix_sec, iso, sizeof iso);
+            if (strcmp(utc, iso) == 0)
+                match = 1;
+        }
+        if (!match)
+            (*false_n)++;
+    }
+    rc = 0;
+done:
+    eczas_hal_host_free(&host);
+    free(app);
     free(pcm);
     eczas_truth_free(&tr);
+    return rc;
+}
+
+static void run_s7(void)
+{
+    static const int bits[2] = {30, 48};
+    int b, f;
+    int fail = 0;
+    int render_fail = 0;
+    int false_total = 0;
+    int bad_bit = 0;
+    int bad_frame = 0;
+    int bad_slip = 0;
+    int bad_next = 0;
+    int bad_false = 0;
+
+    /* Frames 2..7 in turn, each slip in its own render so the next frame
+     * is clean. Bits 30 and 48 are both inside the payload. */
+    for (b = 0; b < 2; b++) {
+        for (f = 2; f <= 7; f++) {
+            int slipped_ok = 1;
+            int next_ok = 0;
+            int false_n = 0;
+
+            if (s7_one(f, bits[b], &slipped_ok, &next_ok, &false_n) != 0) {
+                fail = 1;
+                render_fail = 1;
+                bad_bit = bits[b];
+                bad_frame = f;
+                break;
+            }
+            false_total += false_n;
+            if (slipped_ok || !next_ok || false_n != 0) {
+                fail = 1;
+                bad_bit = bits[b];
+                bad_frame = f;
+                bad_slip = slipped_ok;
+                bad_next = next_ok;
+                bad_false = false_n;
+                break;
+            }
+        }
+        if (fail)
+            break;
+    }
+    if (!fail)
+        add_row("S7", ROW_PASS,
+                "slip +10 ms from bit 30 and 48 on frames 2..7: each not OK*, next OK, false %d",
+                false_total);
+    else if (render_fail)
+        add_row("S7", ROW_FAIL, "render failed at bit %d frame %d", bad_bit, bad_frame);
+    else
+        add_row("S7", ROW_FAIL, "bit %d frame %d slipped_ok* %d next_ok %d false %d",
+                bad_bit, bad_frame, bad_slip, bad_next, bad_false);
 }
 
 static void run_s8(void)
@@ -1574,9 +1645,9 @@ static void run_s8(void)
         if (!match)
             false_n++;
     }
-    if (saw_crc && crc_codec_bad && !crc_wrong && saw_sk && sk_ok && false_n == 0)
-        add_row("S8", ROW_PASS, "on-air BAD_CRC, receiver %s; SK1 OK_SK1; false %d",
-                crc_status, false_n);
+    if (saw_crc && crc_codec_bad && strcmp(crc_status, "BAD_CRC") == 0
+        && !crc_wrong && saw_sk && sk_ok && false_n == 0)
+        add_row("S8", ROW_PASS, "BAD_CRC; SK1 OK_SK1; false %d", false_n);
     else
         add_row("S8", ROW_FAIL, "crc_seen %d codec_bad %d wrong %d sk %d/%d false %d rx %s",
                 saw_crc, crc_codec_bad, crc_wrong, sk_ok, saw_sk, false_n, crc_status);
@@ -1600,7 +1671,8 @@ static void run_s9(void)
     int low_n = 0;
     int low_ok = 0;
     int high_n = 0;
-    int high_wrong = 0;
+    int high_bad = 0;
+    int high_ok = 0;
     int steps = 0;
     int false_n = 0;
 
@@ -1649,8 +1721,10 @@ static void run_s9(void)
                 low_ok++;
         } else if (nsym >= 4 && nsym <= 6) {
             high_n++;
-            if (hit && status_ok_star(status) && strcmp(utc, iso) != 0)
-                high_wrong++;
+            if (hit && status_ok_star(status))
+                high_ok++;
+            else if (hit && (strcmp(status, "BAD_RS") == 0 || strcmp(status, "BAD_CRC") == 0))
+                high_bad++;
         }
     }
     for (i = 0; i < (int)eczas_hal_host_nevents(&host); i++) {
@@ -1679,13 +1753,16 @@ static void run_s9(void)
                 false_n++;
         }
     }
-    if (low_n == 3 && low_ok == 3 && high_n == 3 && high_wrong == 0 && false_n == 0
-        && steps <= 1 && app && eczas_app_fix(app))
-        add_row("S9", ROW_PASS, "1-3 OK_RS %d/%d; 4-6 wrong %d; false %d; steps %d",
-                low_ok, low_n, high_wrong, false_n, steps);
+    if (low_n == 3 && low_ok == 3 && high_n == 3 && high_bad == 3 && high_ok == 0
+        && false_n == 0 && steps <= 1 && app && eczas_app_fix(app))
+        add_row("S9", ROW_PASS,
+                "1-3 OK_RS %d/%d; 4-6 not OK* (%d BAD_RS/BAD_CRC); false %d; steps %d",
+                low_ok, low_n, high_bad, false_n, steps);
     else
-        add_row("S9", ROW_FAIL, "1-3 %d/%d; 4-6 n %d wrong %d; false %d; steps %d; fix %d",
-                low_ok, low_n, high_n, high_wrong, false_n, steps, app && eczas_app_fix(app));
+        add_row("S9", ROW_FAIL,
+                "1-3 %d/%d; 4-6 n %d bad %d ok* %d; false %d; steps %d; fix %d",
+                low_ok, low_n, high_n, high_bad, high_ok, false_n, steps,
+                app && eczas_app_fix(app));
     eczas_hal_host_free(&host);
     free(app);
     free(pcm);

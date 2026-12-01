@@ -272,7 +272,35 @@ static void estimate_depth(const eczas_demod_t *d, double m0, float *D, float *p
         *D = (*D < 0.0f) ? -0.63f : 0.63f;
 }
 
-static int decode_ok(const uint8_t b[12])
+static int is_foreign(const uint8_t b[12])
+{
+    return b[0] == 0x55 && b[1] == 0x55 && b[2] == 0x1F;
+}
+
+enum {
+    REPAIR_NONE = 0,
+    REPAIR_TIME = 1,
+    REPAIR_FOREIGN = 2,
+    REPAIR_BUDGET = 4,
+    CHASE_WEAK_MAX = 8,
+    CHASE_UNPROT_MAX = 5,
+    CHASE_RS_MAX = 3,
+    CHASE_FLIP_MAX = 3,
+    SLIP_WEAK_MAX = 4
+};
+
+_Static_assert(CHASE_FLIP_MAX == 3, "chase tries at most three flips");
+_Static_assert(CHASE_WEAK_MAX == 8, "chase keeps at most eight weak bits");
+_Static_assert(CHASE_UNPROT_MAX + CHASE_RS_MAX == CHASE_WEAK_MAX,
+               "unprotected slots plus codeword slots are the eight");
+_Static_assert(SLIP_WEAK_MAX == 4, "slips use at most four toggle decisions");
+_Static_assert(REPAIR_BUDGET == 4, "flips + slips + RS symbols stay within 4");
+
+/* Channel bytes are a time frame only when the codec accepts them and the
+ * corrections that produced them stay inside the budget. n_fix is the
+ * chase flips plus the differential slips. The SK1 retry inside the codec
+ * is not a chase flip. rs_nerr < 0 (uncorrectable) never passes. */
+static int time_within_budget(const uint8_t b[12], int n_fix)
 {
     uint8_t out[12];
     eczas_time_fields_t f;
@@ -280,81 +308,190 @@ static int decode_ok(const uint8_t b[12])
     eczas_frame_status_t st;
 
     st = eczas_frame_decode(b, out, &f, &nerr);
-    return st == ECZAS_FRAME_OK || st == ECZAS_FRAME_OK_RS || st == ECZAS_FRAME_OK_SK1;
+    if (st != ECZAS_FRAME_OK && st != ECZAS_FRAME_OK_RS && st != ECZAS_FRAME_OK_SK1)
+        return 0;
+    if (nerr < 0)
+        return 0;
+    /* A flip or a slip stacked on a full t=3 correction is how a noise
+     * frame lands on some codeword. A real frame that also needs the
+     * marker or the CRC fixed still has that second soft bit, so the
+     * pair search can take it and leave RS two symbols. */
+    if (n_fix > 0 && nerr > 2)
+        return 0;
+    return n_fix + nerr <= REPAIR_BUDGET;
 }
 
-static int is_foreign(const uint8_t b[12])
+static float median_margin(const float *m, int begin, int end)
 {
-    return b[0] == 0x55 && b[1] == 0x55 && b[2] == 0x1F;
+    float tmp[ECZAS_FRAME_BITS];
+    int n = 0;
+    int i, j;
+
+    for (i = begin; i < end && n < ECZAS_FRAME_BITS; i++)
+        tmp[n++] = m[i];
+    for (i = 1; i < n; i++) {
+        float x = tmp[i];
+        j = i;
+        while (j > 0 && tmp[j - 1] > x) {
+            tmp[j] = tmp[j - 1];
+            j--;
+        }
+        tmp[j] = x;
+    }
+    if (n <= 0)
+        return 0.0f;
+    return tmp[n / 2];
 }
 
-/* Flip the least reliable data bits until the frame validates or the
- * search budget is spent. Sync bits stay put: the correlator already
- * required 0x5555. Returns 1 if bytes[] is a time frame or a 0x1F marker.
- */
+/* A bit is unreliable when it is weaker than a typical bit of this frame
+ * and still below an absolute fence scaled by |D|. cap is that fence.
+ * frac is the fraction of the median used as the fence before the cap. */
+static float candidate_thresh(const float *m, int begin, int end, float cap, float frac)
+{
+    float t = frac * median_margin(m, begin, end);
+
+    if (!(t < cap))
+        t = cap;
+    if (t < 0.0f)
+        t = 0.0f;
+    return t;
+}
+
+/* Keep the smallest margins that fall below thresh, at most cap of them. */
+static void keep_smallest(int *idx, float *mv, int *n, int cap, float thresh,
+                          int bit, float m)
+{
+    int i, worst;
+
+    if (!(m < thresh))
+        return;
+    if (*n < cap) {
+        idx[*n] = bit;
+        mv[*n] = m;
+        (*n)++;
+        return;
+    }
+    worst = 0;
+    for (i = 1; i < *n; i++) {
+        if (mv[i] > mv[worst])
+            worst = i;
+    }
+    if (m < mv[worst]) {
+        idx[worst] = bit;
+        mv[worst] = m;
+    }
+}
+
+static void sort_by_margin(int *idx, float *mv, int n)
+{
+    int i, j;
+
+    for (i = 1; i < n; i++) {
+        int ib = idx[i];
+        float mb = mv[i];
+        j = i;
+        while (j > 0 && mv[j - 1] > mb) {
+            mv[j] = mv[j - 1];
+            idx[j] = idx[j - 1];
+            j--;
+        }
+        mv[j] = mb;
+        idx[j] = ib;
+    }
+}
+
+/* Flip up to three of at most eight bits whose margin is below the frame
+ * threshold. Five of the eight are the weakest bits RS does not cover
+ * (marker, static entry, CRC) and three are the weakest codeword bits.
+ * SK1 is left to the codec. Sync bits stay put. Returns REPAIR_TIME,
+ * REPAIR_FOREIGN (raw 0x1F, no flips), or REPAIR_NONE. On NONE, bits and
+ * bytes are restored to the detector output. */
 static int chase(uint8_t bits[ECZAS_FRAME_BITS], const float margin[ECZAS_FRAME_BITS],
-                 uint8_t bytes[12])
+                 uint8_t bytes[12], float depth, int *n_flip)
 {
-    int order[ECZAS_FRAME_BITS];
-    int norder = 0;
-    int i, j, a, b;
-    int k;
+    uint8_t orig[ECZAS_FRAME_BITS];
+    int idx[CHASE_WEAK_MAX];
+    float mv[CHASE_WEAK_MAX];
+    int nweak = 0;
+    int i, j, c, k;
+    int iu[CHASE_UNPROT_MAX], ir[CHASE_RS_MAX];
+    float mu[CHASE_UNPROT_MAX], mr[CHASE_RS_MAX];
+    int nu = 0, nr = 0;
+    /* RS repairs data and parity nibbles. It does not see the marker,
+     * the 101 entry, or the CRC, so a moderately soft bit there blocks
+     * the frame while softer data bits would use up the eight slots.
+     * Five slots are the weakest of those unprotected bits, three are
+     * the weakest codeword bits. SK1 is left to the codec's own retry. */
+    float thresh = candidate_thresh(margin, ECZAS_PREAMBLE_BITS, ECZAS_FRAME_BITS,
+                                    0.70f * depth, 0.65f);
 
+    *n_flip = 0;
+    memcpy(orig, bits, sizeof orig);
     bits_to_bytes(bits, bytes);
-    if (is_foreign(bytes) || decode_ok(bytes))
-        return 1;
+    if (is_foreign(bytes))
+        return REPAIR_FOREIGN;
+    if (time_within_budget(bytes, 0))
+        return REPAIR_TIME;
 
-    for (k = ECZAS_PREAMBLE_BITS; k < ECZAS_FRAME_BITS; k++)
-        order[norder++] = k;
-    for (i = 0; i < norder; i++) {
-        for (j = i + 1; j < norder; j++) {
-            if (margin[order[j]] < margin[order[i]]) {
-                int tmp = order[i];
-                order[i] = order[j];
-                order[j] = tmp;
-            }
-        }
+    for (k = ECZAS_PREAMBLE_BITS; k < ECZAS_FRAME_BITS; k++) {
+        int unprot = (k <= 26) || (k >= 88);
+        int in_rs = (k >= 27 && k <= 62) || (k >= 64 && k <= 87);
+        if (unprot)
+            keep_smallest(iu, mu, &nu, CHASE_UNPROT_MAX, thresh, k, margin[k]);
+        else if (in_rs)
+            keep_smallest(ir, mr, &nr, CHASE_RS_MAX, thresh, k, margin[k]);
     }
+    for (k = 0; k < nu; k++) {
+        idx[nweak] = iu[k];
+        mv[nweak] = mu[k];
+        nweak++;
+    }
+    for (k = 0; k < nr; k++) {
+        idx[nweak] = ir[k];
+        mv[nweak] = mr[k];
+        nweak++;
+    }
+    sort_by_margin(idx, mv, nweak);
 
-    for (i = 0; i < 32 && i < norder; i++) {
-        int bit = order[i];
-        bits[bit] = (uint8_t)(1 - bits[bit]);
+    for (i = 0; i < nweak; i++) {
+        memcpy(bits, orig, sizeof orig);
+        bits[idx[i]] = (uint8_t)(1u - bits[idx[i]]);
         bits_to_bytes(bits, bytes);
-        if (is_foreign(bytes) || decode_ok(bytes))
-            return 1;
-        bits[bit] = (uint8_t)(1 - bits[bit]);
-    }
-    for (a = 0; a < 12 && a < norder; a++) {
-        for (b = a + 1; b < 12 && b < norder; b++) {
-            bits[order[a]] = (uint8_t)(1 - bits[order[a]]);
-            bits[order[b]] = (uint8_t)(1 - bits[order[b]]);
-            bits_to_bytes(bits, bytes);
-            if (is_foreign(bytes) || decode_ok(bytes))
-                return 1;
-            bits[order[a]] = (uint8_t)(1 - bits[order[a]]);
-            bits[order[b]] = (uint8_t)(1 - bits[order[b]]);
+        if (time_within_budget(bytes, 1)) {
+            *n_flip = 1;
+            return REPAIR_TIME;
         }
     }
-    /* Three of the weakest eight. A frame with three low-margin errors
-     * is still inside what this search plus RS(15,9) can finish. */
-    for (a = 0; a < 8 && a < norder; a++) {
-        for (b = a + 1; b < 8 && b < norder; b++) {
-            int c;
-            for (c = b + 1; c < 8 && c < norder; c++) {
-                bits[order[a]] = (uint8_t)(1 - bits[order[a]]);
-                bits[order[b]] = (uint8_t)(1 - bits[order[b]]);
-                bits[order[c]] = (uint8_t)(1 - bits[order[c]]);
-                bits_to_bytes(bits, bytes);
-                if (is_foreign(bytes) || decode_ok(bytes))
-                    return 1;
-                bits[order[a]] = (uint8_t)(1 - bits[order[a]]);
-                bits[order[b]] = (uint8_t)(1 - bits[order[b]]);
-                bits[order[c]] = (uint8_t)(1 - bits[order[c]]);
+    for (i = 0; i < nweak; i++) {
+        for (j = i + 1; j < nweak; j++) {
+            memcpy(bits, orig, sizeof orig);
+            bits[idx[i]] = (uint8_t)(1u - bits[idx[i]]);
+            bits[idx[j]] = (uint8_t)(1u - bits[idx[j]]);
+            bits_to_bytes(bits, bytes);
+            if (time_within_budget(bytes, 2)) {
+                *n_flip = 2;
+                return REPAIR_TIME;
             }
         }
     }
+    for (i = 0; i < nweak; i++) {
+        for (j = i + 1; j < nweak; j++) {
+            for (c = j + 1; c < nweak; c++) {
+                memcpy(bits, orig, sizeof orig);
+                bits[idx[i]] = (uint8_t)(1u - bits[idx[i]]);
+                bits[idx[j]] = (uint8_t)(1u - bits[idx[j]]);
+                bits[idx[c]] = (uint8_t)(1u - bits[idx[c]]);
+                bits_to_bytes(bits, bytes);
+                if (time_within_budget(bytes, 3)) {
+                    *n_flip = 3;
+                    return REPAIR_TIME;
+                }
+            }
+        }
+    }
+    memcpy(bits, orig, sizeof orig);
     bits_to_bytes(bits, bytes);
-    return is_foreign(bytes) || decode_ok(bytes);
+    return REPAIR_NONE;
 }
 
 static void decide_coherent(eczas_demod_t *d, uint8_t bits[ECZAS_FRAME_BITS],
@@ -783,98 +920,208 @@ static void grid_emit(eczas_demod_t *d, eczas_demod_frame_t *fr, double raw_n)
         d->on_frame(d->user, fr);
 }
 
-/* A differential slip inverts every bit after the bad toggle. Trying each
- * slip position (and each pair) is what makes the 95% differential figure
- * reachable: one raw toggle error otherwise destroys the rest of the frame. */
-static int diff_repair(uint8_t bits[ECZAS_FRAME_BITS], uint8_t bytes[12])
+/* A differential slip inverts every bit after a bad toggle. Only the four
+ * weakest toggle decisions (smallest ||Δφ| - |D|/2|, and only when that
+ * margin is below the frame threshold) are tried, alone and in pairs.
+ * One raw toggle error otherwise destroys the rest of the frame; trying
+ * every index manufactures codewords out of noise. */
+static int diff_repair(const eczas_demod_t *d, uint8_t bits[ECZAS_FRAME_BITS],
+                       uint8_t bytes[12], float depth, int *n_slip)
 {
     uint8_t orig[ECZAS_FRAME_BITS];
-    int s, s2, k;
+    float sm[ECZAS_FRAME_BITS];
+    int idx[SLIP_WEAK_MAX];
+    float mv[SLIP_WEAK_MAX];
+    int nweak = 0;
+    int i, j, k;
+    float half = fabsf(d->frame_D) * 0.5f;
+    float thresh;
 
-    /* A time frame wins over a 0x1F marker. One noisy toggle can spell
-     * 0x1F, and stopping there would hide a time frame one slip away. */
+    *n_slip = 0;
     memcpy(orig, bits, sizeof orig);
     bits_to_bytes(bits, bytes);
-    if (decode_ok(bytes))
-        return 1;
-    for (s = ECZAS_PREAMBLE_BITS; s < ECZAS_FRAME_BITS; s++) {
-        for (k = s; k < ECZAS_FRAME_BITS; k++)
-            bits[k] = (uint8_t)(1 - bits[k]);
-        bits_to_bytes(bits, bytes);
-        if (decode_ok(bytes))
-            return 1;
-        for (k = s; k < ECZAS_FRAME_BITS; k++)
-            bits[k] = (uint8_t)(1 - bits[k]);
+    if (time_within_budget(bytes, 0))
+        return REPAIR_TIME;
+    if (is_foreign(bytes))
+        return REPAIR_FOREIGN;
+
+    for (k = 0; k < ECZAS_PREAMBLE_BITS; k++)
+        sm[k] = 10.0f;
+    for (k = ECZAS_PREAMBLE_BITS; k < ECZAS_FRAME_BITS; k++) {
+        float p = phase_at(d, d->frame_m0 + 20.0 * (double)k + bit_phase_ms(d));
+        float pp = phase_at(d, d->frame_m0 + 20.0 * (double)(k - 1) + bit_phase_ms(d));
+        float ad = fabsf(wrapf(p - pp));
+
+        sm[k] = fabsf(ad - half);
     }
-    for (s = ECZAS_PREAMBLE_BITS; s < ECZAS_FRAME_BITS; s++) {
-        for (s2 = s + 1; s2 < ECZAS_FRAME_BITS; s2++) {
-            for (k = s; k < s2; k++)
-                bits[k] = (uint8_t)(1 - bits[k]);
+    thresh = candidate_thresh(sm, ECZAS_PREAMBLE_BITS, ECZAS_FRAME_BITS, 0.22f * depth, 0.50f);
+    for (k = ECZAS_PREAMBLE_BITS; k < ECZAS_FRAME_BITS; k++)
+        keep_smallest(idx, mv, &nweak, SLIP_WEAK_MAX, thresh, k, sm[k]);
+    sort_by_margin(idx, mv, nweak);
+
+    for (i = 0; i < nweak; i++) {
+        memcpy(bits, orig, sizeof orig);
+        for (k = idx[i]; k < ECZAS_FRAME_BITS; k++)
+            bits[k] = (uint8_t)(1u - bits[k]);
+        bits_to_bytes(bits, bytes);
+        if (time_within_budget(bytes, 1)) {
+            *n_slip = 1;
+            return REPAIR_TIME;
+        }
+    }
+    for (i = 0; i < nweak; i++) {
+        for (j = i + 1; j < nweak; j++) {
+            int lo = idx[i] < idx[j] ? idx[i] : idx[j];
+            int hi = idx[i] < idx[j] ? idx[j] : idx[i];
+
+            memcpy(bits, orig, sizeof orig);
+            for (k = lo; k < hi; k++)
+                bits[k] = (uint8_t)(1u - bits[k]);
             bits_to_bytes(bits, bytes);
-            if (decode_ok(bytes))
-                return 1;
-            for (k = s; k < s2; k++)
-                bits[k] = (uint8_t)(1 - bits[k]);
+            if (time_within_budget(bytes, 2)) {
+                *n_slip = 2;
+                return REPAIR_TIME;
+            }
         }
     }
     memcpy(bits, orig, sizeof orig);
     bits_to_bytes(bits, bytes);
-    return is_foreign(bytes);
+    return REPAIR_NONE;
+}
+
+static void finish_frame(eczas_demod_t *d, const uint8_t bytes[12], int detector,
+                         int foreign, int n_flip, int n_slip)
+{
+    eczas_demod_frame_t fr;
+    double m_ref;
+    double raw_n;
+
+    memset(&fr, 0, sizeof fr);
+    memcpy(fr.bytes, bytes, 12);
+    m_ref = refine_t0(d, d->frame_m0, bytes);
+    raw_n = m_to_n(d, m_ref);
+    /* Only a validated time frame votes. A corrected frame may have been
+     * read a fraction of a bit early, and its vote would drag the clock
+     * there. A decoy does not vote. */
+    if (!foreign) {
+        uint8_t outb[12];
+        eczas_time_fields_t fields;
+        int nerr = 0;
+        eczas_frame_status_t st = eczas_frame_decode(bytes, outb, &fields, &nerr);
+
+        if (st == ECZAS_FRAME_OK || st == ECZAS_FRAME_OK_RS || st == ECZAS_FRAME_OK_SK1)
+            note_dec(d, d->dec_last_peak);
+    }
+    fr.D_deg = d->frame_D * (180.0f / (float)M_PI);
+    fr.cnr_db = current_cnr(d);
+    fr.detector = detector;
+    fr.foreign = foreign;
+    fr.n_flip = n_flip;
+    fr.n_slip = n_slip;
+    grid_emit(d, &fr, raw_n);
+}
+
+/* The preamble was recognized as 0x60 and the repair budget still failed.
+ * Report the coherent detector's bits with no flips and no slips, and do
+ * not let this frame move the timing line. */
+static void emit_failed_time(eczas_demod_t *d, const uint8_t bytes[12])
+{
+    eczas_demod_frame_t fr;
+    double raw_n;
+    double nominal;
+    double m_ref;
+
+    memset(&fr, 0, sizeof fr);
+    memcpy(fr.bytes, bytes, 12);
+    m_ref = refine_t0(d, d->frame_m0, bytes);
+    raw_n = m_to_n(d, m_ref);
+    nominal = 3.0 * (double)d->cfg.fs_in;
+    if (d->grid_n >= 3 && d->grid_period > 1.0) {
+        int slot = (int)llround((raw_n - d->grid_epoch) / d->grid_period);
+        double pred = d->grid_epoch + (double)slot * d->grid_period;
+
+        if (fabs(raw_n - pred) <= 0.02 * nominal)
+            raw_n = pred;
+    }
+    fr.t0_q16 = q16_at(raw_n);
+    fr.D_deg = d->frame_D * (180.0f / (float)M_PI);
+    fr.cnr_db = current_cnr(d);
+    fr.detector = ECZAS_DET_COHERENT;
+    fr.foreign = 0;
+    fr.n_flip = 0;
+    fr.n_slip = 0;
+    if (d->on_frame)
+        d->on_frame(d->user, &fr);
 }
 
 static void emit_frame(eczas_demod_t *d)
 {
     uint8_t coh_bits[ECZAS_FRAME_BITS];
+    uint8_t coh_raw[ECZAS_FRAME_BITS];
     uint8_t diff_bits[ECZAS_FRAME_BITS];
     float margin[ECZAS_FRAME_BITS];
     uint8_t bytes[12];
     int mode = d->cfg.mode;
+    int kind = REPAIR_NONE;
+    int n_flip = 0;
+    int n_slip = 0;
     int detector = ECZAS_DET_COHERENT;
-    int ok = 0;
-    int foreign = 0;
-    eczas_demod_frame_t fr;
+    float depth = fabsf(d->frame_D);
 
     memset(margin, 0, sizeof margin);
     memset(bytes, 0, sizeof bytes);
+    memset(coh_raw, 0, sizeof coh_raw);
+
+    /* A marker recognized as 0x1F is a decoy. Do not search it into a time. */
+    if (d->frame_dcd == -1) {
+        if (mode == ECZAS_DEMOD_DIFFERENTIAL) {
+            decide_diff(d, diff_bits);
+            bits_to_bytes(diff_bits, bytes);
+            detector = ECZAS_DET_DIFFERENTIAL;
+        } else {
+            decide_coherent(d, coh_bits, margin);
+            bits_to_bytes(coh_bits, bytes);
+        }
+        if (is_foreign(bytes) || bytes[2] == 0x1F)
+            finish_frame(d, bytes, detector, 1, 0, 0);
+        return;
+    }
 
     if (mode != ECZAS_DEMOD_DIFFERENTIAL) {
         decide_coherent(d, coh_bits, margin);
-        ok = chase(coh_bits, margin, bytes);
+        memcpy(coh_raw, coh_bits, sizeof coh_raw);
+        kind = chase(coh_bits, margin, bytes, depth, &n_flip);
         detector = ECZAS_DET_COHERENT;
     }
-    if (!ok && mode != ECZAS_DEMOD_COHERENT) {
+    if (kind != REPAIR_TIME && kind != REPAIR_FOREIGN
+        && mode != ECZAS_DEMOD_COHERENT) {
         decide_diff(d, diff_bits);
-        ok = diff_repair(diff_bits, bytes);
+        n_flip = 0;
+        kind = diff_repair(d, diff_bits, bytes, depth, &n_slip);
         detector = ECZAS_DET_DIFFERENTIAL;
+        if (kind != REPAIR_TIME)
+            n_slip = 0;
     }
-    if (!ok)
+    if (kind == REPAIR_TIME) {
+        finish_frame(d, bytes, detector, 0, n_flip, n_slip);
         return;
-    foreign = is_foreign(bytes) ? 1 : 0;
-    if (!foreign && !decode_ok(bytes))
-        return;
-
-    memset(&fr, 0, sizeof fr);
-    memcpy(fr.bytes, bytes, 12);
-    {
-        double m_ref = refine_t0(d, d->frame_m0, bytes);
-        double raw_n = m_to_n(d, m_ref);
-        /* Only a byte-exact frame votes. A corrected frame may have been
-         * read a fraction of a bit early, and its vote would drag the
-         * clock there. */
-        if (!foreign) {
-            uint8_t outb[12];
-            eczas_time_fields_t fields;
-            int nerr = 0;
-            eczas_frame_status_t st = eczas_frame_decode(bytes, outb, &fields, &nerr);
-            if (st == ECZAS_FRAME_OK || st == ECZAS_FRAME_OK_RS || st == ECZAS_FRAME_OK_SK1)
-                note_dec(d, d->dec_last_peak);
-        }
-        fr.D_deg = d->frame_D * (180.0f / (float)M_PI);
-        fr.cnr_db = current_cnr(d);
-        fr.detector = detector;
-        fr.foreign = foreign;
-        grid_emit(d, &fr, raw_n);
     }
+    if (kind == REPAIR_FOREIGN) {
+        finish_frame(d, bytes, detector, 1, 0, 0);
+        return;
+    }
+    /* Still failing. Only a recognized 0x60 is reported, and never as a
+     * time built from a 0x1F pattern. */
+    if (d->frame_dcd != 1)
+        return;
+    if (mode == ECZAS_DEMOD_DIFFERENTIAL) {
+        decide_coherent(d, coh_bits, margin);
+        memcpy(coh_raw, coh_bits, sizeof coh_raw);
+    }
+    bits_to_bytes(coh_raw, bytes);
+    if (is_foreign(bytes) || time_within_budget(bytes, 0))
+        return;
+    emit_failed_time(d, bytes);
 }
 
 static int64_t q16_at(double n)
@@ -1782,8 +2029,9 @@ static void bb_step(eczas_demod_t *d, float I, float Q, float Iw, float Qw)
                 d->frame_dcd = -1;
             } else {
                 /* One flipped marker bit must not throw the frame away.
-                 * Chase retries those bits. A real false alarm fails the
-                 * decode and is not reported. */
+                 * Chase retries it when its margin is low. A recognized
+                 * 0x60 that still fails validation is emitted unrepaired;
+                 * any other failed decode is not reported. */
                 d->frame_dcd = 0;
             }
         }
