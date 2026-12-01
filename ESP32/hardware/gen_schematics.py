@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate standalone KiCad 10 schematics for e-CzasPL 225 kHz receiver:
-  - ESP32/hardware/head/eczas_head.kicad_sch  (A4, ferrite tank + BF545A follower)
-  - ESP32/hardware/main/eczas_main.kicad_sch  (A3, RF amp + SN74LV4053AD mixer +
-    MFB filter + RV1 gain + analog LDO/VREF + Seeed Studio XIAO ESP32-S3 + LEDs/J5)
+  - ESP32/hardware/head/eczas_head.kicad_sch  (A4, ferrite tank + MMBFJ310 follower)
+  - ESP32/hardware/main/eczas_main.kicad_sch  (A3, RF amp + 74HC4053D mixer +
+    MFB filter + RV1 SMD gain + XC6206P332MR LDO/VREF + Seeed Studio XIAO ESP32-S3 + LEDs/J5)
 
 Both sheets use real orthogonal wires, junctions, standard KiCad power symbols,
 non-overlapping text labels, and pass KiCad ERC with 0 errors and 0 warnings.
@@ -20,7 +20,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DATE = "2026-12-01"
-REV = "2.0"
+REV = "2.1"
 
 NS = uuid.UUID("7f31b8e0-5c2a-4c11-9c01-225000000001")
 
@@ -297,7 +297,7 @@ PIN_LOCAL: dict[tuple[str, int], dict[str, tuple[float, float]]] = {
     ("Device:FerriteBead", 1): {"1": (0, 3.81), "2": (0, -3.81)},
     ("Device:LED", 1): {"1": (-3.81, 0), "2": (3.81, 0)},
     ("Device:R_Potentiometer_Trim", 1): {"1": (0, 3.81), "2": (3.81, 0), "3": (0, -3.81)},
-    ("Transistor_FET:BF545A", 1): {"1": (2.54, -5.08), "2": (2.54, 5.08), "3": (-5.08, 0)},
+    ("Device:Q_NJFET_DSG", 1): {"1": (2.54, 5.08), "2": (2.54, -5.08), "3": (-5.08, 0)},
     ("eczas:MCP6022", 1): {"1": (7.62, 0), "2": (-7.62, -2.54), "3": (-7.62, 2.54)},
     ("eczas:MCP6022", 2): {"7": (7.62, 0), "6": (-7.62, -2.54), "5": (-7.62, 2.54)},
     ("eczas:MCP6022", 3): {"8": (-2.54, 7.62), "4": (-2.54, -7.62)},
@@ -307,7 +307,7 @@ PIN_LOCAL: dict[tuple[str, int], dict[str, tuple[float, float]]] = {
         "9": (-12.7, 7.62), "10": (-12.7, 10.16), "11": (-12.7, 12.7), "12": (12.7, 5.08),
         "13": (12.7, 2.54), "14": (-12.7, 5.08), "15": (-12.7, -2.54), "16": (2.54, 17.78),
     },
-    ("Regulator_Linear:MCP1700x-330xxTT", 1): {"1": (0, -7.62), "2": (7.62, 0), "3": (-7.62, 0)},
+    ("Regulator_Linear:XC6206PxxxMR", 1): {"1": (0, -7.62), "2": (7.62, 0), "3": (-7.62, 0)},
     ("Connector_Generic:Conn_01x03", 1): {"1": (-5.08, 2.54), "2": (-5.08, 0), "3": (-5.08, -2.54)},
     ("Connector_Generic:Conn_01x04", 1): {"1": (-5.08, 2.54), "2": (-5.08, 0), "3": (-5.08, -2.54), "4": (-5.08, -5.08)},
     ("Connector:TestPoint", 1): {"1": (0, 0)},
@@ -708,13 +708,13 @@ def build_head() -> SchematicBuilder:
         project_name="eczas_head",
         paper="A4",
         title="e-CzasPL 225 kHz Active Ferrite Head (HEAD)",
-        comment1="225 kHz ferrite tank + BF545A source follower (0.5-2 m cable)",
+        comment1="225 kHz ferrite tank + MMBFJ310 source follower (JLCPCB PCBA ready)",
         comment2="No copper pour under L1. J1 -> MAIN J2: 1=+5V_HEAD 2=OUT 3=GND",
     )
 
     # Section boxes
     sch.box(22.86, 20.32, 114.30, 127.00, "1. 225 kHz FERRITE TANK")
-    sch.box(119.38, 20.32, 223.52, 127.00, "2. BF545A SOURCE FOLLOWER & SUPPLY FILTER")
+    sch.box(119.38, 20.32, 223.52, 127.00, "2. MMBFJ310 SOURCE FOLLOWER & SUPPLY FILTER")
     sch.box(228.60, 20.32, 279.40, 127.00, "3. CABLE TO MAIN")
 
     # Tank components (parallel between y_top=55.88 and y_gnd=96.52)
@@ -724,13 +724,13 @@ def build_head() -> SchematicBuilder:
 
     L1 = sch.add_sym(SymInst("Device:L", "L1", "DCF ~1.5mH", "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical", 35.56, y_tank_mid))
     C1 = sch.add_sym(SymInst("Device:C", "C1", "270p C0G", "Capacitor_SMD:C_0805_2012Metric", 58.42, y_tank_mid))
-    C2 = sch.add_sym(SymInst("Device:C", "C2", "39p C0G", "Capacitor_SMD:C_0805_2012Metric", 81.28, y_tank_mid))
-    CT1 = sch.add_sym(SymInst("Device:C_Variable", "CT1", "5-30p", "Capacitor_SMD:C_Trimmer_Murata_TZB4-A", 104.14, y_tank_mid))
+    C2 = sch.add_sym(SymInst("Device:C", "C2", "47p C0G", "Capacitor_SMD:C_0805_2012Metric", 81.28, y_tank_mid))
+    CT1 = sch.add_sym(SymInst("Device:C_Variable", "CT1", "5-30p (DNP)", "Capacitor_SMD:C_Trimmer_Murata_TZB4-A", 104.14, y_tank_mid, dnp=True))
 
-    # Q1 BF545A: G at (-5.08, 0), D at (+2.54, +5.08 -> y-5.08), S at (+2.54, -5.08 -> y+5.08)
+    # Q1 MMBFJ310 (Device:Q_NJFET_DSG): 1=D at (+2.54, +5.08 -> y-5.08), 2=S at (+2.54, -5.08 -> y+5.08), 3=G at (-5.08, 0)
     # Place Q1 so G is at y = 55.88 (aligned with ANT_HOT!)
     Q1 = sch.add_sym(SymInst(
-        "Transistor_FET:BF545A", "Q1", "BF545A", "Package_TO_SOT_SMD:SOT-23",
+        "Device:Q_NJFET_DSG", "Q1", "MMBFJ310", "Package_TO_SOT_SMD:SOT-23",
         139.70, y_tank_top,
         ref_pos=(145.5, y_tank_top - 1.5, "left"),
         val_pos=(145.5, y_tank_top + 1.5, "left"),
@@ -739,7 +739,7 @@ def build_head() -> SchematicBuilder:
     # Drain supply filter: R2 (horizontal) from +5V_HEAD rail (y=43.18) -> HEAD_VD (x=142.24)
     y_vd = 43.18
     C3 = sch.add_sym(SymInst("Device:C", "C3", "100n", "Capacitor_SMD:C_0805_2012Metric", 160.02, 55.88))
-    C4 = sch.add_sym(SymInst("Device:C_Polarized", "C4", "10u", "Capacitor_SMD:CP_Elec_6.3x5.4", 180.34, 55.88))
+    C4 = sch.add_sym(SymInst("Device:C", "C4", "10u", "Capacitor_SMD:C_0805_2012Metric", 180.34, 55.88))
     R2 = sch.add_sym(SymInst("Device:R", "R2", "100R", "Resistor_SMD:R_0805_2012Metric", 203.20, y_vd, rot=90))
 
     # Source bias R1 (vertical below Q1.S at x=142.24), C5 (horizontal coupling) -> R3 (vertical) -> J1.2
@@ -772,7 +772,7 @@ def build_head() -> SchematicBuilder:
     sch.add_power("GND", 68.58, 104.14)
 
     # --- Real wires: Drain filter (HEAD_VD -> R2 -> +5V_HEAD -> J1.1) ---
-    qd = Q1.pin("2")
+    qd = Q1.pin("1")
     sch.wire(qd, (qd[0], y_vd))
     sch.wire((qd[0], y_vd), R2.pin("1"))
     sch.label("HEAD_VD", 147.32, y_vd, 0, "left")
@@ -790,7 +790,7 @@ def build_head() -> SchematicBuilder:
     sch.add_pwr_flag(241.30, 38.10)
 
     # --- Real wires: Source follower output (Q1.S -> R1 / C5 -> R3 -> J1.2) ---
-    qs = Q1.pin("1")
+    qs = Q1.pin("2")
     sch.wire(qs, (qs[0], y_src))
     sch.wire((qs[0], y_src), R1.pin("1"))
     sch.wire((qs[0], y_src), C5.pin("1"))
@@ -815,12 +815,12 @@ def build_head() -> SchematicBuilder:
 
     # Concise engineering notes at bottom (plenty of room: y=134..185)
     sch.text(
-        "HEAD BUILD & TUNING NOTES (225 kHz, Solec Kujawski):\n"
+        "HEAD BUILD & TUNING NOTES (Rev 2.1 — 225 kHz Solec Kujawski, JLCPCB PCBA ready):\n"
         "1. Keep HEAD 0.5-2.0 m from MAIN / ESP32 and switching supplies. Use 3-wire shielded cable (shield = GND at both ends).\n"
-        "2. Ferrite tank (L1 ~ 1.5 mH): C_tot = 270p + 39p + CT1(5-30p) + ~10p stray = 324-349p (220.0-228.3 kHz). Adjust C1/C2 if measured L1 differs.\n"
-        "3. Q1 BF545A (SOT-23): symmetric JFET (D and S are interchangeable per NXP datasheet). KiCad symbol uses pin 1=S, 2=D, 3=G; NXP datasheet numbers 1=D, 2=S, 3=G.\n"
-        "4. PCB rule: keep copper ground pour AWAY from L1 ferrite rod (keepout zone) so coil Q is not damped.\n"
-        "5. C1, C2 must be C0G/NP0 (or film/mica). Tune CT1 for peak 225 kHz on MAIN TP1 or max cnr_dB / adc_rms in STS.",
+        "2. Ferrite tank (L1 ~ 1.5 mH): C1(270p) + C2(47p) + ~15p stray = ~332p (~225.4 kHz out of the box!). CT1 is DNP/optional for non-standard L1.\n"
+        "3. Q1 MMBFJ310 (onsemi MMBFJ310LT1G, LCSC C33416, SOT-23): pin 1=D, 2=S, 3=G (matches Device:Q_NJFET_DSG 1:1; D and S interchangeable).\n"
+        "4. PCB rule: keep copper ground pour AWAY from L1 ferrite rod (keepout zone x=0..13.5 mm) so coil Q is not damped.\n"
+        "5. C1, C2 must be C0G/NP0. Home assembly: solder only L1 (2 coil leads) and J1 (3-pin cable); all SMD parts assembled by JLCPCB.",
         25.40, 134.62, size=1.45,
     )
 
@@ -835,13 +835,13 @@ def build_main() -> SchematicBuilder:
         project_name="eczas_main",
         paper="A3",
         title="e-CzasPL 225 kHz Main Board — XIAO ESP32-S3 (MAIN)",
-        comment1="U1 RF x11/INV -> U2 SN74LV4053AD -> U3 MFB/RV1 -> XIAO ESP32-S3",
-        comment2="USB 5V -> FB1 -> MCP1700 (+3.3VA) & VREF. Star GND at U4.",
+        comment1="U1 RF x11/INV -> U2 74HC4053D -> U3 MFB/RV1 -> XIAO ESP32-S3",
+        comment2="USB 5V -> FB1 -> XC6206P332MR (+3.3VA) & VREF. JLCPCB PCBA ready.",
     )
 
     # Clean 6-block A3 layout (top row: RF, MIX, AF; bottom row: PWR, MCU, OUT)
     sch.box(15.24, 15.24, 157.48, 127.00, "1. RF FRONT-END (U1A x11, U1B INV)")
-    sch.box(162.56, 15.24, 241.30, 127.00, "2. 3.3V POLARITY MIXER (SN74LV4053AD)")
+    sch.box(162.56, 15.24, 241.30, 127.00, "2. 3.3V POLARITY MIXER (74HC4053D)")
     sch.box(246.38, 15.24, 403.86, 127.00, "3. 1 kHz MFB BANDPASS & GAIN (U3A/U3B)")
 
     sch.box(15.24, 134.62, 187.96, 236.22, "4. ANALOG POWER (+5V_F, +5V_HEAD, +3.3VA, VREF) & IC DECOUPLING")
@@ -938,11 +938,11 @@ def build_main() -> SchematicBuilder:
     sch.label("RF_INV", 154.94, u1b_o[1], 0, "right")
 
     # =====================================================================
-    # BLOCK 2: MIXER (SN74LV4053AD — 3.3V specified pin-to-pin 4053)
+    # BLOCK 2: MIXER (74HC4053D — Nexperia SO-16, 2.0-9.0V, LCSC C547012)
     # =====================================================================
     # Mirror Y so A0(12)/A1(13) face LEFT (toward RF!) and A(14)/S1(11) face RIGHT (toward MFB)!
     U2 = sch.add_sym(SymInst(
-        "Analog_Switch:CD4053B", "U2", "SN74LV4053AD", "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm",
+        "Analog_Switch:CD4053B", "U2", "74HC4053D", "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm",
         198.12, 66.04, mirror="y", key="U2",
         ref_pos=(208.28, 93.5, "center"),
         val_pos=(208.28, 96.5, "center"),
@@ -1018,9 +1018,10 @@ def build_main() -> SchematicBuilder:
     # BLOCK 3: 1 kHz MFB BANDPASS (U3A) & ADJUSTABLE GAIN (U3B + RV1) -> ADC
     # =====================================================================
     # U3A mirrored X so pin 2 (-) is on TOP (y = 60.96) and pin 3 (+) on BOTTOM (y = 66.04)
+    # All-Basic MFB values: R17=5k1, R19=5k1, R18=100k, C13=C14=10n C0G -> f0=996.7 Hz, Q=3.13, Av=9.8x
     y_mfb = u2_14[1]  # 60.96
-    R17 = sch.add_sym(SymInst("Device:R", "R17", "3k9", "Resistor_SMD:R_0805_2012Metric", 261.62, y_mfb, rot=90))
-    R19 = sch.add_sym(SymInst("Device:R", "R19", "16k", "Resistor_SMD:R_0805_2012Metric", 271.78, 78.74))
+    R17 = sch.add_sym(SymInst("Device:R", "R17", "5k1", "Resistor_SMD:R_0805_2012Metric", 261.62, y_mfb, rot=90))
+    R19 = sch.add_sym(SymInst("Device:R", "R19", "5k1", "Resistor_SMD:R_0805_2012Metric", 271.78, 78.74))
     C13 = sch.add_sym(SymInst("Device:C", "C13", "10n C0G", "Capacitor_SMD:C_0805_2012Metric", 281.94, y_mfb, rot=90))
     U3A = sch.add_sym(SymInst(
         "eczas:MCP6022", "U3", "MCP6022", "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
@@ -1029,7 +1030,7 @@ def build_main() -> SchematicBuilder:
         val_pos=(302.26, 72.39, "center"),
     ))
     C14 = sch.add_sym(SymInst("Device:C", "C14", "10n C0G", "Capacitor_SMD:C_0805_2012Metric", 302.26, 43.18, rot=90))
-    R18 = sch.add_sym(SymInst("Device:R", "R18", "82k", "Resistor_SMD:R_0805_2012Metric", 302.26, 30.48, rot=90))
+    R18 = sch.add_sym(SymInst("Device:R", "R18", "100k", "Resistor_SMD:R_0805_2012Metric", 302.26, 30.48, rot=90))
 
     # U3B (non-inverting: + pin 5 on TOP aligned with U3A.out y=63.50 -> U3B center y=66.04)
     U3B = sch.add_sym(SymInst(
@@ -1038,11 +1039,11 @@ def build_main() -> SchematicBuilder:
         ref_pos=(345.44, 58.42, "center"),
         val_pos=(345.44, 74.93, "center"),
     ))
-    # U3B feedback below U3B: R23 (from U3B_INM to VREF), R24 + RV1 (series rheostat) || C15 (to AF_OUT)
+    # U3B feedback below U3B: R23 (from U3B_INM to VREF), R24 + RV1 (SMD Bourns TC33X) || C15 (to AF_OUT)
     R23 = sch.add_sym(SymInst("Device:R", "R23", "4k7", "Resistor_SMD:R_0805_2012Metric", 332.74, 96.52))
     R24 = sch.add_sym(SymInst("Device:R", "R24", "2k2", "Resistor_SMD:R_0805_2012Metric", 342.90, 86.36, rot=90))
     RV1 = sch.add_sym(SymInst(
-        "Device:R_Potentiometer_Trim", "RV1", "100k", "Potentiometer_THT:Potentiometer_Bourns_3296W_Vertical",
+        "Device:R_Potentiometer_Trim", "RV1", "100k", "Potentiometer_SMD:Potentiometer_Bourns_TC33X_Vertical",
         360.68, 86.36, rot=90,
         ref_pos=(360.68, 90.0, "center"),
         val_pos=(360.68, 92.2, "center"),
@@ -1110,34 +1111,34 @@ def build_main() -> SchematicBuilder:
     sch.label("ADC_IN", 401.32, u3b_o[1], 0, "right")
 
     # =====================================================================
-    # BLOCK 4: POWER (+5V -> FB1 -> +5V_F -> U4 MCP1700-3302E/TT -> +3.3VA -> VREF)
+    # BLOCK 4: POWER (+5V -> FB1 -> +5V_F -> U4 XC6206P332MR -> +3.3VA -> VREF)
     # =====================================================================
     y_5v = 152.40
     FB1 = sch.add_sym(SymInst("Device:FerriteBead", "FB1", "600R@100MHz", "Inductor_SMD:L_0805_2012Metric", 35.56, y_5v, rot=90))
-    C20 = sch.add_sym(SymInst("Device:C_Polarized", "C20", "100u/10V", "Capacitor_SMD:CP_Elec_6.3x5.4", 53.34, 167.64))
+    C20 = sch.add_sym(SymInst("Device:C_Polarized", "C20", "100u/16V", "Capacitor_SMD:CP_Elec_6.3x5.4", 53.34, 167.64))
     C21 = sch.add_sym(SymInst("Device:C", "C21", "100n", "Capacitor_SMD:C_0805_2012Metric", 68.58, 167.64))
     C23 = sch.add_sym(SymInst("Device:C", "C23", "1u", "Capacitor_SMD:C_0805_2012Metric", 81.28, 167.64))
 
     # Head +5V_HEAD branch (R20 + C22)
     R20 = sch.add_sym(SymInst("Device:R", "R20", "47R", "Resistor_SMD:R_0805_2012Metric", 96.52, y_5v, rot=90))
-    C22 = sch.add_sym(SymInst("Device:C_Polarized", "C22", "100u/10V", "Capacitor_SMD:CP_Elec_6.3x5.4", 111.76, 167.64))
+    C22 = sch.add_sym(SymInst("Device:C_Polarized", "C22", "100u/16V", "Capacitor_SMD:CP_Elec_6.3x5.4", 111.76, 167.64))
 
-    # U4 MCP1700-3302E/TT (VI left -7.62, VO right +7.62, GND bottom y+7.62)
+    # U4 XC6206P332MR (JLCPCB Basic C5446; VI left -7.62, VO right +7.62, GND bottom y+7.62; drop-in MCP1700-3302E/TT)
     y_3v3 = 195.58
     U4 = sch.add_sym(SymInst(
-        "Regulator_Linear:MCP1700x-3302E/TT".replace("x-3302E/TT", "x-330xxTT"),
-        "U4", "MCP1700-3302E/TT", "Package_TO_SOT_SMD:SOT-23",
+        "Regulator_Linear:XC6206PxxxMR",
+        "U4", "XC6206P332MR", "Package_TO_SOT_SMD:SOT-23",
         50.80, y_3v3,
         ref_pos=(50.80, y_3v3 - 6.8, "center"),
         val_pos=(50.80, y_3v3 - 4.8, "center"),
     ))
     C24 = sch.add_sym(SymInst("Device:C", "C24", "1u", "Capacitor_SMD:C_0805_2012Metric", 71.12, 210.82))
-    C25 = sch.add_sym(SymInst("Device:C_Polarized", "C25", "10u", "Capacitor_SMD:CP_Elec_6.3x5.4", 83.82, 210.82))
+    C25 = sch.add_sym(SymInst("Device:C", "C25", "10u", "Capacitor_SMD:C_0805_2012Metric", 83.82, 210.82))
 
     # VREF divider (R21, R22, C26, C27)
     R21 = sch.add_sym(SymInst("Device:R", "R21", "10k", "Resistor_SMD:R_0805_2012Metric", 104.14, 203.20))
     R22 = sch.add_sym(SymInst("Device:R", "R22", "10k", "Resistor_SMD:R_0805_2012Metric", 104.14, 218.44))
-    C26 = sch.add_sym(SymInst("Device:C_Polarized", "C26", "10u", "Capacitor_SMD:CP_Elec_6.3x5.4", 119.38, 218.44))
+    C26 = sch.add_sym(SymInst("Device:C", "C26", "10u", "Capacitor_SMD:C_0805_2012Metric", 119.38, 218.44))
     C27 = sch.add_sym(SymInst("Device:C", "C27", "100n", "Capacitor_SMD:C_0805_2012Metric", 132.08, 218.44))
 
     # Op-amp power units U1C, U3C + decoupling C28, C30 + TP4 (GND)
@@ -1286,11 +1287,11 @@ def build_main() -> SchematicBuilder:
     )
 
     # =====================================================================
-    # BLOCK 6: STATUS LEDS (horizontal!) + 1PPS/NMEA CONNECTOR J5 + MOUNTING HOLES
+    # BLOCK 6: STATUS LEDS (100% JLCPCB Basic 0805) + 1PPS/NMEA CONNECTOR J5 + MOUNTING HOLES
     # =====================================================================
     led_specs = [
-        ("R30", "470R", "LED_FRM", "D1", "orange (FRM)", 152.40),
-        ("R31", "100R", "LED_DCD", "D2", "blue (DCD)",   167.64),
+        ("R30", "470R", "LED_FRM", "D1", "red (FRM)",    152.40),
+        ("R31", "100R", "LED_DCD", "D2", "white (DCD)",  167.64),
         ("R32", "470R", "LED_FIX", "D3", "green (FIX)",  182.88),
         ("R33", "470R", "LED_PPS", "D4", "yellow (PPS)", 198.12),
     ]
@@ -1346,12 +1347,12 @@ def build_main() -> SchematicBuilder:
 
     # Clean, concise engineering summary at bottom of A3 (y = 243..282)
     sch.text(
-        "MAIN BOARD ENGINEERING NOTES (Rev 2.0 — Seeed Studio XIAO ESP32-S3):\n"
-        "• RF stage: U1A gain = 1 + 10k/1k = 11x (fit R11 = 0R for gain 1x if field > 100 dBuV/m). U1B gain = -1x. Both biased at VREF = 1.65 V.\n"
-        "• Mixer: U2 = SN74LV4053AD (3.3 V specified SOIC-16, pin-compatible with 74HC4053 without the 3.3 V mid-rail Ron hump). LO = 225,988.70 Hz (80 MHz / 354, 0 frac jitter).\n"
-        "• AF stage: U3A MFB bandpass f0 = 992.5 Hz, Q = 2.56, Av = 10.5x (C13/C14 C0G). U3B gain = 1 + (2.2k + RV1)/4.7k = 1.47x to 22.74x (set RV1 for 0.8 Vpp on TP3).\n"
-        "• Power & GND: Feed USB-C on XIAO only (or Li-Po on XIAO BAT pads). Star analog GND at U4 (MCP1700-3302E/TT SOT-23-3); keep LED/MCU return currents out of U1-U3 GND.\n"
-        "• Cable J2 <-> HEAD J1: 3-wire shielded (1=+5V_HEAD, 2=SIG_IN, 3=GND, shield=GND). Place R15 (100R) right next to XIAO D10 (GPIO9).",
+        "MAIN BOARD ENGINEERING NOTES (Rev 2.1 — Seeed Studio XIAO ESP32-S3, JLCPCB PCBA Ready):\n"
+        "• RF stage: U1A (MCP6022, C57639) gain = 1 + 10k/1k = 11x (fit R11 = 0R for gain 1x if field > 100 dBuV/m). U1B gain = -1x. Both biased at VREF = 1.65 V.\n"
+        "• Mixer: U2 = 74HC4053D (Nexperia SO-16, C547012; drop-in CD74HC4053M96 / SN74LV4053ADR). LO = 225,988.70 Hz (80 MHz / 354, 0 frac jitter).\n"
+        "• AF stage: U3A MFB bandpass f0 = 996.7 Hz, Q = 3.13, Av = 9.8x (R17=R19=5k1, R18=100k Basic; C13/C14 10n C0G). U3B gain = 1.47x..22.7x via SMD RV1 (TC33X-2-104E).\n"
+        "• Power & GND: Feed USB-C on XIAO only. U4 = XC6206P332MR (JLCPCB Basic C5446, SOT-23; pin-compatible drop-in low-noise upgrade: MCP1700-3302E/TT). Star GND at U4.\n"
+        "• Cable J2 <-> HEAD J1: 3-wire shielded (1=+5V_HEAD, 2=SIG_IN, 3=GND, shield=GND). All SMD assembled by JLCPCB; home assembly = J2, J5, U5 (XIAO) only.",
         17.78, 243.84, size=1.45,
     )
 

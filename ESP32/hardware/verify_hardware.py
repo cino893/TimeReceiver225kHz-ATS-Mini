@@ -11,6 +11,7 @@ import csv
 import pathlib
 import re
 import sys
+import zipfile
 
 
 HW_DIR = pathlib.Path(__file__).resolve().parent
@@ -101,12 +102,161 @@ def parse_bom_csv(path: pathlib.Path) -> dict[str, dict]:
             raise KeyError(f"BOM {path} missing 'Refs'/'Reference' column (found: {fieldnames})")
         for row in reader:
             refs = [r.strip() for r in row[ref_col].split(",") if r.strip()]
+            dnp_raw = (row.get("DNP") or "").strip().upper()
+            is_dnp = dnp_raw in ("DNP", "YES", "TRUE", "1")
             for ref in refs:
                 comps[ref] = {
                     "value": row["Value"].strip(),
                     "footprint": row["Footprint"].strip(),
+                    "dnp": is_dnp,
                 }
     return comps
+
+
+def verify_jlcpcb_package(
+    board: str,
+    board_w: float,
+    board_h: float,
+    pcb_fps: dict[str, str],
+    bom: dict[str, dict],
+    expected_excluded: set[str],
+    errors: list[str],
+) -> None:
+    bdir = HW_DIR / board
+    gerb_dir = bdir / "gerbers"
+    jlc_dir = bdir / "jlcpcb"
+
+    zip_path = jlc_dir / f"eczas_{board}_gerbers.zip"
+    bom_path = jlc_dir / "bom_jlcpcb.csv"
+    cpl_path = jlc_dir / "cpl_jlcpcb.csv"
+
+    for p in (zip_path, bom_path, cpl_path):
+        if not p.is_file() or p.stat().st_size == 0:
+            errors.append(f"[{board}/jlcpcb] Missing or empty file: {p.relative_to(REPO_ROOT)}")
+    if not (zip_path.is_file() and bom_path.is_file() and cpl_path.is_file()):
+        return
+
+    # 1. Verify Gerber ZIP contains exact 8 Gerber/DRL files matching gerbers/ byte-for-byte
+    expected_gerbers = {
+        f"eczas_{board}-F_Cu.gtl",
+        f"eczas_{board}-B_Cu.gbl",
+        f"eczas_{board}-F_Silkscreen.gto",
+        f"eczas_{board}-B_Silkscreen.gbo",
+        f"eczas_{board}-F_Mask.gts",
+        f"eczas_{board}-B_Mask.gbs",
+        f"eczas_{board}-Edge_Cuts.gm1",
+        f"eczas_{board}.drl",
+    }
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            bad = zf.testzip()
+            if bad is not None:
+                errors.append(f"[{board}/jlcpcb] Corrupt ZIP entry '{bad}' in {zip_path.name}")
+            names = set(zf.namelist())
+            if names != expected_gerbers:
+                errors.append(
+                    f"[{board}/jlcpcb] ZIP file list mismatch: missing={sorted(expected_gerbers - names)} "
+                    f"extra={sorted(names - expected_gerbers)}"
+                )
+            for fn in sorted(expected_gerbers & names):
+                src = gerb_dir / fn
+                if src.is_file() and zf.read(fn).replace(b"\r\n", b"\n") != src.read_bytes().replace(b"\r\n", b"\n"):
+                    errors.append(f"[{board}/jlcpcb] ZIP entry '{fn}' out of sync with gerbers/{fn}")
+    except zipfile.BadZipFile as exc:
+        errors.append(f"[{board}/jlcpcb] Invalid ZIP archive {zip_path.name}: {exc}")
+
+    # 2. Verify bom_jlcpcb.csv
+    bom_refs: list[str] = []
+    bom_rows = 0
+    with bom_path.open("r", encoding="utf-8", newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        if header != ["Comment", "Designator", "Footprint", "LCSC Part #"]:
+            errors.append(f"[{board}/jlcpcb] Invalid bom_jlcpcb.csv header: {header}")
+        else:
+            for row_idx, row in enumerate(reader, start=2):
+                if len(row) != 4:
+                    errors.append(f"[{board}/jlcpcb] bom_jlcpcb.csv line {row_idx}: expected 4 columns, got {len(row)}")
+                    continue
+                bom_rows += 1
+                comment, designators, footprint, lcsc = [c.strip() for c in row]
+                if not comment or not designators or not footprint:
+                    errors.append(f"[{board}/jlcpcb] bom_jlcpcb.csv line {row_idx}: empty field in {row}")
+                if not re.match(r"^C\d+$", lcsc):
+                    errors.append(f"[{board}/jlcpcb] bom_jlcpcb.csv line {row_idx}: invalid LCSC Part # '{lcsc}'")
+                refs = [r.strip() for r in designators.split(",") if r.strip()]
+                if not refs:
+                    errors.append(f"[{board}/jlcpcb] bom_jlcpcb.csv line {row_idx}: empty Designator list")
+                bom_refs.extend(refs)
+
+    if len(bom_refs) != len(set(bom_refs)):
+        dups = sorted({r for r in bom_refs if bom_refs.count(r) > 1})
+        errors.append(f"[{board}/jlcpcb] Duplicate designators in bom_jlcpcb.csv: {dups}")
+
+    # 3. Verify cpl_jlcpcb.csv
+    cpl_refs: list[str] = []
+    with cpl_path.open("r", encoding="utf-8", newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        if header != ["Designator", "Mid X", "Mid Y", "Layer", "Rotation"]:
+            errors.append(f"[{board}/jlcpcb] Invalid cpl_jlcpcb.csv header: {header}")
+        else:
+            for row_idx, row in enumerate(reader, start=2):
+                if len(row) != 5:
+                    errors.append(f"[{board}/jlcpcb] cpl_jlcpcb.csv line {row_idx}: expected 5 columns, got {len(row)}")
+                    continue
+                ref, mx_s, my_s, layer, rot_s = [c.strip() for c in row]
+                cpl_refs.append(ref)
+                mx_m = re.match(r"^(-?\d+(?:\.\d+)?)mm$", mx_s)
+                my_m = re.match(r"^(-?\d+(?:\.\d+)?)mm$", my_s)
+                if not mx_m or not my_m:
+                    errors.append(f"[{board}/jlcpcb] cpl_jlcpcb.csv line {row_idx} ({ref}): invalid mm coords ({mx_s}, {my_s})")
+                else:
+                    mx, my = float(mx_m.group(1)), float(my_m.group(1))
+                    if not (0.0 <= mx <= board_w and -board_h <= my <= 0.0):
+                        errors.append(
+                            f"[{board}/jlcpcb] cpl_jlcpcb.csv line {row_idx} ({ref}): "
+                            f"coords ({mx}, {my}) outside board [0..{board_w}] x [-{board_h}..0]"
+                        )
+                if layer not in ("Top", "Bottom"):
+                    errors.append(f"[{board}/jlcpcb] cpl_jlcpcb.csv line {row_idx} ({ref}): invalid Layer '{layer}'")
+                try:
+                    rot = float(rot_s)
+                    if not (0.0 <= rot < 360.0):
+                        errors.append(f"[{board}/jlcpcb] cpl_jlcpcb.csv line {row_idx} ({ref}): Rotation {rot} not in [0, 360)")
+                except ValueError:
+                    errors.append(f"[{board}/jlcpcb] cpl_jlcpcb.csv line {row_idx} ({ref}): non-numeric Rotation '{rot_s}'")
+
+    if len(cpl_refs) != len(set(cpl_refs)):
+        dups = sorted({r for r in cpl_refs if cpl_refs.count(r) > 1})
+        errors.append(f"[{board}/jlcpcb] Duplicate designators in cpl_jlcpcb.csv: {dups}")
+
+    bom_set, cpl_set = set(bom_refs), set(cpl_refs)
+    if bom_set != cpl_set:
+        errors.append(
+            f"[{board}/jlcpcb] BOM/CPL designator mismatch: only_bom={sorted(bom_set - cpl_set)} "
+            f"only_cpl={sorted(cpl_set - bom_set)}"
+        )
+
+    # 4. Ensure no THT / DNP / mechanical / testpoint parts leaked into JLCPCB SMT files
+    dnp_refs = {r for r, c in bom.items() if c.get("dnp")}
+    forbidden = expected_excluded | dnp_refs
+    leaked = (bom_set | cpl_set) & forbidden
+    if leaked:
+        errors.append(f"[{board}/jlcpcb] Excluded THT/DNP/mech parts found in JLCPCB SMT files: {sorted(leaked)}")
+
+    expected_smt = set(pcb_fps.keys()) - forbidden
+    if bom_set != expected_smt:
+        errors.append(
+            f"[{board}/jlcpcb] SMT set mismatch vs PCB: missing={sorted(expected_smt - bom_set)} "
+            f"extra={sorted(bom_set - expected_smt)}"
+        )
+
+    print(
+        f"  [{board.upper()}/JLCPCB] {zip_path.name} (8/8), "
+        f"{bom_rows} BOM lines, {len(cpl_set)} SMD placements, "
+        f"{len(forbidden)} excluded THT/DNP/mech"
+    )
 
 
 def parse_pcb_footprints(path: pathlib.Path) -> tuple[dict[str, str], str]:
@@ -144,7 +294,7 @@ def verify_board(
     expected_min_comps: int,
     expected_unconnected: set[tuple[str, str]],
     errors: list[str],
-) -> tuple[dict[str, dict], dict[str, set[tuple[str, str]]], str]:
+) -> tuple[dict[str, dict], dict[str, set[tuple[str, str]]], str, dict[str, str], dict[str, dict]]:
     bdir = HW_DIR / board
     required_files = [
         f"eczas_{board}.kicad_sch",
@@ -239,29 +389,41 @@ def verify_board(
         f"  [{board.upper()}] {len(comps)} components, {len(nets)} nets, "
         f"{len(pcb_fps)} PCB footprints, {track_count} routed copper segments, 8/8 Gerber+drill files"
     )
-    return comps, nets, pcb_text
+    return comps, nets, pcb_text, pcb_fps, bom
 
 
 def main() -> int:
     errors: list[str] = []
 
-    print("Verifying KiCad 10 Rev 2.0 hardware (HEAD + MAIN) & firmware parity...")
+    print("Verifying KiCad 10 Rev 2.1 hardware (HEAD + MAIN), JLCPCB PCBA packages & firmware parity...")
 
     for rel in [
         "lib/eczas.kicad_sym",
         "lib/eczas.pretty/Seeed_XIAO_ESP32S3.kicad_mod",
         "gen_schematics.py",
         "gen_pcbs.py",
+        "gen_jlcpcb.py",
     ]:
         p = HW_DIR / rel
         if not p.is_file() or p.stat().st_size == 0:
             errors.append(f"Missing hardware library/generator: {p.relative_to(REPO_ROOT)}")
 
-    head_comps, head_nets, head_pcb = verify_board("head", 14, set(), errors)
-    main_comps, main_nets, main_pcb = verify_board(
+    head_comps, head_nets, head_pcb, head_fps, head_bom = verify_board("head", 14, set(), errors)
+    main_comps, main_nets, main_pcb, main_fps, main_bom = verify_board(
         "main",
         58,
         {("U5", "3"), ("U5", "10"), ("U5", "12")},  # D2/GPIO3, D9/GPIO8, 3V3_OUT intentionally NC
+        errors,
+    )
+
+    verify_jlcpcb_package(
+        "head", 45.0, 28.0, head_fps, head_bom,
+        {"L1", "J1", "CT1", "H1", "H2"},
+        errors,
+    )
+    verify_jlcpcb_package(
+        "main", 94.0, 56.0, main_fps, main_bom,
+        {"J2", "J5", "U5", "TP1", "TP2", "TP3", "TP4", "H1", "H2", "H3", "H4"},
         errors,
     )
 
@@ -278,9 +440,13 @@ def main() -> int:
         if pin not in nets.get(net_name, set()):
             errors.append(f"[{bname}] Cable pin {pin} missing from net '{net_name}'")
 
-    # 2. Verify HEAD ferrite coil L1 copper keepout rule area exists in PCB
+    # 2. Verify HEAD ferrite coil L1 copper keepout rule area & Rev 2.1 high-availability parts
     if "(copperpour not_allowed)" not in head_pcb:
         errors.append("[HEAD] Missing copper pour keepout zone under ferrite coil L1 in eczas_head.kicad_pcb")
+    if "MMBFJ310" not in head_comps.get("Q1", {}).get("value", ""):
+        errors.append(f"[HEAD] Expected Q1=MMBFJ310, got {head_comps.get('Q1')}")
+    if not head_bom.get("CT1", {}).get("dnp"):
+        errors.append("[HEAD] Expected CT1 to be marked DNP in bom_head.csv")
 
     # 3. Verify critical MAIN analog integrity (no accidental VREF short on U3B inverting input)
     u3b_inm_nodes = main_nets.get("Net-(U3B--)", set())
@@ -289,12 +455,14 @@ def main() -> int:
     if ("U3", "6") in main_nets.get("/VREF", set()):
         errors.append("[MAIN] CRITICAL: U3.6 (U3B inverting input) is shorted to /VREF!")
 
-    if "SN74LV4053" not in main_comps.get("U2", {}).get("value", ""):
-        errors.append(f"[MAIN] Expected U2=SN74LV4053AD, got {main_comps.get('U2')}")
-    if "MCP1700" not in main_comps.get("U4", {}).get("value", ""):
-        errors.append(f"[MAIN] Expected U4=MCP1700-3302E/TT, got {main_comps.get('U4')}")
+    if "74HC4053" not in main_comps.get("U2", {}).get("value", ""):
+        errors.append(f"[MAIN] Expected U2=74HC4053D, got {main_comps.get('U2')}")
+    if "XC6206P332MR" not in main_comps.get("U4", {}).get("value", ""):
+        errors.append(f"[MAIN] Expected U4=XC6206P332MR, got {main_comps.get('U4')}")
     if "XIAO" not in main_comps.get("U5", {}).get("value", ""):
         errors.append(f"[MAIN] Expected U5=XIAO_ESP32S3, got {main_comps.get('U5')}")
+    if "TC33X" not in main_comps.get("RV1", {}).get("footprint", ""):
+        errors.append(f"[MAIN] Expected RV1 SMD TC33X footprint, got {main_comps.get('RV1')}")
 
     # 4. Cross-check MAIN U5 (XIAO ESP32-S3) schematic netlist against firmware hal_esp32.c
     hal_text = HAL_C.read_text(encoding="utf-8")

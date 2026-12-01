@@ -1,157 +1,210 @@
-# e-CzasPL ferrite receiver — hardware (Rev 2.0, KiCad 10)
+# Odbiornik czasu e-CzasPL (225 kHz) — sprzęt Rev 2.1 (KiCad 10 + gotowe PCBA JLCPCB)
 
-Two standalone KiCad 10 projects with 2-layer production PCBs and ready-to-order Gerbers:
+Dwie niezależne 2-warstwowe płytki PCB zaprojektowane z myślą o **maksymalnej dostępności części i montażu fabrycznym JLCPCB PCBA (SMT)**:
 
-- **`head/`** (`45 × 28 mm`, 2-layer PCB): 225 kHz ferrite rod tank (`L1`, `C1`, `C2`, `CT1`) and `BF545A` JFET source follower (`Q1`), with a full-height copper pour keepout under `L1` (`x = 0..13.5 mm`) so the ferrite rod Q-factor is undamped.
-- **`main/`** (`94 × 56 mm`, 2-layer PCB): `MCP6022` RF amplifier/inverter (`U1`), `SN74LV4053AD` synchronous mixer (`U2`), `MCP6022` MFB audio low-pass filter and gain stage (`U3` + `RV1`), `MCP1700-3302E/TT` dedicated `+3.3VA` analog LDO (`U4`), status LEDs (`D1–D4`), 1PPS/NMEA output header (`J5`), and a socketed/solderable **Seeed Studio XIAO ESP32-S3** (`U5`).
+- **`head/`** (`45 × 28 mm`, PCB 2-warstwowe): antena ferrytowa `L1` z obwodem rezonansowym 225 kHz (`C1`, `C2`, opcjonalny trymer `CT1` = **DNP**) oraz wtórnik źródłowy JFET `MMBFJ310` (`Q1`). Pod cewką `L1` (`x = 0..13,5 mm`) znajduje się pełna strefa wykluczenia miedzi (`NO GND`), aby nie tłumić dobroci pręta ferrytowego.
+- **`main/`** (`94 × 56 mm`, PCB 2-warstwowe): wzmacniacz i inwerter RF `MCP6022` (`U1`), mieszacz synchroniczny `74HC4053D` (`U2`), filtr środkowoprzepustowy 1 kHz MFB + regulacja wzmocnienia `MCP6022` (`U3` + potencjometr SMD `RV1` `TC33X`), analogowy stabilizator `+3.3VA` `XC6206P332MR` (`U4`), 4 diody statusowe LED (`D1–D4`), złącze wyjściowe `1PPS`/`NMEA` (`J5`) oraz gniazdo pod **Seeed Studio XIAO ESP32-S3** (`U5`).
 
-Analog sections (`U1–U4`, `J2`) are placed on the left half of `main` and digital/MCU sections (`U5`, `D1–D4`, `J5`) on the right half over a solid bottom-layer `GND` plane, keeping digital return currents away from the analog front end (star ground reference at `U4`).
+Sekcja analogowa (`U1–U4`, `J2`) znajduje się po lewej stronie płytki `main`, a cyfrowa (`U5`, `D1–D4`, `J5`) po prawej — nad wspólną płaszczyzną masy `GND` na dolnej warstwie (`B.Cu`), z odseparowanym zasilaniem analogowym przez koralik ferrytowy `FB1` i stabilizator `U4`.
 
-All Rev 2.0 KiCad 10 schematics, PCBs, Gerbers, and firmware (`ESP32/firmware`, `[env:seeed_xiao_esp32s3]`) target **Seeed Studio XIAO ESP32-S3**.
+Wszystkie schematy, PCB, Gerbery, pakiety JLCPCB PCBA oraz firmware (`ESP32/firmware`, `[env:seeed_xiao_esp32s3]`) są spójne dla **Rev 2.1** i modułu **Seeed Studio XIAO ESP32-S3**.
 
-## Board previews
+---
 
-### HEAD board (`45 × 28 mm`)
+## Zamawianie gotowych zmontowanych płytek w JLCPCB (PCBA) — 3 pliki na płytkę
 
-![HEAD schematic](head/eczas_head_sch.png)
+Projekt Rev 2.1 został zoptymalizowany pod zasadę **dostępność ważniejsza od egzotycznych parametrów**:
+- Wszystkie elementy SMD umieszczono **wyłącznie po górnej stronie (`Top`)** — najtańszy montaż jednostronny JLCPCB Economic PCBA.
+- **26 z 33 pozycji BOM to części JLCPCB Basic** (0 USD opłaty przygotowawczej), w tym **wszystkie rezystory 0805, wszystkie 4 diody LED, koralik `FB1`, stabilizator `U4` (`XC6206P332MR`) oraz większość kondensatorów**.
+- Wszystkie numery `LCSC Part #` i orientacje (`Rotation`) w plikach CPL zostały zweryfikowane względem aktualnych stanów magazynowych JLCPCB, not katalogowych producentów oraz geometrii padów EasyEDA.
 
-| Top (`F.Cu` + silkscreen) | Bottom (`B.Cu` GND plane outside L1 keepout) |
+### Jak zamówić w JLCPCB (krok po kroku)
+
+Dla każdej płytki (`head` oraz `main`) wgraj **dokładnie 3 gotowe pliki** z katalogu `jlcpcb/`:
+
+| Płytka | 1. Gerbery (`Add Gerber file`) | 2. BOM (`Add BOM File`) | 3. Pozycje (`Add CPL File`) | Montaż JLCPCB |
+| --- | --- | --- | --- | --- |
+| **`HEAD`** | [`head/jlcpcb/eczas_head_gerbers.zip`](head/jlcpcb/eczas_head_gerbers.zip) | [`head/jlcpcb/bom_jlcpcb.csv`](head/jlcpcb/bom_jlcpcb.csv) | [`head/jlcpcb/cpl_jlcpcb.csv`](head/jlcpcb/cpl_jlcpcb.csv) | 9 SMD (6 Basic + 2 Extended) |
+| **`MAIN`** | [`main/jlcpcb/eczas_main_gerbers.zip`](main/jlcpcb/eczas_main_gerbers.zip) | [`main/jlcpcb/bom_jlcpcb.csv`](main/jlcpcb/bom_jlcpcb.csv) | [`main/jlcpcb/cpl_jlcpcb.csv`](main/jlcpcb/cpl_jlcpcb.csv) | 47 SMD (20 Basic + 5 Extended) |
+
+1. Wgraj plik `*_gerbers.zip` na [jlcpcb.com](https://jlcpcb.com/) (parametry PCB wykryją się automatycznie: 2 warstwy, FR-4 1,6 mm, 1 oz, HASL lead-free).
+2. Włącz opcję **PCB Assembly** → wybierz **Economic** → **Assemble top side** → **Confirm**.
+3. Wgraj `bom_jlcpcb.csv` oraz `cpl_jlcpcb.csv` i kliknij **Process BOM & CPL**.
+4. W podglądzie 3D JLCPCB rzuć okiem na orientację układów (`Q1`, `U1–U4`, `C20/C22`, `RV1`, `D1–D4`) — w razie ewentualnej zmiany biblioteki po stronie JLCPCB można skorygować kąt jednym kliknięciem przed zapłatą.
+
+---
+
+## Co lutujesz w domu? (tylko 4 proste kroki THT)
+
+Po otrzymaniu gotowych zmontowanych płytek z JLCPCB **nie musisz lutować ani jednego elementu SMD** — w domu wykonujesz tylko 4 proste połączenia przewlekane (THT):
+
+1. **Cewka ferrytowa `L1` (na `HEAD`)** — przylutuj 2 wyprowadzenia cewki (~1,5 mH z modułu DCF77 lub nawiniętej na pręcie ferrytowym) do padów `L1`. Trymer `CT1` jest oznaczony jako **DNP (opcjonalny)** — z fabrycznymi kondensatorami `C1 = 270 pF` + `C2 = 47 pF` (~330 pF z pojemnością montażową) obwód dla `L1 ≈ 1,5 mH` trafia od razu w okolice 225 kHz bez konieczności montażu `CT1`.
+2. **Przewód 3-żyłowy ekranowany `HEAD` ↔ `MAIN` (`J1` ↔ `J2`)** — połącz 3 piny (`1 = +5V_HEAD`, `2 = sygnał`, `3 = GND + ekran`) kablem o długości 0,5–2 m (np. goldpiny 2,54 mm 1×3 albo bezpośrednie wlutowanie przewodów).
+3. **Moduł Seeed Studio XIAO ESP32-S3 (`U5` na `MAIN`)** — wlutuj dwie listwy żeńskie 1×7 (raster 2,54 mm) i wepnij XIAO portem **USB-C w stronę górnej krawędzi płytki** (zgodnie z nadrukiem `USB-C` na soldermasce). Opcjonalnie wlutuj listwę 1×4 w `J5` (`PPS_NMEA`), jeśli potrzebujesz wyjścia sprzętowego `1PPS` / `NMEA`.
+4. **Kabel USB-C** — podłącz do komputera, wgraj firmware i gotowe!
+
+---
+
+## Podgląd płytek i schematów
+
+### Płytka `HEAD` (`45 × 28 mm`)
+
+![Schemat HEAD](head/eczas_head_sch.png)
+
+| Góra (`F.Cu` + opis) | Dół (`B.Cu` — masa GND poza strefą `L1`) |
 | --- | --- |
 | ![HEAD PCB top](head/eczas_head_top.png) | ![HEAD PCB bottom](head/eczas_head_bot.png) |
 
-### MAIN board (`94 × 56 mm`)
+### Płytka `MAIN` (`94 × 56 mm`)
 
-![MAIN schematic](main/eczas_main_sch.png)
+![Schemat MAIN](main/eczas_main_sch.png)
 
-| Top (`F.Cu` + silkscreen) | Bottom (`B.Cu` solid GND plane) |
+| Góra (`F.Cu` + opis) | Dół (`B.Cu` — ciągła płaszczyzna masy GND) |
 | --- | --- |
 | ![MAIN PCB top](main/eczas_main_top.png) | ![MAIN PCB bottom](main/eczas_main_bot.png) |
 
-## Seeed Studio XIAO ESP32-S3 (`U5`) pinout
+---
 
-Pin numbering matches the custom symbol/footprint (`lib/eczas.kicad_sym`, `lib/eczas.pretty/Seeed_XIAO_ESP32S3.kicad_mod`), `main/eczas_main.net`, and `ESP32/firmware/src/hal_esp32.c`:
+## Zweryfikowana lista części (BOM) — JLCPCB/LCSC + sklepy PL (TME / Botland / Allegro)
 
-| U5 Pin | XIAO Label / GPIO | Schematic Net | Firmware Macro (`hal_esp32.c`) | Function |
+### A. Elementy montowane fabrycznie przez JLCPCB (SMT, strona `Top`)
+
+| Oznaczenia | Płytka | Wartość / opis | Obudowa | LCSC Part # | Klasa JLCPCB | Zamienniki / sklepy w Polsce (TME / Botland / Allegro) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `Q1` | `HEAD` | `MMBFJ310` (JFET N-ch RF, `1=D, 2=S, 3=G`) | `SOT-23` | **`C33416`** | Extended | `MMBFJ310LT1G` (TME / Mouser / Allegro); pin-kompatybilny: `MMBFJ309`, `MMBF4393` |
+| `U1`, `U3` | `MAIN` | `MCP6022-I/SN` (2× op-amp 10 MHz R2R) | `SOIC-8` | **`C57639`** | Extended | `MCP6022-I/SN` (TME / Botland / Allegro); tańszy zamiennik LCSC: `TSV912IDT` (`C1509138`, 8 MHz) |
+| `U2` | `MAIN` | `74HC4053D` (Nexperia 3×2-ch analog mux, 2–9 V) | `SOIC-16` | **`C547012`** | Extended | `74HC4053D` / `CD74HC4053M96` / `SN74LV4053ADR` (TME / Allegro; LCSC alt: `C5647`, `C6545`, `C90714`) |
+| `U4` | `MAIN` | `XC6206P332MR` (LDO 3,3 V, `1=GND, 2=OUT, 3=IN`) | `SOT-23` | **`C5446`** | **Basic** | `XC6206P332MR` (Allegro / TME); **upgrade niskoszumowy 1:1** (ten sam pinout SOT-23): `MCP1700-3302E/TT` (TME / Botland) |
+| `RV1` | `MAIN` | `100k` potencjometr montażowy SMD (`TC33X-2-104E`) | `TC33X` (3,8×3,6 mm) | **`C719186`** | Extended | `Bourns TC33X-2-104E` (TME) |
+| `FB1` | `MAIN` | Koralik ferrytowy `600R @ 100 MHz` (500 mA) | `0805` | **`C1017`** | **Basic** | Dowolny koralik SMD 0805 `600 Ω @ 100 MHz ≥ 300 mA` (TME / Allegro) |
+| `D1` | `MAIN` | LED czerwona (`FRM` — ramka) | `0805` | **`C84256`** | **Basic** | Dowolna LED SMD 0805 czerwona/pomarańczowa (TME / Botland / Allegro) |
+| `D2` | `MAIN` | LED biała (`DCD` — nośna) | `0805` | **`C34499`** | **Basic** | Dowolna LED SMD 0805 biała lub niebieska (LCSC Basic alt niebieska: `C2293`) |
+| `D3` | `MAIN` | LED zielona (`FIX` — synchronizacja czasu) | `0805` | **`C2297`** | **Basic** | Dowolna LED SMD 0805 zielona (TME / Botland / Allegro) |
+| `D4` | `MAIN` | LED żółta (`PPS` — impuls 1PPS) | `0805` | **`C2296`** | **Basic** | Dowolna LED SMD 0805 żółta (TME / Botland / Allegro) |
+| `C1` | `HEAD` | `270p C0G` (50 V NP0 ±5%) | `0805` | **`C113828`** | Extended | MLCC 0805 `270 pF C0G/NP0 50 V` (TME / Allegro) |
+| `C2` | `HEAD` | `47p C0G` (50 V NP0 ±5%) | `0805` | **`C14857`** | **Basic** | MLCC 0805 `47 pF C0G/NP0 50 V` (TME / Allegro) |
+| `C13`, `C14` | `MAIN` | `10n C0G` (50 V NP0 ±5%, filtr 1 kHz MFB) | `0805` | **`C527201`** | Extended | MLCC 0805 `10 nF C0G/NP0 50 V` (TME — ważny dielektryk C0G dla stabilności filtra!) |
+| `C15` | `MAIN` | `470p` (50 V X7R) | `0805` | **`C1743`** | **Basic** | MLCC 0805 `470 pF 50 V` (TME / Botland / Allegro) |
+| `C16` | `MAIN` | `10n` (50 V X7R) | `0805` | **`C1710`** | **Basic** | MLCC 0805 `10 nF 50 V` (TME / Botland / Allegro) |
+| `C3,C5,C10,C21,C27–C30` | `HEAD`+`MAIN` | `100n` (50 V X7R, 8 szt.) | `0805` | **`C49678`** | **Basic** | MLCC 0805 `100 nF 50 V X7R` (TME / Botland / Allegro) |
+| `C11,C23,C24` | `MAIN` | `1u` (50 V X7R, 3 szt.) | `0805` | **`C28323`** | **Basic** | MLCC 0805 `1 µF 25–50 V X7R` (TME / Botland / Allegro) |
+| `C4,C25,C26` | `HEAD`+`MAIN` | `10u` (25 V X5R, 3 szt.) | `0805` | **`C15850`** | **Basic** | MLCC 0805 `10 µF 16–25 V` (TME / Botland / Allegro) |
+| `C20`, `C22` | `MAIN` | `100u/16V` elektrolityczny SMD | `6.3×5.4 mm` | **`C37308`** | Extended | Elektrolit SMD `100 µF 16 V` Ø6,3×5,4 mm (TME / Allegro) |
+| `R20` | `MAIN` | `47R` (1%) | `0805` | **`C17714`** | **Basic** | Rezystor SMD 0805 `47 Ω 1%` (TME / Botland / Allegro) |
+| `R2,R15,R26,R31` | `HEAD`+`MAIN` | `100R` (1%, 4 szt.) | `0805` | **`C17408`** | **Basic** | Rezystor SMD 0805 `100 Ω 1%` (TME / Botland / Allegro) |
+| `R30,R32,R33` | `MAIN` | `470R` (1%, 3 szt.) | `0805` | **`C17710`** | **Basic** | Rezystor SMD 0805 `470 Ω 1%` (TME / Botland / Allegro) |
+| `R12,R25` | `MAIN` | `1k` (1%, 2 szt.) | `0805` | **`C17513`** | **Basic** | Rezystor SMD 0805 `1 kΩ 1%` (TME / Botland / Allegro) |
+| `R1,R24` | `HEAD`+`MAIN` | `2k2` (1%, 2 szt.) | `0805` | **`C17520`** | **Basic** | Rezystor SMD 0805 `2,2 kΩ 1%` (TME / Botland / Allegro) |
+| `R23` | `MAIN` | `4k7` (1%) | `0805` | **`C17673`** | **Basic** | Rezystor SMD 0805 `4,7 kΩ 1%` (TME / Botland / Allegro) |
+| `R17,R19` | `MAIN` | `5k1` (1%, filtr 1 kHz MFB, 2 szt.) | `0805` | **`C27834`** | **Basic** | Rezystor SMD 0805 `5,1 kΩ 1%` (TME / Botland / Allegro) |
+| `R11,R13,R14,R21,R22` | `MAIN` | `10k` (1%, 5 szt.) | `0805` | **`C17414`** | **Basic** | Rezystor SMD 0805 `10 kΩ 1%` (TME / Botland / Allegro) |
+| `R3,R10,R18` | `HEAD`+`MAIN` | `100k` (1%, 3 szt.) | `0805` | **`C149504`** | **Basic** | Rezystor SMD 0805 `100 kΩ 1%` (TME / Botland / Allegro) |
+
+> **Wskazówka o `U4` (`XC6206P332MR` vs `MCP1700`):** `XC6206P332MR` (`C5446`) to najpopularniejszy stabilizator 3,3 V JLCPCB Basic (setki tysięcy sztuk na stanie, ~$0,01), mający **identyczny układ wyprowadzeń SOT-23** (`1=GND, 2=VOUT, 3=VIN`) co `MCP1700-3302E/TT`. Dla odbioru w typowych warunkach działa bez problemu; w trudnym środowisku zakłóceń można go zastąpić 1:1 bez zmian PCB układem `MCP1700-3302E/TT` (niższy szum własny i wyższy PSRR).
+
+### B. Elementy montowane w domu (wykluczone z JLCPCB SMT)
+
+| Oznaczenie | Płytka | Część | Gdzie kupić w Polsce | Uwagi |
 | --- | --- | --- | --- | --- |
-| 1 | `D0` / `GPIO1` (`ADC1_CH0`) | `/ADC_IN` | `PIN_ADC` (`GPIO_NUM_1`, `ADC_CHANNEL_0`) | 40 kS/s 12-bit continuous ADC input (from `AF_OUT` via `R25`/`C16`) |
-| 2 | `D1` / `GPIO2` | `/LED_FRM` | `PIN_LED1_FRM` (`GPIO_NUM_2`) | `D1` orange frame-decoded LED (active high) |
-| 3 | `D2` / `GPIO3` (strap) | `NC` | — | Intentionally unconnected (strapping pin) |
-| 4 | `D3` / `GPIO4` | `/LED_DCD` | `PIN_LED2_DCD` (`GPIO_NUM_4`) | `D2` blue carrier-detect LED (active high) |
-| 5 | `D4` / `GPIO5` | `/LED_FIX` | `PIN_LED3_FIX` (`GPIO_NUM_5`) | `D3` green time-fix LED (active high) |
-| 6 | `D5` / `GPIO6` | `/LED_PPS` | `PIN_LED4` (`6`) | `D4` yellow 1PPS LED (driven in same W1TS/W1TC write as 1PPS) |
-| 7 | `D6` / `GPIO43` | `/NMEA_TX` | `PIN_NMEA_TX` (`GPIO_NUM_43`, `UART_NUM_1`) | NMEA `$GPRMC` TX (`J5` pin 2) |
-| 8 | `D7` / `GPIO44` | `/NMEA_RX` | `PIN_NMEA_RX` (`GPIO_NUM_44`, `UART_NUM_1`) | NMEA RX, internally pulled up (`J5` pin 4) |
-| 9 | `D8` / `GPIO7` | `/PPS_ESP` | `PIN_PPS` (`7`) | 1PPS output (100 ms high) via `R26` (100 Ω) to `J5` pin 3 |
-| 10 | `D9` / `GPIO8` | `NC` | — | Intentionally unconnected (spare) |
-| 11 | `D10` / `GPIO9` | `/LO_ESP` | `LO_GPIO` (`9`) | 225.989 kHz LEDC LO via `R15` (100 Ω) to `U2` pin 11 |
-| 12 | `3V3_OUT` | `NC` | — | Intentionally open — do **not** tie to `+3.3VA` |
-| 13 | `GND` | `GND` | — | Common digital/system ground |
-| 14 | `5V_VBUS` | `+5V` | — | USB-C 5 V supply into MAIN (`FB1` → `/+5V_F` → `U4` and `+5V_HEAD`) |
+| `U5` | `MAIN` | **Seeed Studio XIAO ESP32-S3** + listwy 2×(1×7) 2,54 mm | Botland / Kamami / Allegro / Seeed | Wlutuj listwy żeńskie i wepnij moduł USB-C do góry |
+| `L1` | `HEAD` | Antena ferrytowa ~1,5 mH (np. cewka z modułu DCF77 lub pręt 10×100 mm) | Allegro / Botland / demontaż modułu DCF77 | 2 wyprowadzenia lutowane w pady `L1` |
+| `J1`, `J2` | `HEAD`+`MAIN` | Listwa goldpin 1×3 2,54 mm (lub kabel lutowany bezpośrednio) | Botland / TME / Allegro | Kabel ekranowany 3-żyłowy (0,5–2 m) |
+| `J5` | `MAIN` | Listwa goldpin 1×4 2,54 mm (`PPS_NMEA`) | Botland / TME / Allegro | Opcjonalna (tylko jeśli używasz wyjścia 1PPS/NMEA) |
+| `CT1` | `HEAD` | Trymer 5–30 pF (`Murata TZB4-A`) | **DNP — nie montować** | Opcjonalny tylko dla niestandardowej cewki `L1` |
+| `TP1–TP4`, `H1–H4` | `HEAD`+`MAIN` | Pady pomiarowe D1,5 mm + otwory M3 | — | Brak elementów do zakupu |
 
-Diagnostics (`STS` / `FRM` / `EVT` and `ESP_LOG`) use the XIAO ESP32-S3 native **USB-Serial/JTAG** interface over USB-C, leaving `UART_NUM_1` (`D6`/`D7`) exclusively for NMEA output.
+Pełne zestawienia wygenerowane z KiCad 10 znajdują się w [`head/bom_head.csv`](head/bom_head.csv) oraz [`main/bom_main.csv`](main/bom_main.csv).
 
-### External connectors
+---
 
-| Connector | Board | Pin 1 | Pin 2 | Pin 3 | Pin 4 |
+## Wyprowadzenia Seeed Studio XIAO ESP32-S3 (`U5`)
+
+Numeracja pinów jest w 100% zgodna z biblioteką (`lib/eczas.kicad_sym`, `lib/eczas.pretty/Seeed_XIAO_ESP32S3.kicad_mod`), netlistą `main/eczas_main.net` oraz plikiem `ESP32/firmware/src/hal_esp32.c`:
+
+| Pin `U5` | Etykieta XIAO / GPIO | Sieć na schemacie | Makro w `hal_esp32.c` | Funkcja |
+| --- | --- | --- | --- | --- |
+| 1 | `D0` / `GPIO1` (`ADC1_CH0`) | `/ADC_IN` | `PIN_ADC` (`GPIO_NUM_1`, `ADC_CHANNEL_0`) | Wejście ADC 40 kS/s 12-bit (z `AF_OUT` przez `R25`/`C16`) |
+| 2 | `D1` / `GPIO2` | `/LED_FRM` | `PIN_LED1_FRM` (`GPIO_NUM_2`) | `D1` czerwona LED — odebrana ramka (stan wysoki) |
+| 3 | `D2` / `GPIO3` (strap) | `NC` | — | Celowo niepodłączony (pin rozruchowy) |
+| 4 | `D3` / `GPIO4` | `/LED_DCD` | `PIN_LED2_DCD` (`GPIO_NUM_4`) | `D2` biała LED — wykryta nośna 225 kHz (stan wysoki) |
+| 5 | `D4` / `GPIO5` | `/LED_FIX` | `PIN_LED3_FIX` (`GPIO_NUM_5`) | `D3` zielona LED — zsynchronizowany czas (stan wysoki) |
+| 6 | `D5` / `GPIO6` | `/LED_PPS` | `PIN_LED4` (`6`) | `D4` żółta LED — impuls 1PPS (równolegle z `PIN_PPS`) |
+| 7 | `D6` / `GPIO43` | `/NMEA_TX` | `PIN_NMEA_TX` (`GPIO_NUM_43`, `UART_NUM_1`) | Wyjście NMEA `$GPRMC` (`J5` pin 2) |
+| 8 | `D7` / `GPIO44` | `/NMEA_RX` | `PIN_NMEA_RX` (`GPIO_NUM_44`, `UART_NUM_1`) | Wejście NMEA RX z wewnętrznym pull-up (`J5` pin 4) |
+| 9 | `D8` / `GPIO7` | `/PPS_ESP` | `PIN_PPS` (`7`) | Wyjście 1PPS (100 ms HIGH) przez `R26` (100 Ω) na `J5` pin 3 |
+| 10 | `D9` / `GPIO8` | `NC` | — | Celowo niepodłączony (rezerwa) |
+| 11 | `D10` / `GPIO9` | `/LO_ESP` | `LO_GPIO` (`9`) | Generator heterodyny LO 225,989 kHz (LEDC) przez `R15` (100 Ω) na `U2` pin 11 |
+| 12 | `3V3_OUT` | `NC` | — | **Celowo niepodłączony — NIE zwierać z `+3.3VA`!** |
+| 13 | `GND` | `GND` | — | Wspólna masa systemu |
+| 14 | `5V_VBUS` | `+5V` | — | Zasilanie 5 V z USB-C (przez `FB1` → `/+5V_F` → `U4` oraz `+5V_HEAD`) |
+
+Diagnostyka (`STS` / `FRM` / `EVT` oraz `ESP_LOG`) działa przez natywny port **USB-Serial/JTAG** modułu XIAO ESP32-S3, zostawiając `UART_NUM_1` (`D6`/`D7`) wyłącznie dla wyjścia NMEA.
+
+### Złącza zewnętrzne
+
+| Złącze | Płytka | Pin 1 | Pin 2 | Pin 3 | Pin 4 |
 | --- | --- | --- | --- | --- | --- |
 | `J1` (`HEAD_CABLE`) | `head` | `+5V_HEAD` | `/HEAD_OUT` | `GND` | — |
 | `J2` (`FROM_HEAD`) | `main` | `+5V_HEAD` | `/SIG_IN` | `GND` | — |
-| `J5` (`PPS_NMEA`) | `main` | `GND` | `/NMEA_TX` | `1PPS` (after `R26`) | `/NMEA_RX` |
+| `J5` (`PPS_NMEA`) | `main` | `GND` | `/NMEA_TX` | `1PPS` (za `R26`) | `/NMEA_RX` |
 
-## Fabrication & Gerber ordering
+---
 
-Ready-to-manufacture 2-layer Gerbers and Excellon drill files are committed in `head/gerbers/` and `main/gerbers/`. Zip the contents of each `gerbers/` directory directly for JLCPCB, PCBWay, OSH Park, or AISLER:
+## Uwagi montażowe i strojenie (`L1`, `C1`/`C2`, `RV1`)
 
-- **Layers:** 2 layers (`F.Cu`, `B.Cu`)
-- **Board sizes:** `head` = `45 × 28 mm`; `main` = `94 × 56 mm`
-- **Substrate / finish:** FR-4, `1.6 mm` thickness, `1 oz` copper, green (or preferred) soldermask, HASL lead-free or ENIG
-- **Design rules:** `0.20 mm` min trace / clearance (`0.45 mm` power tracks, `0.25 mm` signal tracks), `0.60 mm` via OD / `0.30 mm` drill
-- **Included files per board (`<board>` = `head` or `main`):**
-  - `eczas_<board>-F_Cu.gtl`, `eczas_<board>-B_Cu.gbl`
-  - `eczas_<board>-F_Mask.gts`, `eczas_<board>-B_Mask.gbs`
-  - `eczas_<board>-F_Silkscreen.gto`, `eczas_<board>-B_Silkscreen.gbo`
-  - `eczas_<board>-Edge_Cuts.gm1`, `eczas_<board>.drl`
-  - Plus `eczas_<board>-job.gbrjob` and `eczas_<board>-drl_map.pdf`
+- Umieść płytkę `HEAD` w odległości **0,5–2 m** od `MAIN`, kabli USB, monitorów i zasilaczy impulsowych. Pręt ferrytowy ustaw **prostopadle** do kierunku na Solec Kujawski (czyli osią w przybliżeniu poprzecznie do azymutu nadajnika).
+- Zasilaj `MAIN` wyłącznie przez port USB-C modułu XIAO ESP32-S3. Nigdy nie łącz pinu 12 (`3V3_OUT`) z analogową szyną `+3.3VA`.
+- W polach o bardzo dużym natężeniu (> 100 dBµV/m, blisko Solca Kujawskiego) można zmniejszyć wzmocnienie stopnia RF, wymieniając `R11` z `10 kΩ` na `0 Ω` (wzmocnienie 11× zamiast 21×).
+- Filtr 1 kHz MFB (`U3A`: `R17 = R19 = 5,1 kΩ`, `R18 = 100 kΩ`, `C13 = C14 = 10 nF C0G`) ma częstotliwość środkową `f0 = 997 Hz`, dobroć `Q = 3,13` i wzmocnienie `9,8×` (zoptymalizowane pod rezystory E24 JLCPCB Basic).
 
-## BOM summary
+### Dobór `C1 + C2` dla niestandardowej cewki `L1`
 
-Complete per-board bills of materials are in [`head/bom_head.csv`](head/bom_head.csv) (12 electrical components + 2× M3 mounting holes `H1–H2` = 14 PCB footprints) and [`main/bom_main.csv`](main/bom_main.csv) (54 electrical components + 4× M3 mounting holes `H1–H4` = 58 PCB footprints).
+Cel dla 225 kHz to `C_tot = 1 / ((2π · 225 kHz)² · L)`. Uwzględniając ~10–15 pF pojemności montażowej i wejściowej JFET (przy **nieobsadzonym `CT1`**):
 
-Standard passives and status LEDs (`D1–D4`) are `0805` SMD. `Q1` and `U4` are `SOT-23`, `U1` and `U3` are `SOIC-8`, and `U2` (`SN74LV4053AD`) is `SOIC-16`. Non-standard / mechanical footprints:
-
-| Ref | Board | Part | Footprint |
-| --- | --- | --- | --- |
-| `L1` | `head` | Salvaged DCF ferrite rod (~1.5 mH, 2 leads) | `PinHeader_1x02_P2.54mm_Vertical` (inside L1 keepout) |
-| `CT1` | `head` | 5–30 pF trimmer capacitor | `C_Trimmer_Murata_TZB4-A` |
-| `C4`, `C20`, `C22`, `C25`, `C26` | `head` / `main` | 10 µF / 100 µF electrolytic | `CP_Elec_6.3x5.4` (pad 1 = `+`) |
-| `FB1` | `main` | Ferrite bead 600 Ω @ 100 MHz | `L_0805_2012Metric` |
-| `RV1` | `main` | 100 kΩ multi-turn trimmer (rheostat) | `Potentiometer_Bourns_3296W_Vertical` |
-| `U5` | `main` | Seeed Studio XIAO ESP32-S3 | `eczas:Seeed_XIAO_ESP32S3` (2×7 2.54 mm THT/castellated) |
-| `J1`, `J2`, `J5` | `head` / `main` | 2.54 mm vertical pin headers | `PinHeader_1x03` / `PinHeader_1x04` |
-| `TP1–TP4` | `main` | Test pads (`RF`, `LO`, `AF`, `GND`) | `TestPoint_Pad_D1.5mm` |
-| `H1–H2`, `H1–H4` | `head` / `main` | M3 mounting holes (`in_bom=no`) | `MountingHole_3.2mm_M3` |
-
-## Assembly notes
-
-- Mount `HEAD` 0.5–2 m away from `MAIN`, USB cables, and switching power supplies. Connect `J1` to `J2` with a 3-conductor shielded cable (`1 = +5V_HEAD`, `2 = signal`, `3 = GND` + shield).
-- Power `MAIN` only via the XIAO ESP32-S3 USB-C port. `5V_VBUS` enters `+5V`, passes through `FB1` into `/+5V_F`, and feeds `U4` (`MCP1700-3302E/TT`) for clean `+3.3VA` analog power. Never short `U5` pin 12 (`3V3_OUT`) to `+3.3VA`.
-- Keep `C1`, `C2`, `C13`, and `C14` as **C0G/NP0** dielectric for phase/temperature stability.
-- `U2` is a `SN74LV4053AD` (low-voltage 3.3 V analog switch) so its `R_on` stays low and linear at `+3.3VA` with `VREF` (~1.65 V) bias on unused sections.
-- In very strong fields (> 100 dBµV/m), reduce RF stage gain by fitting `R11 = 0 Ω` instead of the default `10 kΩ` (gain 11).
-- Point the ferrite rod perpendicular to the bearing of Solec Kujawski and keep metal away from the left keepout zone of `head`.
-- `D1–D4` are optional; firmware runs identically if omitted. Wi-Fi and Bluetooth are compiled out in firmware.
-
-## Measure L1, pick C1/C2, tune CT1, set RV1
-
-Desolder the ferrite coil from its donor DCF module before measuring inductance (LCR meter at 100 kHz, or resonate with a known 1 nF C0G cap driven through 1 MΩ and compute `L = 1 / ((2πf)² C)`).
-
-Target capacitance for 225 kHz is `C_tot = 1 / ((2π · 225 kHz)² L)`. Allowing ~10 pF stray capacitance and ~15 pF mid-range trimmer (`CT1`):
-
-| `L1` (mH) | `C_tot` (pF) | Fixed `C1 + C2` (pF) |
+| `L1` (mH) | `C_tot` (pF) | Stałe `C1 + C2` (pF, bez `CT1`) |
 | --- | --- | --- |
-| 1.0 | 500.4 | 475 (e.g. 470 pF + 4.7 pF) |
-| 1.2 | 417.0 | 392 (390 pF) |
-| 1.5 | 333.6 | 309 (270 pF + 39 pF — schematic default) |
-| 1.8 | 278.0 | 253 (220 pF + 33 pF) |
-| 2.2 | 227.4 | 202 (180 pF + 22 pF) |
+| 1,0 | 500,4 | ~485 pF (np. 470 pF + 15 pF) |
+| 1,2 | 417,0 | ~405 pF (np. 390 pF + 15 pF) |
+| **1,5** | **333,6** | **317 pF (`270 pF + 47 pF` — domyślnie w Rev 2.1)** |
+| 1,8 | 278,0 | ~265 pF (np. 220 pF + 47 pF) |
+| 2,2 | 227,4 | ~215 pF (np. 180 pF + 33 pF) |
 
-1. **Tune `CT1`** for maximum `adc_rms` / `cnr_dB` on `STS` lines, or peak 225 kHz amplitude on `TP1` (`RF_AMP`).
-2. **Adjust `RV1`** for **0.8 Vpp** (~280 mVrms) centered around `VREF` (~1.65 V) at `TP3` (`AF_OUT`) / top of `C16`. With `ADC_ATTEN_DB_12` (~150–2450 mV linear range), `adc_min`/`adc_max` raw 12-bit codes must stay well away from `0` and `4095`.
+### Uruchomienie krok po kroku (bring-up)
 
-## Bring-up
+1. **Test zasilania (bez `HEAD`):** Podłącz USB-C do XIAO ESP32-S3. Zmierz napięcie na `U4` pin 2 (`+3.3VA` ≈ `3,30 V`) oraz `/VREF` (≈ `1,65 V`).
+2. **Wgranie firmware:** Uruchom `cd ESP32/firmware && pio run -e seeed_xiao_esp32s3 -t upload && pio device monitor`. Sprawdź w logach USB-Serial/JTAG komunikat o dzielniku `0xb100`, `ADC1 ch0 GPIO1 40 kHz frame 400` i brak błędów `EVT,LO`.
+3. **Podłączenie `HEAD` i regulacja `RV1`:** Kręć ostrożnie trymerem SMD `RV1` (mały śrubokręt krzyżakowy/płaski), aż w liniach `STS` poziom `adc_rms` i `cnr_dB` będą stabilne, a wartości `adc_min` / `adc_max` pozostaną wyraźnie z dala od przesterowania `0` i `4095` (optymalnie ~0,8 Vpp na `TP3`).
+4. **Oczekiwany efekt:** `cnr_dB > 20`, kolejne linie `FRM,...,OK,...`, zapalenie diod `D2` (`DCD`), `D1` (`FRM`), `D3` (`FIX`) oraz impulsy co sekundę na `D4` (`PPS`) i `J5` pin 3.
 
-1. **Power check (no head connected):** Plug USB-C into the XIAO ESP32-S3. Verify `+3.3VA` at `U4` pin 2 is ~3.3 V and `/VREF` is ~1.65 V.
-2. **Flash firmware:** Run `cd ESP32/firmware && pio run -e seeed_xiao_esp32s3 -t upload && pio device monitor`. On the native USB-Serial/JTAG console verify divider `0xb100`, fraction `0`, `tick=1`, `ADC1 ch0 GPIO1 40 kHz frame 400`, and no `EVT,LO` line. (`get_freq=225989` is expected rounding of `80 MHz / 354 = 225988.70 Hz`.)
-3. **Sample rate check:** Confirm `EVT,adc fs <whole>.<tenth> Hz` prints after ~2 s near `40000.0 Hz`.
-4. **Connect `HEAD`:** Tune `CT1` and `RV1` as above; expect `cnr_dB > 20` on `STS`, `FRM,...,OK,...` lines, and `D1`–`D4` activity.
-5. **1PPS & NMEA check:** Compare `J5` pin 3 (`1PPS`) against a GPS 1PPS over ≥ 1 h to calibrate `ECZAS_T0_OFFSET_US`, and confirm `$GPRMC` on `J5` pin 2 (`NMEA_TX`) starts within 2 ms of the 1PPS rising edge.
+---
 
-## Verification, ERC/DRC status, and regeneration
+## Weryfikacja KiCad 10 (ERC / DRC) i testy automatyczne CI
 
-Both boards pass **KiCad 10** (`kicad-cli` 10.0.8) with zero violations:
+Obie płytki przechodzą rygorystyczną kontrolę **KiCad 10** (`kicad-cli` 10.0.8) z zerową liczbą błędów i ostrzeżeń:
 
-| Board | ERC (`--severity-all`) | DRC (`--severity-all`) | Unconnected pads |
-| --- | --- | --- | --- |
-| `head` (`eczas_head`) | **0 errors, 0 warnings** | **0 errors, 0 warnings** | **0** |
-| `main` (`eczas_main`) | **0 errors, 0 warnings** | **0 errors, 0 warnings** | **0** |
+| Płytka | ERC (`--severity-all`) | DRC (`--severity-all`) | Niepołączone pady | Pakiet JLCPCB PCBA |
+| --- | --- | --- | --- | --- |
+| `head` (`eczas_head`) | **0 błędów, 0 ostrzeżeń** | **0 błędów, 0 ostrzeżeń** | **0** | 8/8 Gerberów w ZIP, 9 SMD |
+| `main` (`eczas_main`) | **0 błędów, 0 ostrzeżeń** | **0 błędów, 0 ostrzeżeń** | **0** | 8/8 Gerberów w ZIP, 47 SMD |
 
-Automated verification runs in CI using only Python 3 stdlib (no KiCad installation required):
+Automatyczna weryfikacja działa w GitHub Actions (`hardware-check`, wyłącznie Python 3 stdlib, bez potrzeby instalacji KiCad):
 
 ```sh
 python3 ESP32/hardware/verify_hardware.py
 ```
 
-`verify_hardware.py` checks both `head/` and `main/` for:
-- Presence of all KiCad 10 project/schematic/PCB/netlist/PDF/BOM/PNG/lib-table files and 8/8 Gerber+drill fabrication files per board.
-- Exact 1:1 component, value, and footprint parity between netlist, BOM (excluding mechanical M3 mounting holes), and PCB footprints.
-- Cable pinout parity (`J1` ↔ `J2`), `L1` copper pour keepout zone on `head`, analog stage integrity (`U3B` inverting node, `SN74LV4053AD`, `MCP1700`, `XIAO_ESP32S3`), and routed copper tracks.
-- Exact 1:1 pinout parity between `main/eczas_main.net` (`U5`) and `ESP32/firmware/src/hal_esp32.c`, plus PlatformIO `[env:seeed_xiao_esp32s3]` and consolidated `sdkconfig.defaults` checks.
+Skrypt `verify_hardware.py` sprawdza:
+- Kompletność plików KiCad 10, netlist, BOM, PDF, PNG oraz 8/8 Gerberów + wierceń dla `head` i `main`.
+- Zgodność 1:1 komponentów, wartości i footprintów między netlistą, BOM i PCB.
+- Poprawność pakietów `head/jlcpcb/` i `main/jlcpcb/` (`*_gerbers.zip` zgodny bajt-do-bajtu z `gerbers/`, nagłówki i numery `C\d+` w `bom_jlcpcb.csv`, współrzędne w obrysie płytki i kąty `[0, 360)` w `cpl_jlcpcb.csv`, brak przecieku elementów THT/DNP/mechanicznych).
+- Zgodność pinoutu kabla `J1` ↔ `J2`, strefę `NO GND` pod `L1`, topologię analogową oraz zgodność 1:1 pinów `U5` (`XIAO ESP32-S3`) z `ESP32/firmware/src/hal_esp32.c` i `platformio.ini`.
 
-To regenerate schematics, PCBs, Gerbers, BOMs, and PNGs locally with KiCad 10 installed:
+Regeneracja lokalna (wymaga KiCad 10):
 
 ```sh
 python3 ESP32/hardware/gen_schematics.py
 python3 ESP32/hardware/gen_pcbs.py
+python3 ESP32/hardware/gen_jlcpcb.py
 kicad-cli sch erc --severity-all --exit-code-violations ESP32/hardware/head/eczas_head.kicad_sch
 kicad-cli sch erc --severity-all --exit-code-violations ESP32/hardware/main/eczas_main.kicad_sch
 kicad-cli pcb drc --severity-all --exit-code-violations ESP32/hardware/head/eczas_head.kicad_pcb

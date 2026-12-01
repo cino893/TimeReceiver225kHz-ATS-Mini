@@ -7,10 +7,10 @@
 	(title_block
 		(title "e-CzasPL 225 kHz Main Board — XIAO ESP32-S3 (MAIN)")
 		(date "2026-12-01")
-		(rev "2.0")
+		(rev "2.1")
 		(company "e-CzasPL 225 kHz Receiver")
-		(comment 1 "U1 RF x11/INV -> U2 SN74LV4053AD -> U3 MFB/RV1 -> XIAO ESP32-S3")
-		(comment 2 "USB 5V -> FB1 -> MCP1700 (+3.3VA) & VREF. Star GND at U4.")
+		(comment 1 "U1 RF x11/INV -> U2 74HC4053D -> U3 MFB/RV1 -> XIAO ESP32-S3")
+		(comment 2 "USB 5V -> FB1 -> XC6206P332MR (+3.3VA) & VREF. JLCPCB PCBA ready.")
 	)
 	(lib_symbols
 		(symbol "Connector_Generic:Conn_01x03"
@@ -2936,7 +2936,7 @@
 				)
 				(embedded_fonts no)
 			)
-		(symbol "Regulator_Linear:MCP1700x-330xxTT"
+		(symbol "Regulator_Linear:XC6206PxxxMR"
 				(duplicate_pin_numbers_are_jumpers no)
 				(in_pos_files yes)
 				(on_board yes)
@@ -2955,7 +2955,7 @@
 						)
 					)
 				)
-				(property "Value" "MCP1700x-330xxTT"
+				(property "Value" "XC6206PxxxMR"
 					(at 0 3.175 0)
 					(show_name no)
 					(do_not_autoplace no)
@@ -2966,7 +2966,7 @@
 						(justify left)
 					)
 				)
-				(property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+				(property "Footprint" "Package_TO_SOT_SMD:SOT-23-3"
 					(at 0 5.715 0)
 					(show_name no)
 					(do_not_autoplace no)
@@ -2974,10 +2974,11 @@
 					(effects
 						(font
 							(size 1.27 1.27)
+							(italic yes)
 						)
 					)
 				)
-				(property "Datasheet" "http://ww1.microchip.com/downloads/en/DeviceDoc/20001826D.pdf"
+				(property "Datasheet" "https://www.torexsemi.com/file/xc6206/XC6206.pdf"
 					(at 0 0 0)
 					(show_name no)
 					(do_not_autoplace no)
@@ -2988,7 +2989,7 @@
 						)
 					)
 				)
-				(property "Description" "250mA Low Quiscent Current LDO, 3.3V output, SOT-23"
+				(property "Description" "Positive 60-250mA Low Dropout Regulator, Fixed Output, SOT-23"
 					(at 0 0 0)
 					(show_name no)
 					(do_not_autoplace no)
@@ -2999,7 +3000,7 @@
 						)
 					)
 				)
-				(property "ki_keywords" "regulator linear ldo"
+				(property "ki_keywords" "Torex LDO Voltage Regulator Fixed Positive"
 					(at 0 0 0)
 					(show_name no)
 					(do_not_autoplace no)
@@ -3010,7 +3011,7 @@
 						)
 					)
 				)
-				(property "ki_fp_filters" "SOT?23*"
+				(property "ki_fp_filters" "SOT?23?3*"
 					(at 0 0 0)
 					(show_name no)
 					(do_not_autoplace no)
@@ -3022,7 +3023,7 @@
 					)
 				)
 				(embedded_fonts no)
-				(symbol "MCP1700x-330xxTT_0_1"
+				(symbol "XC6206PxxxMR_0_1"
 					(rectangle
 						(start -5.08 1.905)
 						(end 5.08 -5.08)
@@ -3035,7 +3036,7 @@
 						)
 					)
 				)
-				(symbol "MCP1700x-330xxTT_1_1"
+				(symbol "XC6206PxxxMR_1_1"
 					(pin power_in line
 						(at 0 -7.62 90)
 						(length 2.54)
@@ -3948,7 +3949,7 @@
 		(fill (type none))
 		(uuid "b605e86b-e181-5fab-9ec5-b3b5c398b55e")
 	)
-	(text "2. 3.3V POLARITY MIXER (SN74LV4053AD)" (exclude_from_sim no) (at 164.56 18.44 0)
+	(text "2. 3.3V POLARITY MIXER (74HC4053D)" (exclude_from_sim no) (at 164.56 18.44 0)
 		(effects (font (size 2.0 2.0) (bold yes) (color 30 70 140 1)) (justify left))
 		(uuid "6c972c00-dfeb-5f5c-a81b-e30c2109aa44")
 	)
@@ -3992,7 +3993,7 @@
 		(effects (font (size 1.35 1.35)) (justify left top))
 		(uuid "fd9c0ee0-7211-51c2-ab98-dfee7b1b5e6c")
 	)
-	(text "MAIN BOARD ENGINEERING NOTES (Rev 2.0 — Seeed Studio XIAO ESP32-S3):\n• RF stage: U1A gain = 1 + 10k/1k = 11x (fit R11 = 0R for gain 1x if field > 100 dBuV/m). U1B gain = -1x. Both biased at VREF = 1.65 V.\n• Mixer: U2 = SN74LV4053AD (3.3 V specified SOIC-16, pin-compatible with 74HC4053 without the 3.3 V mid-rail Ron hump). LO = 225,988.70 Hz (80 MHz / 354, 0 frac jitter).\n• AF stage: U3A MFB bandpass f0 = 992.5 Hz, Q = 2.56, Av = 10.5x (C13/C14 C0G). U3B gain = 1 + (2.2k + RV1)/4.7k = 1.47x to 22.74x (set RV1 for 0.8 Vpp on TP3).\n• Power & GND: Feed USB-C on XIAO only (or Li-Po on XIAO BAT pads). Star analog GND at U4 (MCP1700-3302E/TT SOT-23-3); keep LED/MCU return currents out of U1-U3 GND.\n• Cable J2 <-> HEAD J1: 3-wire shielded (1=+5V_HEAD, 2=SIG_IN, 3=GND, shield=GND). Place R15 (100R) right next to XIAO D10 (GPIO9)." (exclude_from_sim no) (at 17.78 243.84 0)
+	(text "MAIN BOARD ENGINEERING NOTES (Rev 2.1 — Seeed Studio XIAO ESP32-S3, JLCPCB PCBA Ready):\n• RF stage: U1A (MCP6022, C57639) gain = 1 + 10k/1k = 11x (fit R11 = 0R for gain 1x if field > 100 dBuV/m). U1B gain = -1x. Both biased at VREF = 1.65 V.\n• Mixer: U2 = 74HC4053D (Nexperia SO-16, C547012; drop-in CD74HC4053M96 / SN74LV4053ADR). LO = 225,988.70 Hz (80 MHz / 354, 0 frac jitter).\n• AF stage: U3A MFB bandpass f0 = 996.7 Hz, Q = 3.13, Av = 9.8x (R17=R19=5k1, R18=100k Basic; C13/C14 10n C0G). U3B gain = 1.47x..22.7x via SMD RV1 (TC33X-2-104E).\n• Power & GND: Feed USB-C on XIAO only. U4 = XC6206P332MR (JLCPCB Basic C5446, SOT-23; pin-compatible drop-in low-noise upgrade: MCP1700-3302E/TT). Star GND at U4.\n• Cable J2 <-> HEAD J1: 3-wire shielded (1=+5V_HEAD, 2=SIG_IN, 3=GND, shield=GND). All SMD assembled by JLCPCB; home assembly = J2, J5, U5 (XIAO) only." (exclude_from_sim no) (at 17.78 243.84 0)
 		(effects (font (size 1.45 1.45)) (justify left top))
 		(uuid "0661be2d-8eda-5645-bed9-06697fc74710")
 	)
@@ -5454,7 +5455,7 @@
 		(property "Reference" "U2" (at 208.28 93.50 0)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "SN74LV4053AD" (at 208.28 96.50 0)
+		(property "Value" "74HC4053D" (at 208.28 96.50 0)
 			(effects (font (size 1.27 1.27)))
 		)
 		(property "Footprint" "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm" (at 198.12 70.04 0)
@@ -5750,7 +5751,7 @@
 		(property "Reference" "R17" (at 261.62 58.66 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "3k9" (at 261.62 63.46 90)
+		(property "Value" "5k1" (at 261.62 63.46 90)
 			(effects (font (size 1.27 1.27)))
 		)
 		(property "Footprint" "Resistor_SMD:R_0805_2012Metric" (at 261.62 64.96 0)
@@ -5782,7 +5783,7 @@
 		(property "Reference" "R19" (at 274.18 77.64 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Value" "16k" (at 274.18 79.94 0)
+		(property "Value" "5k1" (at 274.18 79.94 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
 		(property "Footprint" "Resistor_SMD:R_0805_2012Metric" (at 271.78 82.74 0)
@@ -5912,7 +5913,7 @@
 		(property "Reference" "R18" (at 302.26 28.18 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "82k" (at 302.26 32.98 90)
+		(property "Value" "100k" (at 302.26 32.98 90)
 			(effects (font (size 1.27 1.27)))
 		)
 		(property "Footprint" "Resistor_SMD:R_0805_2012Metric" (at 302.26 34.48 0)
@@ -6044,7 +6045,7 @@
 		(property "Value" "100k" (at 360.68 92.20 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Footprint" "Potentiometer_THT:Potentiometer_Bourns_3296W_Vertical" (at 360.68 90.36 0)
+		(property "Footprint" "Potentiometer_SMD:Potentiometer_Bourns_TC33X_Vertical" (at 360.68 90.36 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
 		(property "Datasheet" "~" (at 360.68 86.36 0)
@@ -6264,7 +6265,7 @@
 		(property "Reference" "C20" (at 55.74 166.54 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Value" "100u/10V" (at 55.74 168.84 0)
+		(property "Value" "100u/16V" (at 55.74 168.84 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
 		(property "Footprint" "Capacitor_SMD:CP_Elec_6.3x5.4" (at 53.34 171.64 0)
@@ -6392,7 +6393,7 @@
 		(property "Reference" "C22" (at 114.16 166.54 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Value" "100u/10V" (at 114.16 168.84 0)
+		(property "Value" "100u/16V" (at 114.16 168.84 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
 		(property "Footprint" "Capacitor_SMD:CP_Elec_6.3x5.4" (at 111.76 171.64 0)
@@ -6413,7 +6414,7 @@
 		)
 	)
 	(symbol
-		(lib_id "Regulator_Linear:MCP1700x-330xxTT")
+		(lib_id "Regulator_Linear:XC6206PxxxMR")
 		(at 50.80 195.58 0)
 		(unit 1)
 		(exclude_from_sim no)
@@ -6424,7 +6425,7 @@
 		(property "Reference" "U4" (at 50.80 188.78 0)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "MCP1700-3302E/TT" (at 50.80 190.78 0)
+		(property "Value" "XC6206P332MR" (at 50.80 190.78 0)
 			(effects (font (size 1.27 1.27)))
 		)
 		(property "Footprint" "Package_TO_SOT_SMD:SOT-23" (at 50.80 199.58 0)
@@ -6478,7 +6479,7 @@
 		)
 	)
 	(symbol
-		(lib_id "Device:C_Polarized")
+		(lib_id "Device:C")
 		(at 83.82 210.82 0)
 		(unit 1)
 		(exclude_from_sim no)
@@ -6492,7 +6493,7 @@
 		(property "Value" "10u" (at 86.22 212.02 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_SMD:CP_Elec_6.3x5.4" (at 83.82 214.82 0)
+		(property "Footprint" "Capacitor_SMD:C_0805_2012Metric" (at 83.82 214.82 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
 		(property "Datasheet" "~" (at 83.82 210.82 0)
@@ -6574,7 +6575,7 @@
 		)
 	)
 	(symbol
-		(lib_id "Device:C_Polarized")
+		(lib_id "Device:C")
 		(at 119.38 218.44 0)
 		(unit 1)
 		(exclude_from_sim no)
@@ -6588,7 +6589,7 @@
 		(property "Value" "10u" (at 121.78 219.64 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_SMD:CP_Elec_6.3x5.4" (at 119.38 222.44 0)
+		(property "Footprint" "Capacitor_SMD:C_0805_2012Metric" (at 119.38 222.44 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
 		(property "Datasheet" "~" (at 119.38 218.44 0)
@@ -7597,7 +7598,7 @@
 		(property "Reference" "D1" (at 347.98 149.80 0)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "orange (FRM)" (at 347.98 155.40 0)
+		(property "Value" "red (FRM)" (at 347.98 155.40 0)
 			(effects (font (size 1.27 1.27)))
 		)
 		(property "Footprint" "LED_SMD:LED_0805_2012Metric" (at 347.98 156.40 0)
@@ -7661,7 +7662,7 @@
 		(property "Reference" "D2" (at 347.98 165.04 0)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "blue (DCD)" (at 347.98 170.64 0)
+		(property "Value" "white (DCD)" (at 347.98 170.64 0)
 			(effects (font (size 1.27 1.27)))
 		)
 		(property "Footprint" "LED_SMD:LED_0805_2012Metric" (at 347.98 171.64 0)
