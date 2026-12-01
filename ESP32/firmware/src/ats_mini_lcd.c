@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include <string.h>
@@ -17,12 +18,27 @@ static const int LCD_DATA_PINS[8] = {39, 40, 41, 42, 45, 46, 47, 48};
 
 static esp_lcd_i80_bus_handle_t s_i80_bus;
 static esp_lcd_panel_io_handle_t s_io;
+static SemaphoreHandle_t s_tx_done;
 static ats_lcd_panel_t s_panel = ATS_PANEL_ST7789;
 static bool s_ready;
 static bool s_bl_ready;
 
 /* Single static DMA-capable strip buffer (320 * 17 * 2 = 10,880 bytes) */
 static DMA_ATTR uint16_t s_strip[ATS_LCD_W * ATS_LCD_STRIP_H];
+
+static bool IRAM_ATTR lcd_on_color_trans_done(esp_lcd_panel_io_handle_t panel_io,
+                                              esp_lcd_panel_io_event_data_t *edata,
+                                              void *user_ctx)
+{
+    (void)panel_io;
+    (void)edata;
+    (void)user_ctx;
+    BaseType_t hp = pdFALSE;
+    if (s_tx_done != NULL) {
+        (void)xSemaphoreGiveFromISR(s_tx_done, &hp);
+    }
+    return hp == pdTRUE;
+}
 
 static void lcd_pin_out(int pin, int level)
 {
@@ -233,11 +249,18 @@ int ats_lcd_init(void)
         return -1;
     }
 
+    s_tx_done = xSemaphoreCreateBinary();
+    if (s_tx_done == NULL) {
+        ESP_LOGE(TAG, "xSemaphoreCreateBinary failed");
+        return -1;
+    }
+
     esp_lcd_panel_io_i80_config_t icfg;
     memset(&icfg, 0, sizeof(icfg));
     icfg.cs_gpio_num = ATS_LCD_PIN_CS;
     icfg.pclk_hz = 10u * 1000u * 1000u;
-    icfg.trans_queue_depth = 4u;
+    icfg.trans_queue_depth = 2u;
+    icfg.on_color_trans_done = lcd_on_color_trans_done;
     icfg.dc_levels.dc_idle_level = 0u;
     icfg.dc_levels.dc_cmd_level = 0u;
     icfg.dc_levels.dc_dummy_level = 0u;
@@ -273,12 +296,26 @@ void ats_lcd_set_backlight(uint8_t pct)
     (void)ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_2);
 }
 
+void ats_lcd_set_rotation(bool rotate_180)
+{
+    if (!s_ready || s_io == NULL) {
+        return;
+    }
+    /* Flip both MY (0x80) and MX (0x40) via ^ 0xC0 for exact 180-degree rotation.
+     * ST7789 / ST7789-HG: 0° = 0x60 (MX|MV, RGB), 180° = 0xA0 (MY|MV, RGB).
+     * GC9307:             0° = 0x28 (MV|BGR),     180° = 0xE8 (MY|MX|MV|BGR).
+     * Vertical window offset y_off=35 is symmetric: (240 - 170) / 2 == 35. */
+    uint8_t base = (s_panel == ATS_PANEL_GC9307) ? 0x28u : 0x60u;
+    uint8_t madctl[1] = { rotate_180 ? (uint8_t)(base ^ 0xC0u) : base };
+    tx_cmd(0x36u, madctl, sizeof(madctl));
+}
+
 void ats_lcd_draw_frame(const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
 {
     if (!s_ready || !ui || !tel) {
         return;
     }
-    /* Physical 170x320 panel rotated to 320x170 has 35-row offset on Y */
+    /* Physical 170x320 panel rotated to 320x170 has 35-row offset on Y (symmetric for 0°/180°) */
     const uint16_t y_off = 35u;
     for (int y = 0; y < ATS_LCD_H; y += ATS_LCD_STRIP_H) {
         int h = (y + ATS_LCD_STRIP_H <= ATS_LCD_H) ? ATS_LCD_STRIP_H : (ATS_LCD_H - y);
@@ -294,7 +331,13 @@ void ats_lcd_draw_frame(const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
         };
         tx_cmd(0x2Au, caset, sizeof(caset));
         tx_cmd(0x2Bu, raset, sizeof(raset));
-        (void)esp_lcd_panel_io_tx_color(s_io, 0x2Cu, s_strip, (size_t)(ATS_LCD_W * h * 2));
+        /* Wait for single-strip DMA completion before CPU reuses s_strip for next strip */
+        (void)xSemaphoreTake(s_tx_done, 0);
+        if (esp_lcd_panel_io_tx_color(s_io, 0x2Cu, s_strip, (size_t)(ATS_LCD_W * h * 2)) == ESP_OK) {
+            if (xSemaphoreTake(s_tx_done, pdMS_TO_TICKS(100)) != pdTRUE) {
+                ESP_LOGW(TAG, "LCD DMA strip timeout at y=%d", y);
+            }
+        }
     }
 }
 

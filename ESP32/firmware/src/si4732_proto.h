@@ -20,6 +20,7 @@ extern "C" {
 #define SI4732_CMD_SET_PROPERTY  0x12u
 #define SI4732_CMD_GET_PROPERTY  0x13u
 #define SI4732_CMD_GET_INT_STAT  0x14u
+#define SI4732_CMD_GET_INT_STATUS 0x14u
 #define SI4732_CMD_PATCH_ARGS    0x15u
 #define SI4732_CMD_PATCH_DATA    0x16u
 #define SI4732_CMD_AM_TUNE_FREQ  0x40u
@@ -39,6 +40,10 @@ extern "C" {
 #define SI4732_PROP_AM_SOFT_MUTE_MAX  0x3302u
 #define SI4732_PROP_RX_VOLUME         0x4000u
 #define SI4732_PROP_RX_HARD_MUTE      0x4001u
+
+/* EU / 225 kHz Longwave tuning defaults (AN332) */
+#define SI4732_AM_DEEMPHASIS_50US     0x0001u /* 50 us de-emphasis (Europe) */
+#define SI4732_AM_AVC_MAX_GAIN_LW     0x7800u /* High clean AVC gain for weak 225 kHz LW */
 
 /* Frequency & parameter limits */
 #define SI4732_LW_MIN_KHZ        150u
@@ -78,7 +83,10 @@ size_t si4732_build_power_up_am(uint8_t out[3]);
 size_t si4732_build_power_up_ssb_patch(uint8_t out[3]);
 size_t si4732_build_power_down(uint8_t out[1]);
 size_t si4732_build_get_rev(uint8_t out[1]);
+size_t si4732_build_get_int_status(uint8_t out[1]);
 size_t si4732_build_set_property(uint8_t out[6], uint16_t prop, uint16_t val);
+size_t si4732_build_am_deemphasis(uint8_t out[6], uint16_t mode);
+size_t si4732_build_am_avc_max_gain(uint8_t out[6], uint16_t gain);
 size_t si4732_build_am_tune_freq(uint8_t out[6], uint16_t freq_khz);
 size_t si4732_build_ssb_tune_freq(uint8_t out[6], uint16_t freq_khz, bool upper_sideband);
 size_t si4732_build_ssb_bfo(uint8_t out[6], int16_t bfo_hz);
@@ -88,6 +96,7 @@ size_t si4732_build_hard_mute(uint8_t out[6], bool mute_left, bool mute_right);
 size_t si4732_build_am_rsq_status(uint8_t out[2], bool clear_int);
 
 /* Response parsers */
+bool si4732_status_has_stc(uint8_t status);
 bool si4732_parse_rev(const uint8_t resp[9], si4732_rev_t *out);
 bool si4732_parse_rsq(const uint8_t resp[8], si4732_rsq_t *out);
 

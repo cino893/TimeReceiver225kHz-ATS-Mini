@@ -3,6 +3,7 @@
 
 #include "ats_mini_ui.h"
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -27,6 +28,7 @@ typedef enum {
 
 int ats_lcd_init(void);
 void ats_lcd_set_backlight(uint8_t pct);
+void ats_lcd_set_rotation(bool rotate_180);
 void ats_lcd_draw_frame(const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel);
 const char *ats_lcd_panel_name(void);
 

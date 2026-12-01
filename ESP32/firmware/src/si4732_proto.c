@@ -34,6 +34,12 @@ size_t si4732_build_get_rev(uint8_t out[1])
     return 1u;
 }
 
+size_t si4732_build_get_int_status(uint8_t out[1])
+{
+    out[0] = SI4732_CMD_GET_INT_STATUS;
+    return 1u;
+}
+
 size_t si4732_build_set_property(uint8_t out[6], uint16_t prop, uint16_t val)
 {
     out[0] = SI4732_CMD_SET_PROPERTY;
@@ -43,6 +49,16 @@ size_t si4732_build_set_property(uint8_t out[6], uint16_t prop, uint16_t val)
     out[4] = (uint8_t)((val >> 8) & 0xFFu);
     out[5] = (uint8_t)(val & 0xFFu);
     return 6u;
+}
+
+size_t si4732_build_am_deemphasis(uint8_t out[6], uint16_t mode)
+{
+    return si4732_build_set_property(out, SI4732_PROP_AM_DEEMPHASIS, mode);
+}
+
+size_t si4732_build_am_avc_max_gain(uint8_t out[6], uint16_t gain)
+{
+    return si4732_build_set_property(out, SI4732_PROP_AM_AVC_MAX_GAIN, gain);
 }
 
 size_t si4732_build_am_tune_freq(uint8_t out[6], uint16_t freq_khz)
@@ -131,6 +147,13 @@ size_t si4732_build_am_rsq_status(uint8_t out[2], bool clear_int)
     out[0] = SI4732_CMD_AM_RSQ_STATUS;
     out[1] = clear_int ? 0x01u : 0x00u;
     return 2u;
+}
+
+bool si4732_status_has_stc(uint8_t status)
+{
+    return ((status & SI4732_STATUS_CTS) != 0u) &&
+           ((status & SI4732_STATUS_ERR) == 0u) &&
+           ((status & SI4732_STATUS_STCINT) != 0u);
 }
 
 bool si4732_parse_rev(const uint8_t resp[9], si4732_rev_t *out)

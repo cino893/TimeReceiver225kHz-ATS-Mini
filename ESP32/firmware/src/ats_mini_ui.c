@@ -35,6 +35,7 @@ static const char *const PL_MENU_LABELS[ATS_MENU_COUNT] = {
     "Strojenie BFO",
     "Częstotliwość LW",
     "Jasność ekranu",
+    "Obrót ekranu",
     "Powrót"
 };
 
@@ -143,13 +144,15 @@ void ats_ui_init(ats_ui_state_t *ui)
     ui->volume = 45u;
     ui->speaker_on = true;
     ui->backlight_pct = 80u;
+    ui->rotate_180 = false;
     /* All optional toggles strictly OFF (WYŁ) by default at boot */
     ui->wifi_on = false;
     ui->dnr_on = false;
     ui->usb_audio_on = false;
     ui->dirty_radio = true;
     ui->dirty_backlight = true;
-    ui->pending_actions = (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_BACKLIGHT_APPLY);
+    ui->dirty_rotation = true;
+    ui->pending_actions = (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_BACKLIGHT_APPLY | ATS_ACT_ROTATION_APPLY);
 }
 
 static uint32_t adjust_volume(ats_ui_state_t *ui, int8_t delta)
@@ -294,6 +297,10 @@ static uint32_t handle_menu_click(ats_ui_state_t *ui)
         case ATS_MENU_BACKLIGHT:
             ui->menu_editing = !ui->menu_editing;
             return (uint32_t)ATS_ACT_NONE;
+        case ATS_MENU_ROTATION:
+            ui->rotate_180 = !ui->rotate_180;
+            ui->dirty_rotation = true;
+            return (uint32_t)ATS_ACT_ROTATION_APPLY;
         case ATS_MENU_BACK:
         default:
             ui->menu_editing = false;
@@ -351,6 +358,81 @@ uint32_t ats_ui_take_actions(ats_ui_state_t *ui)
     uint32_t acts = ui->pending_actions;
     ui->pending_actions = (uint32_t)ATS_ACT_NONE;
     return acts;
+}
+
+/* ===================== NVS Preferences Serialization ===================== */
+
+_Static_assert(offsetof(ats_mini_prefs_t, crc32) == 16u, "ats_mini_prefs_t crc32 offset");
+_Static_assert(sizeof(ats_mini_prefs_t) == 20u, "ats_mini_prefs_t size");
+
+static uint16_t clamp_lw_freq(uint16_t f)
+{
+    if (f < 153u) return 153u;
+    if (f > 279u) return 279u;
+    return f;
+}
+
+static int16_t clamp_bfo_hz(int16_t b)
+{
+    if (b < SI4732_BFO_MIN_HZ) return (int16_t)SI4732_BFO_MIN_HZ;
+    if (b > SI4732_BFO_MAX_HZ) return (int16_t)SI4732_BFO_MAX_HZ;
+    return b;
+}
+
+static uint8_t clamp_backlight_pct(uint8_t bl)
+{
+    if (bl < 10u) return 10u;
+    if (bl > 100u) return 100u;
+    return bl;
+}
+
+void ats_prefs_from_ui(const ats_ui_state_t *ui, ats_mini_prefs_t *out)
+{
+    if (ui == NULL || out == NULL) {
+        return;
+    }
+    memset(out, 0, sizeof(*out));
+    out->magic = ATS_PREFS_MAGIC;
+    out->version = ATS_PREFS_VERSION;
+    out->mode = ((unsigned)ui->mode < (unsigned)ATS_MODE_COUNT)
+                    ? (uint8_t)ui->mode
+                    : (uint8_t)ATS_MODE_JEDYNKA_AM;
+    out->lw_freq_khz = clamp_lw_freq(ui->lw_freq_khz);
+    out->bfo_hz = clamp_bfo_hz(ui->bfo_hz);
+    out->volume = (ui->volume > SI4732_VOL_MAX) ? (uint8_t)SI4732_VOL_MAX : ui->volume;
+    out->speaker_on = ui->speaker_on ? 1u : 0u;
+    out->backlight_pct = clamp_backlight_pct(ui->backlight_pct);
+    out->rotate_180 = ui->rotate_180 ? 1u : 0u;
+    out->reserved = 0u;
+    out->crc32 = si4732_crc32((const uint8_t *)out, offsetof(ats_mini_prefs_t, crc32));
+}
+
+bool ats_prefs_apply_to_ui(const ats_mini_prefs_t *prefs, ats_ui_state_t *ui)
+{
+    if (prefs == NULL || ui == NULL) {
+        return false;
+    }
+    if (prefs->magic != ATS_PREFS_MAGIC || prefs->version != ATS_PREFS_VERSION) {
+        return false;
+    }
+    uint32_t calc = si4732_crc32((const uint8_t *)prefs, offsetof(ats_mini_prefs_t, crc32));
+    if (calc != prefs->crc32) {
+        return false;
+    }
+    ui->mode = (prefs->mode < (uint8_t)ATS_MODE_COUNT)
+                   ? (ats_radio_mode_t)prefs->mode
+                   : ATS_MODE_JEDYNKA_AM;
+    ui->lw_freq_khz = clamp_lw_freq(prefs->lw_freq_khz);
+    ui->bfo_hz = clamp_bfo_hz(prefs->bfo_hz);
+    ui->volume = (prefs->volume > SI4732_VOL_MAX) ? (uint8_t)SI4732_VOL_MAX : prefs->volume;
+    ui->speaker_on = (prefs->speaker_on != 0u);
+    ui->backlight_pct = clamp_backlight_pct(prefs->backlight_pct);
+    ui->rotate_180 = (prefs->rotate_180 != 0u);
+    /* Intentionally NEVER touches ui->wifi_on, ui->dnr_on, or ui->usb_audio_on */
+    ui->dirty_radio = true;
+    ui->dirty_backlight = true;
+    ui->dirty_rotation = true;
+    return true;
 }
 
 /* ===================== Helpers, Weekday & Telemetry ===================== */
@@ -500,7 +582,7 @@ size_t ats_format_telemetry_line(char *out,
     }
     int n = snprintf(
         out, out_cap,
-        "ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u vol=%u spk=%d bl=%u "
+        "ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u vol=%u spk=%d bl=%u rot=%u "
         "vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d wifi_pause=%d "
         "wifi=%d dnr=%d aud=%d view=%s panel=%s",
         ats_mode_name(ui->mode),
@@ -511,6 +593,7 @@ size_t ats_format_telemetry_line(char *out,
         (unsigned)ui->volume,
         ui->speaker_on ? 1 : 0,
         (unsigned)ui->backlight_pct,
+        ui->rotate_180 ? 180u : 0u,
         (unsigned)tel->vbat_mv,
         (unsigned)ats_battery_mv_to_pct(tel->vbat_mv),
         tel->usb_power ? 1 : 0,

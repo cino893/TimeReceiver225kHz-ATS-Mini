@@ -576,6 +576,9 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
             } else if (item == ATS_MENU_MODE) {
                 draw_text_right(ctx, 304, ry + 6, ats_mode_label_pl(ui->mode), 1,
                                 ui->mode == ATS_MODE_ECZAS_SSB ? COL_CYAN : COL_AMBER);
+            } else if (item == ATS_MENU_ROTATION) {
+                draw_text_right(ctx, 304, ry + 6, ui->rotate_180 ? "180°" : "0°", 1,
+                                sel ? COL_AMBER : COL_TEXT);
             } else if (item == ATS_MENU_BACK) {
                 draw_text_right(ctx, 304, ry + 6, "←", 1, sel ? COL_CYAN : COL_MUTED);
             } else {

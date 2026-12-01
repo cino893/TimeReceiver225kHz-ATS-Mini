@@ -236,7 +236,7 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(ats.adcRmsPct, 34);
   assert.equal(ats.wifiPaused, false);
 
-  const amLine = 'ATS mode=am freq=225 bfo=0 rssi=55 snr=24 vol=30 spk=0 bl=80 vbat=4950 pct=100 usb=1 adc=0 si4732=1 patch=0 wifi_pause=1 wifi=1 dnr=1 aud=1 view=eczas panel=GC9307';
+  const amLine = 'ATS mode=am freq=225 bfo=0 rssi=55 snr=24 vol=30 spk=0 bl=80 rot=180 vbat=4950 pct=100 usb=1 adc=0 si4732=1 patch=0 wifi_pause=1 wifi=1 dnr=1 aud=1 view=eczas panel=GC9307';
   const am = parseAtsLine(amLine);
   assert.equal(am.mode, 'am');
   assert.equal(am.spk, false);
@@ -248,6 +248,8 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(am.usbAudioOn, true);
   assert.equal(am.view, 'eczas');
   assert.equal(am.backlightPct, 80);
+  assert.equal(am.rotDeg, 180);
+  assert.equal(ats.rotDeg, null);
 
   assert.equal(parseSerialLine('ATS mode=bad freq=225').type, 'RAW');
 });

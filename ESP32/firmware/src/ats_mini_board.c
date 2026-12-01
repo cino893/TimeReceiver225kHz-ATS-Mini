@@ -19,8 +19,11 @@
 
 static const char *TAG = "ats_board";
 
-/* NVS namespace storing optional user-supplied SI4732 SSB patch */
-#define PATCH_NVS_NS "ssb_patch"
+/* NVS namespaces for optional user SSB patch and persisted radio/display prefs */
+#define PATCH_NVS_NS       "ssb_patch"
+#define PREFS_NVS_NS       "ats_cfg"
+#define PREFS_NVS_KEY      "prefs"
+#define PREFS_DEBOUNCE_MS  3000u
 
 static SemaphoreHandle_t s_lock;
 static ats_ui_state_t s_ui;
@@ -38,7 +41,65 @@ static uint32_t s_patch_rx_crc;
 
 static uint32_t s_adc_rms_atomic;
 static bool s_ui_redraw_req = true;
+static bool s_prefs_dirty;
+static uint32_t s_prefs_dirty_since_ms;
 static ats_board_ctrl_req_t s_ctrl_req;
+
+static void prefs_mark_dirty_locked(void)
+{
+    s_prefs_dirty = true;
+    s_prefs_dirty_since_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
+}
+
+static bool prefs_load_from_nvs(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(PREFS_NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return false;
+    }
+    ats_mini_prefs_t prefs;
+    size_t len = sizeof(prefs);
+    bool ok = (nvs_get_blob(h, PREFS_NVS_KEY, &prefs, &len) == ESP_OK) &&
+              (len == sizeof(prefs)) &&
+              ats_prefs_apply_to_ui(&prefs, &s_ui);
+    nvs_close(h);
+    if (ok) {
+        ESP_LOGI(TAG, "Loaded NVS prefs (mode=%s freq=%u bfo=%d vol=%u spk=%d bl=%u rot=%u)",
+                 ats_mode_name(s_ui.mode), (unsigned)s_ui.lw_freq_khz, (int)s_ui.bfo_hz,
+                 (unsigned)s_ui.volume, s_ui.speaker_on ? 1 : 0,
+                 (unsigned)s_ui.backlight_pct, s_ui.rotate_180 ? 180u : 0u);
+    }
+    return ok;
+}
+
+static bool prefs_save_to_nvs(const ats_ui_state_t *ui)
+{
+    ats_mini_prefs_t prefs;
+    ats_prefs_from_ui(ui, &prefs);
+    nvs_handle_t h;
+    if (nvs_open(PREFS_NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
+    bool ok = (nvs_set_blob(h, PREFS_NVS_KEY, &prefs, sizeof(prefs)) == ESP_OK) &&
+              (nvs_commit(h) == ESP_OK);
+    nvs_close(h);
+    if (ok) {
+        ESP_LOGI(TAG, "Saved NVS prefs (vol=%u bfo=%d bl=%u rot=%u)",
+                 (unsigned)prefs.volume, (int)prefs.bfo_hz,
+                 (unsigned)prefs.backlight_pct, prefs.rotate_180 ? 180u : 0u);
+    }
+    return ok;
+}
+
+static void prefs_clear_nvs(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(PREFS_NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        (void)nvs_erase_all(h);
+        (void)nvs_commit(h);
+        nvs_close(h);
+    }
+}
 
 static void patch_load_from_nvs(void)
 {
@@ -341,6 +402,7 @@ static void handle_patch_cmd(const char *args)
         }
         s_ui.dirty_radio = true;
         s_ui_redraw_req = true;
+        prefs_mark_dirty_locked();
         (void)eczas_hal_diag_write_line("PATCH ok cleared\n");
         return;
     }
@@ -398,9 +460,45 @@ static void handle_patch_cmd(const char *args)
         s_ui.mode = ATS_MODE_ECZAS_SSB;
         s_ui.dirty_radio = true;
         s_ui_redraw_req = true;
+        prefs_mark_dirty_locked();
         (void)eczas_hal_diag_write_line("PATCH ok saved_and_active\n");
         return;
     }
+}
+
+static void handle_rot_cmd_locked(const char *arg)
+{
+    while (*arg == ' ' || *arg == '\t') {
+        ++arg;
+    }
+    if (strncmp(arg, "180", 3) == 0 && (arg[3] == '\0' || isspace((unsigned char)arg[3]))) {
+        s_ui.rotate_180 = true;
+    } else if (arg[0] == '0' && (arg[1] == '\0' || isspace((unsigned char)arg[1]))) {
+        s_ui.rotate_180 = false;
+    } else {
+        return;
+    }
+    s_ui.dirty_rotation = true;
+    s_ui_redraw_req = true;
+    prefs_mark_dirty_locked();
+}
+
+static void handle_cfg_reset_locked(void)
+{
+    bool keep_wifi = s_ui.wifi_on;
+    bool keep_dnr = s_ui.dnr_on;
+    bool keep_usb = s_ui.usb_audio_on;
+    prefs_clear_nvs();
+    ats_ui_init(&s_ui);
+    if (s_patch_len > 0u) {
+        s_ui.mode = ATS_MODE_ECZAS_SSB;
+    }
+    s_ui.wifi_on = keep_wifi;
+    s_ui.dnr_on = keep_dnr;
+    s_ui.usb_audio_on = keep_usb;
+    s_prefs_dirty = false;
+    s_ui_redraw_req = true;
+    (void)eczas_hal_diag_write_line("CFG ok reset\n");
 }
 
 int ats_mini_handle_cmd(const char *raw_line)
@@ -422,6 +520,12 @@ int ats_mini_handle_cmd(const char *raw_line)
     if (ci_prefix(raw_line, "PATCH ")) {
         handle_patch_cmd(raw_line + 6);
         handled = 1;
+    } else if (ci_prefix(raw_line, "CFG RESET")) {
+        handle_cfg_reset_locked();
+        handled = 1;
+    } else if (ci_prefix(raw_line, "ROT ")) {
+        handle_rot_cmd_locked(raw_line + 4);
+        handled = 1;
     } else if (ci_prefix(raw_line, "RADIO MODE ")) {
         const char *m = raw_line + 11;
         if (ci_prefix(m, "SSB") || ci_prefix(m, "ECZAS")) s_ui.mode = ATS_MODE_ECZAS_SSB;
@@ -429,16 +533,19 @@ int ats_mini_handle_cmd(const char *raw_line)
         else if (ci_prefix(m, "LW")) s_ui.mode = ATS_MODE_LW_TUNE;
         s_ui.dirty_radio = true;
         s_ui_redraw_req = true;
+        prefs_mark_dirty_locked();
         handled = 1;
     } else if (ci_prefix(raw_line, "RADIO ECZAS")) {
         s_ui.mode = ATS_MODE_ECZAS_SSB;
         s_ui.dirty_radio = true;
         s_ui_redraw_req = true;
+        prefs_mark_dirty_locked();
         handled = 1;
     } else if (ci_prefix(raw_line, "RADIO AM")) {
         s_ui.mode = ATS_MODE_JEDYNKA_AM;
         s_ui.dirty_radio = true;
         s_ui_redraw_req = true;
+        prefs_mark_dirty_locked();
         handled = 1;
     } else if (ci_prefix(raw_line, "RADIO LW ")) {
         int f = atoi(raw_line + 9);
@@ -448,6 +555,7 @@ int ats_mini_handle_cmd(const char *raw_line)
         s_ui.mode = ATS_MODE_LW_TUNE;
         s_ui.dirty_radio = true;
         s_ui_redraw_req = true;
+        prefs_mark_dirty_locked();
         handled = 1;
     } else if (ci_prefix(raw_line, "RADIO FREQ ")) {
         int f = atoi(raw_line + 11);
@@ -456,6 +564,7 @@ int ats_mini_handle_cmd(const char *raw_line)
             s_ui.mode = ATS_MODE_LW_TUNE;
             s_ui.dirty_radio = true;
             s_ui_redraw_req = true;
+            prefs_mark_dirty_locked();
         }
         handled = 1;
     } else if (ci_prefix(raw_line, "BFO ")) {
@@ -465,6 +574,7 @@ int ats_mini_handle_cmd(const char *raw_line)
         s_ui.bfo_hz = (int16_t)b;
         s_ui.dirty_radio = true;
         s_ui_redraw_req = true;
+        prefs_mark_dirty_locked();
         handled = 1;
     } else if (ci_prefix(raw_line, "VOL ")) {
         int v = atoi(raw_line + 4);
@@ -473,11 +583,13 @@ int ats_mini_handle_cmd(const char *raw_line)
         s_ui.volume = (uint8_t)v;
         s_ui.dirty_radio = true;
         s_ui_redraw_req = true;
+        prefs_mark_dirty_locked();
         handled = 1;
     } else if (ci_prefix(raw_line, "SPK ")) {
         s_ui.speaker_on = ci_prefix(raw_line + 4, "ON") || raw_line[4] == '1';
         s_ui.dirty_radio = true;
         s_ui_redraw_req = true;
+        prefs_mark_dirty_locked();
         handled = 1;
     } else if (ci_prefix(raw_line, "BL ")) {
         int bl = atoi(raw_line + 3);
@@ -486,6 +598,7 @@ int ats_mini_handle_cmd(const char *raw_line)
         s_ui.backlight_pct = (uint8_t)bl;
         s_ui.dirty_backlight = true;
         s_ui_redraw_req = true;
+        prefs_mark_dirty_locked();
         handled = 1;
     } else if (ci_prefix(raw_line, "VIEW ")) {
         const char *v = raw_line + 5;
@@ -533,11 +646,14 @@ static void ats_ui_task(void *arg)
 
         bool do_radio = false;
         bool do_bl = false;
+        bool do_rot = false;
         bool do_draw = false;
+        bool do_save_prefs = false;
         ats_ui_state_t ui_snap;
         ats_ui_telemetry_t tel_snap;
 
         if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(10)) == pdTRUE) {
+            now_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
             if (rot != 0) {
                 (void)ats_ui_on_rotate(&s_ui, rot);
                 s_ui_redraw_req = true;
@@ -559,11 +675,23 @@ static void ats_ui_task(void *arg)
                 s_ctrl_req.has_usb_audio_req = true;
                 s_ctrl_req.usb_audio_on = s_ui.usb_audio_on;
             }
+            if ((acts & (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_BACKLIGHT_APPLY |
+                                   ATS_ACT_ROTATION_APPLY | ATS_ACT_MODE_CHANGED |
+                                   ATS_ACT_SPEAKER_TOGGLE)) != 0u) {
+                s_prefs_dirty = true;
+                s_prefs_dirty_since_ms = now_ms;
+            }
             do_radio = s_ui.dirty_radio;
             do_bl = s_ui.dirty_backlight;
+            do_rot = s_ui.dirty_rotation;
             s_ui.dirty_radio = false;
             s_ui.dirty_backlight = false;
-            if (s_ui_redraw_req || (uint32_t)(now_ms - last_lcd_ms) >= 200u) {
+            s_ui.dirty_rotation = false;
+            if (s_prefs_dirty && (uint32_t)(now_ms - s_prefs_dirty_since_ms) >= PREFS_DEBOUNCE_MS) {
+                do_save_prefs = true;
+                s_prefs_dirty = false;
+            }
+            if (s_ui_redraw_req || do_rot || (uint32_t)(now_ms - last_lcd_ms) >= 200u) {
                 do_draw = true;
                 s_ui_redraw_req = false;
             }
@@ -583,6 +711,12 @@ static void ats_ui_task(void *arg)
         }
         if (do_bl) {
             ats_lcd_set_backlight(ui_snap.backlight_pct);
+        }
+        if (do_rot) {
+            ats_lcd_set_rotation(ui_snap.rotate_180);
+        }
+        if (do_save_prefs) {
+            (void)prefs_save_to_nvs(&ui_snap);
         }
         if ((uint32_t)(now_ms - last_rsq_ms) >= 500u) {
             si4732_rsq_t rsq;
@@ -637,10 +771,17 @@ int ats_mini_board_start(void)
         s_ui.mode = ATS_MODE_ECZAS_SSB;
         s_tel.patch_loaded = true;
     }
+    (void)prefs_load_from_nvs();
+    /* Opt-in Wi-Fi, DNR, USB Audio are ALWAYS strictly OFF at boot */
+    s_ui.wifi_on = false;
+    s_ui.dnr_on = false;
+    s_ui.usb_audio_on = false;
 
     /* Power on rail + SI4732 first so LCD LDO is active before LCD init */
     (void)ats_si4732_init();
     (void)ats_lcd_init();
+    ats_lcd_set_backlight(s_ui.backlight_pct);
+    ats_lcd_set_rotation(s_ui.rotate_180);
     snprintf(s_tel.panel_name, sizeof(s_tel.panel_name), "%s", ats_lcd_panel_name());
     s_tel.si4732_ok = ats_si4732_is_ok();
 
@@ -649,6 +790,10 @@ int ats_mini_board_start(void)
     vbat_sample(&s_tel.vbat_mv, &s_tel.usb_power);
 
     (void)ats_si4732_apply(&s_ui, s_patch_buf, s_patch_len);
+    s_ui.dirty_radio = false;
+    s_ui.dirty_backlight = false;
+    s_ui.dirty_rotation = false;
+    (void)ats_ui_take_actions(&s_ui);
     ats_lcd_draw_frame(&s_ui, &s_tel);
 
     if (xTaskCreatePinnedToCore(ats_ui_task, "ats_ui", 8192, NULL, 6, NULL, 0) != pdPASS) {

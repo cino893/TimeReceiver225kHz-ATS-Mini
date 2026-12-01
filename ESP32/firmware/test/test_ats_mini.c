@@ -26,6 +26,17 @@ static void test_si4732_builders_and_parsers(void)
 
     CHECK(si4732_build_power_down(buf) == 1u && buf[0] == 0x11u);
     CHECK(si4732_build_get_rev(buf) == 1u && buf[0] == 0x10u);
+    CHECK(si4732_build_get_int_status(buf) == 1u && buf[0] == SI4732_CMD_GET_INT_STATUS);
+    CHECK(si4732_status_has_stc(0x81u));
+    CHECK(!si4732_status_has_stc(0x80u)); /* CTS without STCINT */
+    CHECK(!si4732_status_has_stc(0x01u)); /* STCINT without CTS */
+    CHECK(!si4732_status_has_stc(0xC1u)); /* ERR bit set */
+
+    CHECK(si4732_build_am_deemphasis(buf, SI4732_AM_DEEMPHASIS_50US) == 6u);
+    CHECK(buf[0] == 0x12u && buf[2] == 0x31u && buf[3] == 0x00u && buf[4] == 0x00u && buf[5] == 0x01u);
+
+    CHECK(si4732_build_am_avc_max_gain(buf, SI4732_AM_AVC_MAX_GAIN_LW) == 6u);
+    CHECK(buf[0] == 0x12u && buf[2] == 0x31u && buf[3] == 0x03u && buf[4] == 0x78u && buf[5] == 0x00u);
 
     CHECK(si4732_build_am_tune_freq(buf, 225u) == 6u);
     CHECK(buf[0] == 0x40u && buf[1] == 0x00u && buf[2] == 0x00u && buf[3] == 225u);
@@ -306,6 +317,22 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT); /* exit edit */
     CHECK(ui.menu_editing == false);
 
+    /* Move to Obrót ekranu (ATS_MENU_ROTATION = 10) and toggle 0° <-> 180° */
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.menu_cursor == ATS_MENU_ROTATION);
+    CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_ROTATION), "Obrót ekranu") == 0);
+    ui.dirty_rotation = false;
+    CHECK(ui.rotate_180 == false);
+    act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(ui.rotate_180 == true);
+    CHECK(ui.dirty_rotation == true);
+    CHECK(act == (uint32_t)ATS_ACT_ROTATION_APPLY);
+    ui.dirty_rotation = false;
+    act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(ui.rotate_180 == false);
+    CHECK(ui.dirty_rotation == true);
+    CHECK(act == (uint32_t)ATS_ACT_ROTATION_APPLY);
+
     /* Move to Powrót and click -> exits menu back to prev_view (ANTENNA) */
     (void)ats_ui_on_rotate(&ui, 1);
     CHECK(ui.menu_cursor == ATS_MENU_BACK);
@@ -426,7 +453,7 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     (void)render_full_frame_checksum(&ui, &tel, true, &non_bg);
     CHECK(non_bg > 5000);
 
-    /* Screen 4: Menu Projektu (scrolled + Wi-Fi ON with IP) */
+    /* Screen 4: Menu Projektu (scrolled + Wi-Fi ON with IP + rotation 0° vs 180°) */
     ui.view = ATS_VIEW_MENU;
     ui.wifi_on = true;
     tel.wifi_state = ATS_WIFI_CONNECTED;
@@ -440,6 +467,15 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     uint32_t h_menu_edit = render_full_frame_checksum(&ui, &tel, false, &non_bg);
     CHECK(h_menu_top != h_menu_edit);
 
+    ui.menu_editing = false;
+    ui.menu_cursor = ATS_MENU_ROTATION;
+    ui.menu_scroll = 6u;
+    ui.rotate_180 = false;
+    uint32_t h_rot_0 = render_full_frame_checksum(&ui, &tel, false, &non_bg);
+    ui.rotate_180 = true;
+    uint32_t h_rot_180 = render_full_frame_checksum(&ui, &tel, false, &non_bg);
+    CHECK(h_rot_0 != h_rot_180);
+
     /* Screen 5: Zakładka e-CzasPL (verify checkbox toggle changes rendered frame!) */
     ui.view = ATS_VIEW_ECZAS_TAB;
     ui.dnr_on = false;
@@ -449,16 +485,117 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     uint32_t h_tab_dnr_on = render_full_frame_checksum(&ui, &tel, false, &non_bg);
     CHECK(h_tab_dnr_off != h_tab_dnr_on);
 
-    /* Telemetry line format matches site/parser.js */
+    /* Telemetry line format matches site/parser.js (including rot=) */
     char line[256];
     size_t len = ats_format_telemetry_line(line, sizeof(line), &ui, &tel);
     CHECK(len > 60u);
     CHECK(strstr(line, "ATS mode=eczas freq=224") != NULL);
+    CHECK(strstr(line, "rot=180") != NULL);
     CHECK(strstr(line, "pct=") != NULL);
     CHECK(strstr(line, "wifi=1") != NULL);
     CHECK(strstr(line, "dnr=1") != NULL);
     CHECK(strstr(line, "view=eczas") != NULL);
     CHECK(strstr(line, "panel=ST7789") != NULL);
+
+    ui.rotate_180 = false;
+    len = ats_format_telemetry_line(line, sizeof(line), &ui, &tel);
+    CHECK(len > 60u);
+    CHECK(strstr(line, "rot=0") != NULL);
+}
+
+static void test_nvs_prefs_serialization_and_safety(void)
+{
+    ats_ui_state_t src;
+    ats_ui_init(&src);
+    src.mode = ATS_MODE_LW_TUNE;
+    src.lw_freq_khz = 198u;
+    src.bfo_hz = -140;
+    src.volume = 32u;
+    src.speaker_on = false;
+    src.backlight_pct = 50u;
+    src.rotate_180 = true;
+    /* Enable all optional runtime toggles in source — they MUST NOT be persisted! */
+    src.wifi_on = true;
+    src.dnr_on = true;
+    src.usb_audio_on = true;
+
+    ats_mini_prefs_t prefs;
+    ats_prefs_from_ui(&src, &prefs);
+    CHECK(prefs.magic == ATS_PREFS_MAGIC);
+    CHECK(prefs.version == ATS_PREFS_VERSION);
+
+    /* Apply into fresh boot UI state */
+    ats_ui_state_t dst;
+    ats_ui_init(&dst);
+    dst.dirty_radio = false;
+    dst.dirty_backlight = false;
+    dst.dirty_rotation = false;
+    CHECK(ats_prefs_apply_to_ui(&prefs, &dst));
+    CHECK(dst.mode == ATS_MODE_LW_TUNE);
+    CHECK(dst.lw_freq_khz == 198u);
+    CHECK(dst.bfo_hz == -140);
+    CHECK(dst.volume == 32u);
+    CHECK(dst.speaker_on == false);
+    CHECK(dst.backlight_pct == 50u);
+    CHECK(dst.rotate_180 == true);
+    CHECK(dst.dirty_radio && dst.dirty_backlight && dst.dirty_rotation);
+    /* Explicit proof: optional toggles stay strictly OFF at boot! */
+    CHECK(dst.wifi_on == false);
+    CHECK(dst.dnr_on == false);
+    CHECK(dst.usb_audio_on == false);
+
+    /* Reject CRC corruption, bad magic, and wrong version */
+    ats_mini_prefs_t bad = prefs;
+    bad.crc32 ^= 0x00000001u;
+    ats_ui_state_t untouched;
+    ats_ui_init(&untouched);
+    CHECK(!ats_prefs_apply_to_ui(&bad, &untouched));
+    CHECK(untouched.volume == 45u && untouched.rotate_180 == false);
+
+    bad = prefs;
+    bad.magic = 0xDEADBEEFu;
+    CHECK(!ats_prefs_apply_to_ui(&bad, &untouched));
+
+    bad = prefs;
+    bad.version = 99u;
+    bad.crc32 = si4732_crc32((const uint8_t *)&bad, offsetof(ats_mini_prefs_t, crc32));
+    CHECK(!ats_prefs_apply_to_ui(&bad, &untouched));
+
+    /* Valid CRC with out-of-range fields -> clamped safely */
+    ats_mini_prefs_t oob;
+    memset(&oob, 0, sizeof(oob));
+    oob.magic = ATS_PREFS_MAGIC;
+    oob.version = ATS_PREFS_VERSION;
+    oob.mode = 99u;
+    oob.lw_freq_khz = 500u;
+    oob.bfo_hz = 25000;
+    oob.volume = 200u;
+    oob.speaker_on = 7u;
+    oob.backlight_pct = 2u;
+    oob.rotate_180 = 3u;
+    oob.crc32 = si4732_crc32((const uint8_t *)&oob, offsetof(ats_mini_prefs_t, crc32));
+
+    ats_ui_state_t clamped;
+    ats_ui_init(&clamped);
+    CHECK(ats_prefs_apply_to_ui(&oob, &clamped));
+    CHECK(clamped.mode == ATS_MODE_JEDYNKA_AM);
+    CHECK(clamped.lw_freq_khz == 279u);
+    CHECK(clamped.bfo_hz == SI4732_BFO_MAX_HZ);
+    CHECK(clamped.volume == SI4732_VOL_MAX);
+    CHECK(clamped.speaker_on == true);
+    CHECK(clamped.backlight_pct == 10u);
+    CHECK(clamped.rotate_180 == true);
+    CHECK(!clamped.wifi_on && !clamped.dnr_on && !clamped.usb_audio_on);
+
+    /* Lower-bound clamping check */
+    oob.lw_freq_khz = 10u;
+    oob.bfo_hz = -25000;
+    oob.backlight_pct = 250u;
+    oob.crc32 = si4732_crc32((const uint8_t *)&oob, offsetof(ats_mini_prefs_t, crc32));
+    CHECK(ats_prefs_apply_to_ui(&oob, &clamped));
+    CHECK(clamped.lw_freq_khz == 153u);
+    CHECK(clamped.bfo_hz == SI4732_BFO_MIN_HZ);
+    CHECK(clamped.backlight_pct == 100u);
 }
 
 int main(void)
@@ -471,6 +608,7 @@ int main(void)
     test_eczas_tab_and_menu_checkboxes();
     test_audio_decimator_and_dnr();
     test_strip_renderer_all_views_and_telemetry();
+    test_nvs_prefs_serialization_and_safety();
     printf("test_ats_mini: ALL PASSED\n");
     return 0;
 }

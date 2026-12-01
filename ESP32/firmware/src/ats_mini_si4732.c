@@ -63,6 +63,23 @@ static bool si4732_send_cmd_read(const uint8_t *cmd, size_t len, uint8_t *resp, 
     return true;
 }
 
+static bool si4732_wait_stc(uint32_t timeout_ms)
+{
+    uint8_t cmd[1];
+    size_t n = si4732_build_get_int_status(cmd);
+    uint32_t elapsed = 0u;
+    while (elapsed <= timeout_ms) {
+        uint8_t status = 0u;
+        if (si4732_send_cmd_read(cmd, n, &status, 1u) &&
+            si4732_status_has_stc(status)) {
+            return true;
+        }
+        delay_ms(5u);
+        elapsed += 5u;
+    }
+    return false;
+}
+
 static void si4732_hw_reset(void)
 {
     gpio_set_level((gpio_num_t)ATS_PIN_AUDIO_MUTE, 1);
@@ -83,8 +100,12 @@ static bool si4732_boot_am(void)
         return false;
     }
     delay_ms(25u);
-    /* Wide 6 kHz AM filter + gentle soft mute off for crisp 225 kHz audio */
+    /* Wide 6 kHz AM filter, EU 50 us de-emphasis, high LW AVC gain, soft mute off */
     n = si4732_build_set_property(cmd, SI4732_PROP_AM_CHANNEL_FILTER, 0x0000u);
+    (void)si4732_send_cmd(cmd, n, 80u);
+    n = si4732_build_am_deemphasis(cmd, SI4732_AM_DEEMPHASIS_50US);
+    (void)si4732_send_cmd(cmd, n, 80u);
+    n = si4732_build_am_avc_max_gain(cmd, SI4732_AM_AVC_MAX_GAIN_LW);
     (void)si4732_send_cmd(cmd, n, 80u);
     n = si4732_build_set_property(cmd, SI4732_PROP_AM_SOFT_MUTE_MAX, 0x0000u);
     (void)si4732_send_cmd(cmd, n, 80u);
@@ -117,6 +138,8 @@ static bool si4732_boot_ssb(const uint8_t *patch_buf, size_t patch_len)
     /* Disable AFC and enable 2.2 kHz audio BW for phase-stable 225 kHz e-CzasPL */
     n = si4732_build_ssb_mode(cmd, 1u, true, true);
     (void)si4732_send_cmd(cmd, n, 100u);
+    n = si4732_build_am_avc_max_gain(cmd, SI4732_AM_AVC_MAX_GAIN_LW);
+    (void)si4732_send_cmd(cmd, n, 80u);
     n = si4732_build_set_property(cmd, SI4732_PROP_AM_SOFT_MUTE_MAX, 0x0000u);
     (void)si4732_send_cmd(cmd, n, 80u);
     s_powered_up = true;
@@ -238,6 +261,10 @@ int ats_si4732_apply(const ats_ui_state_t *ui, const uint8_t *patch_buf, size_t 
                             : si4732_build_am_tune_freq(cmd, freq);
         if (!si4732_send_cmd(cmd, n, 250u)) {
             return -1;
+        }
+        if (!si4732_wait_stc(150u)) {
+            ESP_LOGW(TAG, "SI4732 STC timeout after tuning to %u kHz (%s)",
+                     (unsigned)freq, want_ssb ? "SSB" : "AM");
         }
         s_applied_mode = ui->mode;
         s_applied_freq = freq;

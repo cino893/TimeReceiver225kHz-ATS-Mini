@@ -46,8 +46,9 @@ typedef enum {
     ATS_MENU_BFO = 7,        /* Strojenie BFO (-500..+500 Hz) */
     ATS_MENU_LW_FREQ = 8,    /* Częstotliwość LW (153..279 kHz) */
     ATS_MENU_BACKLIGHT = 9,  /* Jasność ekranu (10..100%) */
-    ATS_MENU_BACK = 10,      /* Powrót */
-    ATS_MENU_COUNT = 11
+    ATS_MENU_ROTATION = 10,  /* Obrót ekranu (0° / 180°) */
+    ATS_MENU_BACK = 11,      /* Powrót */
+    ATS_MENU_COUNT = 12
 } ats_menu_item_t;
 
 typedef enum {
@@ -83,7 +84,8 @@ typedef enum {
     ATS_ACT_DNR_TOGGLE       = (1u << 3),
     ATS_ACT_USB_AUDIO_TOGGLE = (1u << 4),
     ATS_ACT_MODE_CHANGED     = (1u << 5),
-    ATS_ACT_SPEAKER_TOGGLE   = (1u << 6)
+    ATS_ACT_SPEAKER_TOGGLE   = (1u << 6),
+    ATS_ACT_ROTATION_APPLY   = (1u << 7)
 } ats_ui_action_t;
 
 typedef struct {
@@ -110,13 +112,33 @@ typedef struct {
     uint8_t volume;          /* 0..63, default 45 */
     bool speaker_on;         /* internal speaker amp (IO10); default true */
     uint8_t backlight_pct;   /* 10..100%, default 80 */
+    bool rotate_180;         /* false = 0°, true = 180° LCD rotation */
     bool wifi_on;            /* opt-in Wi-Fi + HTTP/WebRadio/NTP; default false */
     bool dnr_on;             /* opt-in DSP DNR; default false */
     bool usb_audio_on;       /* opt-in USB AUD stream; default false */
     bool dirty_radio;        /* caller should push changes to SI4732/amp */
     bool dirty_backlight;    /* caller should update PWM backlight */
+    bool dirty_rotation;     /* caller should update LCD MADCTL rotation */
     uint32_t pending_actions;/* accumulated ats_ui_action_t bitmask */
 } ats_ui_state_t;
+
+/* NVS persisted user radio/display preferences (opt-in Wi-Fi/DNR/USB are NEVER persisted!) */
+#define ATS_PREFS_MAGIC    0x41545331u /* "ATS1" */
+#define ATS_PREFS_VERSION  1u
+
+typedef struct {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t lw_freq_khz;
+    int16_t  bfo_hz;
+    uint8_t  mode;
+    uint8_t  volume;
+    uint8_t  speaker_on;
+    uint8_t  backlight_pct;
+    uint8_t  rotate_180;
+    uint8_t  reserved;
+    uint32_t crc32;
+} ats_mini_prefs_t;
 
 typedef struct {
     bool has_time;
@@ -157,6 +179,10 @@ uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta);
 uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev);
 uint32_t ats_ui_take_actions(ats_ui_state_t *ui);
 uint16_t ats_ui_effective_freq_khz(const ats_ui_state_t *ui);
+
+/* Host-testable NVS preference serialization/validation (never modifies wifi/dnr/usb_audio) */
+void ats_prefs_from_ui(const ats_ui_state_t *ui, ats_mini_prefs_t *out);
+bool ats_prefs_apply_to_ui(const ats_mini_prefs_t *prefs, ats_ui_state_t *ui);
 
 /* Telemetry & Polish display labels */
 const char *ats_mode_name(ats_radio_mode_t mode);      /* "eczas", "am", "lw" */
