@@ -865,8 +865,11 @@ export const TEL_FIELDS = Object.freeze([
   'has_time', 'year', 'month', 'day', 'hour', 'minute', 'second', 'is_cest', 'fix_ok', 'frame_sync',
   'cnr_db', 'f_if_hz', 'rssi_dbuv', 'snr_db', 'adc_rms_pct', 'vbat_mv', 'usb_power', 'si4732_ok',
   'patch_loaded', 'ssb_active', 'wifi_paused_adc', 'wifi_state', 'wifi_ip', 'wifi_ssid', 'ntp_active',
-  'ntp_requests', 'panel_name',
+  'ntp_requests', 'panel_name', 'wifi_sync_window', 'wifi_sync_rem_s', 'wifi_sync_auto',
 ]);
+
+/** Default DHCP hostname + SoftAP SSID of the ATS-Mini V4 (ATS_DEFAULT_HOSTNAME). */
+export const ATS_DEFAULT_HOSTNAME = 'eczas-ats-mini-serwer';
 
 /** Realistic ATS-Mini V4 power-on telemetry (Jedynka AM, no decoded time yet). */
 export function createDefaultTelemetry() {
@@ -894,10 +897,13 @@ export function createDefaultTelemetry() {
     wifi_paused_adc: false,
     wifi_state: WIFI.OFF,
     wifi_ip: '',
-    wifi_ssid: 'eCzas-225kHz',
+    wifi_ssid: ATS_DEFAULT_HOSTNAME,
     ntp_active: false,
     ntp_requests: 0,
     panel_name: 'ST7789',
+    wifi_sync_window: false,
+    wifi_sync_rem_s: 0,
+    wifi_sync_auto: false,
   };
 }
 
@@ -907,14 +913,116 @@ export function formatTelemetryLine(ui, tel) {
     256,
     'ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u vol=%u spk=%d bl=%u rot=%u ' +
       'vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d wifi_pause=%d ' +
-      'wifi=%d dnr=%d aud=%d view=%s panel=%s',
+      'wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u',
     modeName(ui.mode), tunedFreqKhz(ui, !!tel.ssb_active), ui.bfo_hz, u8(tel.rssi_dbuv), u8(tel.snr_db),
     ui.volume, ui.speaker_on ? 1 : 0, ui.backlight_pct, ui.rotate_180 ? 180 : 0, u16(tel.vbat_mv),
     batteryMvToPct(tel.vbat_mv), tel.usb_power ? 1 : 0, u8(tel.adc_rms_pct), tel.si4732_ok ? 1 : 0,
     tel.patch_loaded ? 1 : 0, tel.wifi_paused_adc ? 1 : 0, ui.wifi_on ? 1 : 0, ui.dnr_on ? 1 : 0,
     ui.usb_audio_on ? 1 : 0, viewName(ui.view), cStr(tel.panel_name, 16).length ? cStr(tel.panel_name, 16) : 'NONE',
+    tel.wifi_sync_window ? 1 : 0, u16(tel.wifi_sync_rem_s),
   );
   return new TextDecoder().decode(bytes);
+}
+
+/* ===================== Hourly xx:57 time-listen window (ats_sync_sched_*) ===================== */
+
+export const ATS_SYNC_WIN_START_MIN = 57;
+export const ATS_SYNC_WIN_DUR_S = 180;
+export const ATS_SYNC_UNSYNCED_RUN_S = 3420;
+export const ATS_SYNC_FRESH_FIX_S = 180;
+export const ATS_SYNC_MIN_ENTRY_S = 15;
+export const ATS_SYNC_FIX_AGE_NONE = 0xffffffff;
+export const SYNC_EV = Object.freeze({ NONE: 0, ENTER: 1, EXIT_FIX: 2, EXIT_TIMEOUT: 3, CANCEL: 4 });
+
+const u32 = (v) => Number(v) >>> 0;
+
+/** Port of ats_sync_sched_init(). */
+export function createSyncSched() {
+  return {
+    active: false, by_clock: false, prev_user_on: false, budget_s: 0, rem_s: 0,
+    start_mono_s: 0, run_since_mono_s: 0, seq_at_start: 0, slot_end_mono_s: 0, slot_done_until_s: 0,
+  };
+}
+
+const syncMonoBefore = (a, b) => ((u32(a) - u32(b)) | 0) < 0;
+
+function syncSecsToHour(inp) {
+  const m = Math.min(u8(inp.minute), 59);
+  const s = Math.min(u8(inp.second), 59);
+  return (60 - m) * 60 - s;
+}
+
+function syncLeave(s, monoS, ev) {
+  s.slot_done_until_s = s.by_clock ? s.slot_end_mono_s : u32(monoS);
+  s.active = false;
+  s.rem_s = 0;
+  s.run_since_mono_s = u32(monoS);
+  return ev;
+}
+
+/** Port of ats_sync_sched_abort(): explicit WIFI ON/SET ends a running window. */
+export function syncSchedAbort(s, monoS) {
+  if (s.active) syncLeave(s, monoS, SYNC_EV.NONE);
+  s.run_since_mono_s = u32(monoS);
+}
+
+/**
+ * Port of ats_sync_sched_step(). inp = { wifi_user_on, has_time, minute, second,
+ * mono_s, fix_seq, fix_age_s }. Returns a SYNC_EV value.
+ */
+export function syncSchedStep(s, inp) {
+  const mono = u32(inp.mono_s);
+  const fixSeq = u32(inp.fix_seq);
+  if (!inp.wifi_user_on) {
+    const wasActive = s.active;
+    s.active = false;
+    s.rem_s = 0;
+    s.prev_user_on = false;
+    return wasActive ? SYNC_EV.CANCEL : SYNC_EV.NONE;
+  }
+  const minute = u8(inp.minute);
+  const inSlot = !!inp.has_time && minute >= ATS_SYNC_WIN_START_MIN && minute <= 59;
+  if (!s.prev_user_on) {
+    s.prev_user_on = true;
+    s.run_since_mono_s = mono;
+    s.slot_done_until_s = inSlot && u32(inp.fix_age_s) < ATS_SYNC_FRESH_FIX_S
+      ? u32(mono + syncSecsToHour(inp)) : mono;
+  }
+  if (s.active) {
+    if (fixSeq !== 0 && fixSeq !== s.seq_at_start) return syncLeave(s, mono, SYNC_EV.EXIT_FIX);
+    const elapsed = u32(mono - s.start_mono_s);
+    let rem = elapsed >= s.budget_s ? 0 : s.budget_s - elapsed;
+    if (s.by_clock && inp.has_time) {
+      const toHour = inSlot ? syncSecsToHour(inp) : 0;
+      if (toHour < rem) rem = toHour;
+    }
+    s.rem_s = rem & 0xffff;
+    if (rem === 0) return syncLeave(s, mono, SYNC_EV.EXIT_TIMEOUT);
+    return SYNC_EV.NONE;
+  }
+  let budget;
+  if (inSlot && !syncMonoBefore(mono, s.slot_done_until_s)) {
+    const toHour = syncSecsToHour(inp);
+    if (toHour < ATS_SYNC_MIN_ENTRY_S) {
+      s.slot_done_until_s = u32(mono + toHour);
+      return SYNC_EV.NONE;
+    }
+    budget = Math.min(toHour, ATS_SYNC_WIN_DUR_S);
+    s.by_clock = true;
+    s.slot_end_mono_s = u32(mono + toHour);
+  } else if (!inp.has_time && u32(mono - s.run_since_mono_s) >= ATS_SYNC_UNSYNCED_RUN_S) {
+    budget = ATS_SYNC_WIN_DUR_S;
+    s.by_clock = false;
+    s.slot_end_mono_s = u32(mono + budget);
+  } else {
+    return SYNC_EV.NONE;
+  }
+  s.active = true;
+  s.budget_s = budget;
+  s.rem_s = budget;
+  s.start_mono_s = mono;
+  s.seq_at_start = fixSeq;
+  return SYNC_EV.ENTER;
 }
 
 /* ===================== RGB565 renderer (ats_mini_render.c) ===================== */
@@ -1057,6 +1165,13 @@ function drawSyncPill(ctx, x, ui, tel) {
   let stTxt;
   let stBg;
   let stFg = COL.BG;
+  if (tel.wifi_sync_window) {
+    fillRect(ctx, x, 3, 68, 18, COL.CYAN);
+    drawRectFrame(ctx, x, 3, 68, 18, COL.AMBER);
+    drawRectFrame(ctx, x + 1, 4, 66, 16, COL.AMBER);
+    drawTextCentered(ctx, x + 34, 7, 'NASŁUCH', 1, COL.BG);
+    return;
+  }
   if (tel.wifi_paused_adc || ui.wifi_on) {
     stTxt = 'Wi-Fi WŁ';
     stBg = COL.PURPLE;
@@ -1075,14 +1190,20 @@ function drawSyncPill(ctx, x, ui, tel) {
   drawTextCentered(ctx, x + 34, 7, stTxt, 1, stFg);
 }
 
+const syncMin = (tel) => Math.trunc(u16(tel.wifi_sync_rem_s) / 60);
+const syncSec = (tel) => u16(tel.wifi_sync_rem_s) % 60;
+
 function formatWifiSummary(cap, ui, tel) {
   const ip = cStr(tel.wifi_ip, 20);
   const ssid = cStr(tel.wifi_ssid, 33);
+  if (tel.wifi_sync_window) {
+    return snprintf(cap, 'NASŁUCH CZASU 225 kHz (Wi-Fi za %u:%02u)', syncMin(tel), syncSec(tel));
+  }
   if (tel.wifi_state === WIFI.CONNECTED && ip.length) {
     return snprintf(cap, 'HTTP/NTP: %s', ip);
   }
   if (tel.wifi_state === WIFI.AP) {
-    return snprintf(cap, 'AP: %s  %s', ssid.length ? ssid : 'eCzas-225kHz', ip.length ? ip : '192.168.4.1');
+    return snprintf(cap, 'AP: %s  %s', ssid.length ? ssid : ATS_DEFAULT_HOSTNAME, ip.length ? ip : '192.168.4.1');
   }
   if (tel.wifi_state === WIFI.CONNECTING || ui.wifi_on) {
     return snprintf(cap, 'Wi-Fi: Łączenie / start serwera...');
@@ -1091,9 +1212,22 @@ function formatWifiSummary(cap, ui, tel) {
 }
 
 function netColor(ui, tel) {
+  if (tel.wifi_sync_window) return COL.CYAN;
   return tel.wifi_state === WIFI.CONNECTED ? COL.GREEN
     : tel.wifi_state === WIFI.AP ? COL.PURPLE
       : ui.wifi_on ? COL.AMBER : COL.MUTED;
+}
+
+/** Port of draw_net_line(): status line + right-aligned "Synchr. :57" hint when it fits. */
+function drawNetLine(ctx, x, y, rightX, ui, tel) {
+  const line = formatWifiSummary(64, ui, tel);
+  drawText(ctx, x, y, line, 1, netColor(ui, tel));
+  if (tel.wifi_sync_auto && !tel.wifi_sync_window && tel.has_time) {
+    const hint = 'Synchr. :57';
+    const lw = fontMeasurePx(line, 1);
+    const hw = fontMeasurePx(hint, 1);
+    if (x + lw + 12 <= rightX - hw) drawTextRight(ctx, rightX, y, hint, 1, COL.CYAN);
+  }
 }
 
 function renderHeader(ctx, ui, tel) {
@@ -1121,8 +1255,9 @@ function renderHeader(ctx, ui, tel) {
 
   drawSyncPill(ctx, 93, ui, tel);
 
-  const wifiAct = ui.wifi_on || tel.wifi_state !== WIFI.OFF;
-  const wfCol = tel.wifi_state === WIFI.CONNECTED ? COL.GREEN
+  const syncWin = !!tel.wifi_sync_window;
+  const wifiAct = syncWin || ui.wifi_on || tel.wifi_state !== WIFI.OFF;
+  const wfCol = syncWin ? COL.CYAN : tel.wifi_state === WIFI.CONNECTED ? COL.GREEN
     : tel.wifi_state === WIFI.AP ? COL.PURPLE : wifiAct ? COL.AMBER : COL.MUTED;
   fillRect(ctx, 166, 3, 72, 18, COL.CARD);
   drawRectFrame(ctx, 166, 3, 72, 18, wifiAct ? wfCol : COL.BORDER);
@@ -1130,7 +1265,11 @@ function renderHeader(ctx, ui, tel) {
   fillRect(ctx, 175, 11, 2, 7, wifiAct ? wfCol : COL.OFF_PILL);
   fillRect(ctx, 179, 8, 2, 10,
     tel.wifi_state === WIFI.CONNECTED || tel.wifi_state === WIFI.AP ? wfCol : COL.OFF_PILL);
-  drawText(ctx, 185, 7, wifiAct ? 'Wi-Fi' : 'WYŁ', 1, wfCol);
+  if (syncWin) {
+    drawText(ctx, 185, 7, snprintf(16, 'za %u:%02u', syncMin(tel), syncSec(tel)), 1, wfCol);
+  } else {
+    drawText(ctx, 185, 7, wifiAct ? 'Wi-Fi' : 'WYŁ', 1, wfCol);
+  }
 
   drawBatteryWidget(ctx, tel);
 }
@@ -1188,8 +1327,7 @@ function renderClockScreen(ctx, ui, tel) {
   drawTextRight(ctx, 306, 100, line, 1, COL.AMBER);
   fillRect(ctx, 10, 115, 300, 1, COL.BORDER);
 
-  line = formatWifiSummary(64, ui, tel);
-  drawText(ctx, 12, 122, line, 1, netColor(ui, tel));
+  drawNetLine(ctx, 12, 122, 306, ui, tel);
 
   renderFooterBar(ctx);
   if (ui.mode === MODE.ECZAS_SSB && tel.ssb_active) {
@@ -1248,18 +1386,26 @@ function renderRadioScreen(ctx, ui, tel) {
   drawText(ctx, 12, 128, ui.usb_audio_on ? 'Włączony (WŁ)' : 'Wyłączony (WYŁ)', 1,
     ui.usb_audio_on ? COL.CYAN : COL.TEXT);
 
-  const srvOn = tel.wifi_state === WIFI.CONNECTED || tel.wifi_state === WIFI.AP;
+  const syncWin = !!tel.wifi_sync_window;
+  const srvOn = !syncWin && (tel.wifi_state === WIFI.CONNECTED || tel.wifi_state === WIFI.AP);
   fillRect(ctx, 163, 114, 151, 26, COL.CARD);
-  drawRectFrame(ctx, 163, 114, 151, 26, srvOn ? COL.PURPLE : COL.BORDER);
-  drawText(ctx, 169, 116, srvOn ? 'Serwer HTTP/NTP: WŁ' : 'Serwer HTTP/NTP', 1, srvOn ? COL.PURPLE : COL.MUTED);
-  if (srvOn) {
+  drawRectFrame(ctx, 163, 114, 151, 26, syncWin ? COL.CYAN : srvOn ? COL.PURPLE : COL.BORDER);
+  if (syncWin) {
+    drawText(ctx, 169, 116, 'NASŁUCH CZASU', 1, COL.CYAN);
+    line = snprintf(64, 'Wi-Fi za %u:%02u', syncMin(tel), syncSec(tel));
+    drawText(ctx, 169, 128, line, 1, COL.AMBER);
+  } else if (srvOn) {
     const ipB = cStr(tel.wifi_ip, 20);
+    drawText(ctx, 169, 116, 'Serwer HTTP/NTP: WŁ', 1, COL.PURPLE);
     line = snprintf(64, 'http://%s', ipB.length ? ipB : '192.168.4.1');
     drawText(ctx, 169, 128, line, 1, COL.GREEN);
-  } else if (ui.wifi_on) {
-    drawText(ctx, 169, 128, 'Uruchamianie Wi-Fi...', 1, COL.AMBER);
   } else {
-    drawText(ctx, 169, 128, 'Wyłączony (WYŁ)', 1, COL.TEXT);
+    drawText(ctx, 169, 116, 'Serwer HTTP/NTP', 1, COL.MUTED);
+    if (ui.wifi_on) {
+      drawText(ctx, 169, 128, 'Uruchamianie Wi-Fi...', 1, COL.AMBER);
+    } else {
+      drawText(ctx, 169, 128, 'Wyłączony (WYŁ)', 1, COL.TEXT);
+    }
   }
 
   renderFooterBar(ctx);
@@ -1289,7 +1435,10 @@ function renderAntennaScreen(ctx, ui, tel) {
   drawText(ctx, 8, 63, 'Wejście ADC (IO11)', 1, COL.TEXT);
   let adcBadge;
   let adcCol;
-  if (tel.wifi_paused_adc) {
+  if (tel.wifi_sync_window) {
+    adcBadge = snprintf(64, 'NASŁUCH CZASU %u%%', adc);
+    adcCol = COL.CYAN;
+  } else if (tel.wifi_paused_adc) {
     adcBadge = 'WSTRZ. (Wi-Fi)';
     adcCol = COL.PURPLE;
   } else if (adc >= 15) {
@@ -1371,8 +1520,12 @@ function renderEczasTabScreen(ctx, ui, tel) {
     drawTextRight(ctx, 310, 29, line, 1, adc >= 15 ? COL.GREEN : COL.AMBER);
   }
 
-  line = formatWifiSummary(64, ui, tel);
-  drawText(ctx, 10, 44, line, 1, netColor(ui, tel));
+  if (tel.wifi_sync_window) {
+    line = snprintf(64, 'NASŁUCH CZASU (Wi-Fi za %u:%02u)', syncMin(tel), syncSec(tel));
+    drawText(ctx, 10, 44, line, 1, COL.CYAN);
+  } else {
+    drawNetLine(ctx, 10, 44, 310, ui, tel);
+  }
 
   for (let slot = 0; slot < ATS_ECZAS_VISIBLE_ROWS; ++slot) {
     const idx = ui.eczas_scroll + slot;
@@ -1391,7 +1544,11 @@ function renderEczasTabScreen(ctx, ui, tel) {
           : item === ECZAS.USB_AUDIO ? ui.usb_audio_on : ui.speaker_on;
       drawCheckbox(ctx, 10, ry + 3, checked, sel);
       drawText(ctx, 28, ry + 4, eczasTabLabelPl(item), 1, sel ? COL.TEXT : COL.MUTED);
-      drawTextRight(ctx, 304, ry + 4, checked ? 'WŁ' : 'WYŁ', 1, checked ? COL.GREEN : COL.MUTED);
+      if (item === ECZAS.HTTP_WIFI && checked && tel.wifi_sync_window) {
+        drawTextRight(ctx, 304, ry + 4, 'NASŁUCH', 1, COL.CYAN);
+      } else {
+        drawTextRight(ctx, 304, ry + 4, checked ? 'WŁ' : 'WYŁ', 1, checked ? COL.GREEN : COL.MUTED);
+      }
     } else {
       const ico = item === ECZAS.BACK ? '←' : '→';
       drawText(ctx, 12, ry + 4, ico, 1, COL.CYAN);
@@ -1469,7 +1626,8 @@ function renderMenuScreen(ctx, ui, tel) {
     drawText(ctx, 8, 152, 'EDYCJA: Obrót = zmiana | Klik = OK', 1, COL.AMBER);
   } else if (ui.wifi_on || tel.wifi_state !== WIFI.OFF) {
     const netLine = formatWifiSummary(64, ui, tel);
-    const nc = tel.wifi_state === WIFI.CONNECTED ? COL.GREEN : tel.wifi_state === WIFI.AP ? COL.PURPLE : COL.AMBER;
+    const nc = tel.wifi_sync_window ? COL.CYAN
+      : tel.wifi_state === WIFI.CONNECTED ? COL.GREEN : tel.wifi_state === WIFI.AP ? COL.PURPLE : COL.AMBER;
     drawText(ctx, 8, 152, netLine, 1, nc);
   } else {
     drawText(ctx, 8, 152, 'Klik: otwórz/zaznacz | Długi: powrót', 1, COL.MUTED);

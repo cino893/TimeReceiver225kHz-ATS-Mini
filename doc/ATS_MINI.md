@@ -107,11 +107,37 @@ Dołączona do radia teleskopowa antena VHF/FM ma słabą skuteczność na falac
 
 Aby uniknąć niespodzianek podczas pracy z fizycznym radiem ATS-Mini V4:
 
-1. **Współdzielenie `ADC2 (IO11)` z radiem Wi-Fi:** w `ESP32-S3` wszystkie piny `ADC1` na płytce ATS-Mini V4 są już zajęte (enkoder, LCD, pomiar baterii `IO4`), więc modyfikacja audio korzysta z `IO11 (ADC2_CH0)` próbkowanego sprzętowym timerem **RTC oneshot ISR @ 8 kS/s** (co omija brak obsługi DMA dla ADC2 w ESP-IDF 5.5 oraz erratę `ADC-183`). Po włączeniu **Wi-Fi** dekoder `ADC2` jest automatycznie wstrzymywany (a po `WIFI OFF` wznawiany z pełnym resetem bazy czasu i demodulatora). Podczas pracy Wi-Fi serwer **NTP** działa na podtrzymaniu kwarcowym z uczciwą dyspersją RFC 5905 (`5 ms + 20 ppm × wiek`), a po 1 godzinie bez świeżej ramki przechodzi w `Stratum 16 / LI=3`. Strumień `/radio.wav` zwraca na ATS-Mini V4 uczciwy status **HTTP 503** (słuchaj radia przez głośnik/słuchawki SI4732 albo przez USB Audio przy wyłączonym Wi-Fi).
+1. **Współdzielenie `ADC2 (IO11)` z radiem Wi-Fi:** w `ESP32-S3` wszystkie piny `ADC1` na płytce ATS-Mini V4 są już zajęte (enkoder, LCD, pomiar baterii `IO4`), więc modyfikacja audio korzysta z `IO11 (ADC2_CH0)` próbkowanego sprzętowym timerem **RTC oneshot ISR @ 8 kS/s** (co omija brak obsługi DMA dla ADC2 w ESP-IDF 5.5 oraz erratę `ADC-183`). Po włączeniu **Wi-Fi** dekoder `ADC2` jest automatycznie wstrzymywany (a po `WIFI OFF` wznawiany z pełnym resetem bazy czasu i demodulatora). Podczas pracy Wi-Fi serwer **NTP** działa na podtrzymaniu kwarcowym z uczciwą dyspersją RFC 5905 (`5 ms + 20 ppm × wiek`), a po 1 godzinie bez świeżej ramki przechodzi w `Stratum 16 / LI=3` — dlatego firmware **co godzinę automatycznie otwiera 3-minutowe okno nasłuchu czasu `xx:57:00 – xx:00:00`** (patrz punkt **4c** poniżej), dzięki któremu NTP Stratum 1 pozostaje stale zsynchronizowany. Strumień `/radio.wav` zwraca na ATS-Mini V4 uczciwy status **HTTP 503** (słuchaj radia przez głośnik/słuchawki SI4732 albo przez USB Audio przy wyłączonym Wi-Fi).
 2. **Brak wyprowadzeń 1PPS / NMEA UART1:** kieszonkowa obudowa ATS-Mini V4 nie ma wolnych pinów na sprzętowe wyjście `1PPS` i `UART1 NMEA` (te funkcje są dostępne na autorskiej płytce **XIAO ESP32-S3**).
 3. **Wyciszony głośnik i stały poziom `RX_VOLUME` w trybie e-CzasPL:** w trybie **`e-CzasPL 225` (SSB)** firmware automatycznie utrzymuje stały, skalibrowany poziom wyjściowy SI4732 **`RX_VOLUME = 58/63`** (dzięki czemu ściszanie radia nie głodzi wejścia `IO11` ADC!) oraz domyślnie **wyłącza wbudowany głośnik (`AMP_EN = IO10 = 0`)**, aby uniknąć zakłóceń zasilania i RF podczas dekodowania fazy. W każdej chwili możesz ponownie włączyć głośnik w menu (`Głośnik wewnętrzny`) lub komendą `SPK ON`.
 4. **Ciche podświetlenie LCD (`31,25 kHz`):** częstotliwość PWM podświetlenia LCD została ustawiona na **`31,25 kHz`** (najbliższe harmoniczne to `218,75 kHz` i `250,00 kHz` — ponad `6 kHz` od nośnej `225,000 kHz`), eliminując zakłócenia współkanałowe od przetwornicy/PWM.
 5. **Filtr szumów `DNR` działa w torze cyfrowym (USB/PCM):** włączenie opcji **`Filtr szumów USB` / `Odszumianie (USB/PCM)`** filtruje impulsowe trzaski w strumieniu cyfrowym `USB Audio (AUD)` (nie zmienia analogowego toru głośnika wewnętrznego SI4732).
+
+## 4c. Automatyczne 3-minutowe okno nasłuchu czasu przed pełną godziną (`xx:57:00 – xx:00:00`)
+
+Gdy na ATS-Mini V4 zaznaczysz **`[✓] Serwer HTTP + Wi-Fi`**, możesz zostawić Wi-Fi, panel WWW i serwer NTP włączone na stałe — odbiornik sam dba o świeży czas atomowy:
+
+1. **Co godzinę o `xx:57:00`** (3 minuty przed pełną godziną) firmware automatycznie **wstrzymuje Wi-Fi oraz serwer HTTP/NTP** i wznawia próbkowanie **`ADC2 (IO11)`**, aby nasłuchiwać świeżej ramki **e-CzasPL 225 kHz** (to ten sam bezpieczny mechanizm pauzy/wznowienia z resetem bazy czasu i demodulatora co przy ręcznym `WIFI OFF`).
+2. Na ekranie LCD widać wtedy pigułkę **`NASŁUCH`** (błękitna z bursztynową ramką) i odliczanie do powrotu Wi-Fi:
+   - `ZEGAR ATOMOWY`: linia sieci **`NASŁUCH CZASU 225 kHz (Wi-Fi za 2:45)`**, a w górnym pasku **`za 2:45`**,
+   - `PR JEDYNKA 225 kHz`: kafelek **`NASŁUCH CZASU`** / **`Wi-Fi za 2:45`**,
+   - `STROJENIE ANTENY`: wejście `IO11` jest aktywne — status **`NASŁUCH CZASU 55%`** (zamiast `WSTRZ. (Wi-Fi)`),
+   - `ZAKŁADKA e-CzasPL`: **`NASŁUCH CZASU (Wi-Fi za 2:45)`**, a checkbox **`[✓] Serwer HTTP + Wi-Fi`** pozostaje zaznaczony (stan `NASŁUCH`).
+3. **Wi-Fi + HTTP/NTP wracają automatycznie**, gdy tylko zostanie zdekodowana **nowa zweryfikowana ramka (CRC OK)** — np. już o `14:58:20` (w tej samej godzinie okno nie otworzy się ponownie) — albo najpóźniej o **`xx:00:00`**. Wi-Fi nigdy nie jest wyłączone dłużej niż **3 minuty**, nawet bez sygnału radiowego.
+4. Gdy Wi-Fi pracuje normalnie, linia sieci na ekranach `ZEGAR ATOMOWY` i `ZAKŁADKA e-CzasPL` pokazuje przypomnienie **`Synchr. :57`** (wyświetlane tylko wtedy, gdy mieści się bez nachodzenia na adres IP).
+5. Jeśli włączysz Wi-Fi w trakcie slotu (np. o `14:58:10`), a ostatnia ramka jest świeża (`< 180 s`), Wi-Fi zostaje włączone od razu, a nasłuch nastąpi o `15:57:00`. Bez świeżej ramki okno startuje natychmiast i trwa do `15:00:00`.
+6. **Bez znanego czasu** (jeszcze żadnej ramki) 3-minutowe okno otwiera się po każdych **57 minutach** ciągłej pracy Wi-Fi, więc odbiornik nigdy nie zostaje trwale niezsynchronizowany.
+7. Ręczne wyłączenie Wi-Fi (`[ ]` lub `WIFI OFF`) w trakcie okna anuluje je — Wi-Fi zostaje wyłączone, a `ADC2` pracuje dalej. `WIFI ON` / `WIFI SET` w trakcie okna kończą je i od razu uruchamiają Wi-Fi.
+8. Stan okna widać też w linii telemetrii (`ATS ... sync_win=1 sync_rem=165`), w logu USB (`INF SYNC window start/end`) oraz w `/api/status` (`"auto_sync":true,"sync_window_min":57,"sync_window_dur_s":180`).
+
+Wi-Fi nadal jest **domyślnie WYŁĄCZONE przy każdym starcie** — okno nasłuchu działa wyłącznie wtedy, gdy sam włączysz serwer.
+
+## 4d. Nazwa urządzenia w sieci (`eczas-ats-mini-serwer`)
+
+- ATS-Mini V4 przedstawia się w sieci jako **`eczas-ats-mini-serwer`**: firmware wywołuje `esp_netif_set_hostname()` na interfejsie STA/AP zaraz po jego utworzeniu (przed startem klienta DHCP), więc router widzi tę nazwę w opcji DHCP 12 (lista klientów, często też `eczas-ats-mini-serwer.lan`).
+- Bez zapisanej sieci (`WIFI SET`) radio uruchamia własny punkt dostępowy o tej samej nazwie: **`AP: eczas-ats-mini-serwer  192.168.4.1`** (widoczne na LCD).
+- Nazwa jest widoczna w tytule i nagłówku panelu WWW (`/`), w `/api/status` (`"hostname":"eczas-ats-mini-serwer"`) oraz w linii `NET ... host=eczas-ats-mini-serwer ssid=...`.
+- Zaawansowani mogą zmienić nazwę w `menuconfig` (`CONFIG_ECZAS_HOSTNAME`, `CONFIG_ECZAS_WIFI_AP_SSID`); płytka XIAO domyślnie używa `eczas-225khz-serwer` (SoftAP `eCzas-225kHz`).
 
 ---
 
@@ -121,19 +147,19 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
 
 ### Cztery główne ekrany + zakładka `e-CzasPL`
 1. **Ekran 1 — `ZEGAR ATOMOWY` (domyślny ekran główny):**
-   - Pasek górny: tryb (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), pigułka synchronizacji (`SYNCHR.` / `ODBIÓR` / `SZUKAM` / `Wi-Fi WŁ`), znacznik `Wi-Fi` i graficzna ikona baterii z procentami.
+   - Pasek górny: tryb (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), pigułka synchronizacji (`SYNCHR.` / `ODBIÓR` / `SZUKAM` / `Wi-Fi WŁ` / `NASŁUCH`), znacznik `Wi-Fi` (w oknie nasłuchu odliczanie `za 2:45`) i graficzna ikona baterii z procentami.
    - Centrum: wielki zegar `HH:MM:SS`, polski dzień tygodnia i data (`Poniedziałek 01.12.2026 CET/CEST`) oraz płynny pasek 60 sekund.
-   - Pasek sygnału i sieci: na żywo `CNR (dB)` + `SI4732 RSSI / SNR` oraz linia sieci (`Wi-Fi: WYŁ (Menu → włącz)` albo po włączeniu `Wi-Fi: 192.168.x.x  NTP/WWW` / `AP: eCzas-225kHz  192.168.4.1`).
+   - Pasek sygnału i sieci: na żywo `CNR (dB)` + `SI4732 RSSI / SNR` oraz linia sieci (`Serwer HTTP/Wi-Fi: WYŁ (Menu → włącz)` albo po włączeniu `HTTP/NTP: 192.168.x.x` + `Synchr. :57` / `AP: eczas-ats-mini-serwer  192.168.4.1`, a w oknie nasłuchu `NASŁUCH CZASU 225 kHz (Wi-Fi za 2:45)`).
    - Stopka: szybki podgląd `Głośn.` i `BFO` oraz podpowiedź `Klik: Menu | Długi: Ekran`.
 2. **Ekran 2 — `PR JEDYNKA 225 kHz` (Polskie Radio Jedynka AM i streaming):**
    - Duży odczyt stacji (`PR JEDYNKA  225 kHz AM` lub bieżąca częstotliwość LW), szeroki graficzny S-meter (`RSSI dBµV` + `SNR dB`) oraz 4 kafelki stanu (`Głośnik` + `Głośność`, `Odszumianie DNR`, `Audio USB`, `Serwer WWW/Radio` z adresem `http://<ip>/radio.wav`).
 3. **Ekran 3 — `STROJENIE ANTENY` (ustawianie pręta ferrytowego i test lutu `IO11`):**
-   - Szerokie kolorowe paski `Jakość e-CzasPL (CNR)`, `Wejście ADC (IO11)` z natychmiastowym statusem (`SYGNAŁ OK` / `SŁABY` / `BRAK IO11` / `WSTRZ. (Wi-Fi)`), `SI4732 RSSI / SNR`, `BFO` oraz status patcha SSB (`WGRANY` / `BRAK`).
+   - Szerokie kolorowe paski `Jakość e-CzasPL (CNR)`, `Wejście ADC (IO11)` z natychmiastowym statusem (`SYGNAŁ OK` / `SŁABY` / `BRAK IO11` / `WSTRZ. (Wi-Fi)` / `NASŁUCH CZASU` w oknie `xx:57`), `SI4732 RSSI / SNR`, `BFO` oraz status patcha SSB (`WGRANY` / `BRAK`).
 4. **Ekran 4 — `MENU PROJEKTU` + dedykowana `ZAKŁADKA e-CzasPL` (przełączniki checkbox `[✓]` / `[ ]`):**
    - Pozycja nr 1 w menu to **`Zakładka e-CzasPL →`** — otwiera dedykowany panel projektu łączący:
      - **Kompaktowy podgląd na żywo e-CzasPL** (czas/synchronizacja, `CNR dB`, poziom `IO11 ADC %` oraz adres `HTTP / AP`),
      - **Graficzne checkboxy `[✓]` / `[ ]` przełączane 1 kliknięciem enkodera** (wszystkie opcje sieciowe i DSP są **domyślnie WYŁĄCZONE `[ ]`** przy starcie!):
-       - `[ ]` **`Serwer HTTP + Wi-Fi`** — jednym kliknięciem włącza/wyłącza Wi-Fi + panel WWW (`/`) + serwer czasu NTP (`UDP:123`), bezpiecznie wstrzymując i wznawiając `ADC2`!
+       - `[ ]` **`Serwer HTTP + Wi-Fi`** — jednym kliknięciem włącza/wyłącza Wi-Fi + panel WWW (`/`) + serwer czasu NTP (`UDP:123`), bezpiecznie wstrzymując i wznawiając `ADC2`; przy włączonym serwerze co godzinę o `xx:57` automatycznie nasłuchuje czasu (do 3 min, stan `NASŁUCH`)!
        - `[ ]` **`Odszumianie (USB/PCM)`** — włącza/wyłącza filtr redukcji szumów impulsowych w strumieniu cyfrowym USB/PCM,
        - `[ ]` **`Audio przez USB`** — włącza/wyłącza strumień audio `AUD` (8 kS/s) przez USB-C do Web Monitora,
        - `[✓]` **`Głośnik wewnętrzny`** — włącza/wyłącza wzmacniacz `AMP_EN (IO10)` *(w trybie `e-CzasPL` domyślnie WYŁ dla najniższych zakłóceń RF)*,
@@ -174,7 +200,7 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
 
 | Komenda | Działanie |
 | --- | --- |
-| `ATS` | Wypisuje linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... vol=... spk=... bl=... rot=0\|180 vbat=... pct=... patch=... panel=... adc=... wifi_pause=...` |
+| `ATS` | Wypisuje linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... vol=... spk=... bl=... rot=0\|180 vbat=... pct=... patch=... panel=... adc=... wifi_pause=... sync_win=0\|1 sync_rem=<s>` |
 | `RADIO AM` | Tryb Polskie Radio Jedynka `225 kHz AM` (działa bez patcha SSB) |
 | `RADIO ECZAS` | Tryb zegara atomowego e-CzasPL `224 kHz USB` (wymaga patcha SSB w NVS) |
 | `RADIO LW [kHz]` | Ręczne strojenie fal długich (`153..279 kHz`) |
@@ -197,7 +223,8 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
   3. Jeśli używasz **Wariantu A** (gniazdo 3,5 mm), upewnij się, że masz podłączone wszystkie 3 elementy pasywne (`C1 100 nF`, `R1 10 kΩ` do `+3V3`, `R2 10 kΩ` do `GND`) i że `SPK` lub tor słuchawkowy nie jest wyciszony.
 - **Ekran jest odwrócony lub ma dziwne kolory:** firmware automatycznie odczytuje identyfikator sterownika (`RDDID 0x04`) przy starcie i dobiera tablicę inicjalizacyjną dla **GC9307 (`0x009307`)**, **ST7789-HG (`0x858552`)** lub standardowego **ST7789V**. Typ wykrytego panelu widać na ekranie diagnostycznym oraz w linii `ATS ... panel=...`.
 - **Dlaczego po włączeniu `WIFI ON` zatrzymuje się dekoder e-CzasPL?**
-  W układzie **ESP32-S3** przetwornik **`ADC2`** (`IO11 / ADC2_CH0`) nie może sprzętowo pracować równocześnie z radiem Wi-Fi (wszystkie piny `ADC1` na ATS-Mini V4 są już zajęte przez enkoder, LCD i baterię). Dlatego po wydaniu `WIFI ON` firmware bezpiecznie wstrzymuje `ADC2` (na LCD widać `Wi-Fi WŁ`), a po `WIFI OFF` automatycznie wznawia próbkowanie **`8 kS/s` (RTC oneshot ISR)** na `IO11` wraz z czystym resetem bazy czasu i demodulatora.
+  W układzie **ESP32-S3** przetwornik **`ADC2`** (`IO11 / ADC2_CH0`) nie może sprzętowo pracować równocześnie z radiem Wi-Fi (wszystkie piny `ADC1` na ATS-Mini V4 są już zajęte przez enkoder, LCD i baterię). Dlatego po wydaniu `WIFI ON` firmware bezpiecznie wstrzymuje `ADC2` (na LCD widać `Wi-Fi WŁ`), a po `WIFI OFF` automatycznie wznawia próbkowanie **`8 kS/s` (RTC oneshot ISR)** na `IO11` wraz z czystym resetem bazy czasu i demodulatora. Nie musisz jednak wyłączać Wi-Fi, aby zegar był aktualny: co godzinę o **`xx:57:00`** odbiornik sam na maks. 3 minuty wstrzymuje Wi-Fi i nasłuchuje ramki e-CzasPL (`NASŁUCH CZASU`), po czym wznawia serwer HTTP/NTP.
+- **Router pokazuje nieznane urządzenie `espressif`:** od wersji `v2.1.2` ATS-Mini V4 zgłasza się w DHCP jako **`eczas-ats-mini-serwer`** (a własny punkt dostępowy ma tę samą nazwę). Jeśli nadal widzisz starą nazwę, wgraj najnowszy firmware i ponownie włącz Wi-Fi.
 - **Słaby odbiór 225 kHz (RSSI < 20 dBµV):** antena teleskopowa słabo odbiera fale długie — podłącz prostą antenę ferrytową na SMA (sekcja 4) i odsuń radio od zasilacza laptopa/monitora.
 
 ---

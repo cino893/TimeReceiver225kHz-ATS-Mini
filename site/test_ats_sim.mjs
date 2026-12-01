@@ -422,9 +422,114 @@ test('rgb565ToImageData: 5/6-bit expansion, 180° rotation and backlight dimming
   }
 });
 
+/* ------------------------------- hourly xx:57 time-listen window scheduler */
+
+const NONE_AGE = sim.ATS_SYNC_FIX_AGE_NONE;
+const E = sim.SYNC_EV;
+// [wifi_user_on, has_time, minute, second, mono_s, fix_seq, fix_age_s] -> [ev, active, rem_s]
+const T0 = 1820;
+const T1 = T0 + 3600;
+const SCHED_SCRIPT = [
+  'init',
+  [[0, 1, 57, 0, 100, 1000, 9999], [E.NONE, 0, 0], 'Wi-Fi OFF: never fires'],
+  [[1, 1, 30, 0, 200, 1000, 1800], [E.NONE, 0, 0], '14:30 Wi-Fi ON'],
+  [[1, 1, 56, 59, 1819, 1000, 3419], [E.NONE, 0, 0], '14:56:59'],
+  [[1, 1, 57, 0, T0, 1000, 3420], [E.ENTER, 1, 180], 'entry at 14:57:00'],
+  [[1, 1, 57, 15, T0 + 15, 1000, 3435], [E.NONE, 1, 165], 'countdown 2:45'],
+  [[1, 1, 59, 0, T0 + 120, 1000, 3540], [E.NONE, 1, 60], 'countdown 1:00'],
+  [[1, 1, 59, 59, T0 + 179, 1000, 3599], [E.NONE, 1, 1], 'countdown 0:01'],
+  [[1, 1, 0, 0, T0 + 180, 1000, 3600], [E.EXIT_TIMEOUT, 0, 0], 'timeout at 15:00:00'],
+  [[1, 1, 0, 1, T0 + 181, 1000, 3601], [E.NONE, 0, 0], '15:00:01 Wi-Fi online'],
+  [[1, 1, 57, 0, T1, 1000, 7020], [E.ENTER, 1, 180], 'entry at 15:57:00'],
+  [[1, 1, 58, 20, T1 + 80, 8100, 0], [E.EXIT_FIX, 0, 0], 'fresh fix at 15:58:20 -> early exit'],
+  [[1, 1, 58, 30, T1 + 90, 8100, 10], [E.NONE, 0, 0], 'no re-entry at 15:58:30'],
+  [[1, 1, 59, 59, T1 + 179, 8100, 99], [E.NONE, 0, 0], 'no re-entry at 15:59:59'],
+  [[1, 1, 57, 0, T1 + 3600, 8100, 3520], [E.ENTER, 1, 180], 'next hour 16:57:00'],
+  [[0, 1, 57, 30, T1 + 3630, 8100, 3550], [E.CANCEL, 0, 0], 'manual Wi-Fi OFF cancels'],
+  [[0, 1, 58, 0, T1 + 3660, 8100, 3580], [E.NONE, 0, 0], 'stays OFF'],
+  'init',
+  [[1, 1, 58, 10, 5000, 77, 40], [E.NONE, 0, 0], 'grace: Wi-Fi ON at 14:58:10 with 40 s old fix'],
+  [[1, 1, 59, 30, 5080, 77, 120], [E.NONE, 0, 0], 'grace holds until the hour'],
+  [[1, 1, 57, 0, 8330, 77, 3370], [E.ENTER, 1, 180], 'grace: next window 15:57:00'],
+  'init',
+  [[1, 1, 58, 10, 9000, 77, 600], [E.ENTER, 1, 110], 'Wi-Fi ON at 14:58:10 without fresh fix'],
+  [[1, 1, 0, 0, 9110, 77, 710], [E.EXIT_TIMEOUT, 0, 0], 'exit at 15:00:00'],
+  'init',
+  [[1, 1, 59, 50, 9500, 77, 900], [E.NONE, 0, 0], '14:59:50: too short to decode a frame'],
+  'init',
+  [[1, 0, 0, 0, 10, 0, NONE_AGE], [E.NONE, 0, 0], 'no time: Wi-Fi ON'],
+  [[1, 0, 0, 0, 3429, 0, NONE_AGE], [E.NONE, 0, 0], 'no time: 3419 s'],
+  [[1, 0, 0, 0, 3430, 0, NONE_AGE], [E.ENTER, 1, 180], 'no time: 57 min fallback window'],
+  [[1, 0, 0, 0, 3530, 0, NONE_AGE], [E.NONE, 1, 80], 'fallback countdown'],
+  [[1, 0, 0, 0, 3610, 0, NONE_AGE], [E.EXIT_TIMEOUT, 0, 0], 'fallback 180 s budget'],
+  [[1, 0, 0, 0, 7029, 0, NONE_AGE], [E.NONE, 0, 0], 'next fallback not yet'],
+  [[1, 0, 0, 0, 7030, 0, NONE_AGE], [E.ENTER, 1, 180], 'next fallback after 57 min'],
+  [[1, 1, 13, 7, 7060, 55, 1], [E.EXIT_FIX, 0, 0], 'first fix ends the fallback window'],
+];
+
+function runSchedJs(script) {
+  let s = sim.createSyncSched();
+  const out = [];
+  for (const step of script) {
+    if (step === 'init') {
+      s = sim.createSyncSched();
+      continue;
+    }
+    const [u, h, m, sec, mono, seq, age] = step[0];
+    const ev = sim.syncSchedStep(s, {
+      wifi_user_on: !!u, has_time: !!h, minute: m, second: sec, mono_s: mono, fix_seq: seq, fix_age_s: age,
+    });
+    out.push({ line: `sched ev=${ev} active=${s.active ? 1 : 0} rem=${s.rem_s} by_clock=${s.by_clock ? 1 : 0}`, ev, s: { ...s }, step });
+  }
+  return out;
+}
+
+test('xx:57 scheduler: entry, countdown, fix/timeout exit, grace, fallback, cancel', () => {
+  for (const r of runSchedJs(SCHED_SCRIPT)) {
+    const [ev, active, rem] = r.step[1];
+    assert.deepEqual([r.ev, r.s.active ? 1 : 0, r.s.rem_s], [ev, active, rem], r.step[2]);
+  }
+  const hdr = readSrc('ats_mini_ui.h');
+  const def = (name) => Number(hdr.match(new RegExp(`#define ${name}\\s+(\\d+)u`))[1]);
+  assert.equal(sim.ATS_SYNC_WIN_START_MIN, def('ATS_SYNC_WIN_START_MIN'));
+  assert.equal(sim.ATS_SYNC_WIN_DUR_S, def('ATS_SYNC_WIN_DUR_S'));
+  assert.equal(sim.ATS_SYNC_UNSYNCED_RUN_S, def('ATS_SYNC_UNSYNCED_RUN_S'));
+  assert.equal(sim.ATS_SYNC_FRESH_FIX_S, def('ATS_SYNC_FRESH_FIX_S'));
+  assert.equal(sim.ATS_SYNC_MIN_ENTRY_S, def('ATS_SYNC_MIN_ENTRY_S'));
+  assert.equal(hdr.match(/#define ATS_DEFAULT_HOSTNAME\s+"([^"]+)"/)[1], sim.ATS_DEFAULT_HOSTNAME);
+  assert.equal(sim.ATS_DEFAULT_HOSTNAME, 'eczas-ats-mini-serwer');
+  for (const [k, v] of Object.entries(E)) {
+    assert.equal(v, Number(hdr.match(new RegExp(`ATS_SYNC_EV_${k}\\s*=\\s*(\\d+)`))[1]), `ATS_SYNC_EV_${k}`);
+  }
+});
+
+test('sync window LCD texts fit 320×170 and telemetry line exposes sync_win/sync_rem', () => {
+  const w = (s) => sim.fontMeasurePx(s, 1);
+  assert.equal(w('NASŁUCH CZASU 225 kHz (Wi-Fi za 2:45)'), 221);
+  assert.ok(12 + w('NASŁUCH CZASU 225 kHz (Wi-Fi za 3:00)') <= 306, 'Zegar Atomowy net line');
+  assert.ok(10 + w('NASŁUCH CZASU (Wi-Fi za 3:00)') <= 310, 'Zakładka e-CzasPL header');
+  assert.ok(169 + w('NASŁUCH CZASU') <= 312 && 169 + w('Wi-Fi za 3:00') <= 312, 'PR Jedynka tile');
+  assert.ok(w('NASŁUCH') <= 66, 'header pill');
+  assert.ok(185 + w('za 3:00') <= 237, 'header Wi-Fi pill');
+  assert.ok(312 - w('NASŁUCH CZASU 100%') > 8 + w('Wejście ADC (IO11)'), 'antenna badge');
+  assert.equal(w(`AP: ${sim.ATS_DEFAULT_HOSTNAME}  192.168.4.1`), 227);
+
+  const ui = createSimState();
+  ui.wifi_on = true;
+  const tel = {
+    ...syncTelemetry(), wifi_sync_window: true, wifi_sync_auto: true, wifi_sync_rem_s: 165, wifi_state: WIFI.OFF,
+  };
+  const line = sim.formatTelemetryLine(ui, tel);
+  assert.match(line, / panel=ST7789 sync_win=1 sync_rem=165$/);
+  const f = renderFrameRgb565(ui, tel);
+  assert.equal(f[3 * ATS_LCD_W + 93], COL.AMBER, 'NASŁUCH pill amber frame');
+  assert.equal(f[5 * ATS_LCD_W + 95], COL.CYAN, 'NASŁUCH pill cyan body');
+});
+
 /* ------------------------------------------- C-vs-JS pixel parity proof */
 
 const SYNC_TEL = syncTelemetry();
+const SYNC_WIN = { wifi_sync_window: true, wifi_sync_auto: true, wifi_paused_adc: false, wifi_state: WIFI.OFF, wifi_ip: '', ntp_active: false };
 
 function sc(name, { ui = {}, tel = {}, ops = [], base = SYNC_TEL } = {}) {
   return { name, ui, tel: { ...base, ...tel }, ops };
@@ -493,7 +598,7 @@ const PARITY_SCENARIOS = [
   sc('menu_rotation_encoder_toggled', { ops: [SHORT, ...rots(10), SHORT, rot(1), SHORT] }),
   sc('menu_scrolled_back_item', { ops: [SHORT, ...rots(20)] }),
   sc('menu_footer_wifi_connected', { ui: { wifi_on: true }, tel: { wifi_state: WIFI.CONNECTED, wifi_ip: '192.168.1.42' }, ops: [SHORT, ...rots(3)] }),
-  sc('menu_footer_wifi_ap', { tel: { wifi_state: WIFI.AP, wifi_ssid: 'eCzas-225kHz', wifi_ip: '192.168.4.1' }, ops: [SHORT] }),
+  sc('menu_footer_wifi_ap', { tel: { wifi_state: WIFI.AP, wifi_ssid: sim.ATS_DEFAULT_HOSTNAME, wifi_ip: '192.168.4.1' }, ops: [SHORT] }),
   sc('menu_back_to_antenna', { ops: [LONG, LONG, SHORT, ...rots(20), SHORT] }),
   sc('menu_long_press_back', { ops: [LONG, SHORT, rot(2), LONG] }),
   sc('eczas_tab_open', { ui: { mode: MODE.ECZAS_SSB, speaker_on: false }, ops: [SHORT, SHORT] }),
@@ -510,6 +615,65 @@ const PARITY_SCENARIOS = [
   sc('live_cycle_wrap_clock_volume', { ops: [LONG, LONG, LONG, ...rots(5, -1)] }),
   sc('rotate_180_flag', { ui: { rotate_180: true, backlight_pct: 30, enc_half_step: true } }),
   sc('menu_after_take_actions', { ops: [['take'], SHORT, ...rots(6), SHORT, rot(1)] }),
+  // xx:57 time-listen window: Wi-Fi paused, ADC2 (IO11) live, countdown to Wi-Fi resume
+  sc('clock_sync_window_listen', {
+    ui: { mode: MODE.ECZAS_SSB, wifi_on: true },
+    tel: { ...SYNC_WIN, hour: 14, minute: 57, second: 15, wifi_sync_rem_s: 165 },
+  }),
+  sc('clock_sync_window_full_3min_no_fix', {
+    ui: { mode: MODE.ECZAS_SSB, wifi_on: true },
+    tel: { ...SYNC_WIN, fix_ok: false, frame_sync: true, hour: 9, minute: 57, second: 0, wifi_sync_rem_s: 180, cnr_db: 6.5 },
+  }),
+  sc('clock_sync_window_unsynced_fallback', {
+    ui: { mode: MODE.ECZAS_SSB, wifi_on: true },
+    tel: { ...SYNC_WIN, has_time: false, fix_ok: false, frame_sync: false, wifi_sync_rem_s: 7, cnr_db: 1.5 },
+  }),
+  sc('radio_sync_window', {
+    ui: { view: VIEW.RADIO, wifi_on: true },
+    tel: { ...SYNC_WIN, minute: 58, second: 59, wifi_sync_rem_s: 61, rssi_dbuv: 51 },
+  }),
+  sc('antenna_sync_window_io11_live', {
+    ui: { view: VIEW.ANTENNA, mode: MODE.ECZAS_SSB, wifi_on: true },
+    tel: { ...SYNC_WIN, minute: 59, second: 30, wifi_sync_rem_s: 30, adc_rms_pct: 47 },
+  }),
+  sc('eczas_tab_sync_window', {
+    ui: { mode: MODE.ECZAS_SSB, wifi_on: true, speaker_on: false },
+    tel: { ...SYNC_WIN, minute: 57, second: 15, wifi_sync_rem_s: 165 },
+    ops: [SHORT, SHORT],
+  }),
+  sc('menu_footer_sync_window', {
+    ui: { wifi_on: true },
+    tel: { ...SYNC_WIN, wifi_sync_rem_s: 100 },
+    ops: [SHORT, ...rots(2)],
+  }),
+  // Wi-Fi running: "Synchr. :57" hint (shown only when it fits without overlap)
+  sc('clock_wifi_synchr57_hint', {
+    ui: { mode: MODE.ECZAS_SSB, wifi_on: true },
+    tel: { wifi_paused_adc: true, wifi_state: WIFI.CONNECTED, wifi_ip: '192.168.178.254', ntp_active: true, wifi_sync_auto: true },
+  }),
+  sc('clock_wifi_connecting_synchr57', {
+    ui: { mode: MODE.ECZAS_SSB, wifi_on: true },
+    tel: { wifi_paused_adc: true, wifi_state: WIFI.CONNECTING, wifi_sync_auto: true },
+  }),
+  sc('eczas_tab_synchr57_hint', {
+    ui: { mode: MODE.ECZAS_SSB, wifi_on: true, speaker_on: false },
+    tel: { wifi_paused_adc: true, wifi_state: WIFI.CONNECTED, wifi_ip: '192.168.1.42', wifi_sync_auto: true },
+    ops: [SHORT, SHORT],
+  }),
+  // SoftAP: default network name eczas-ats-mini-serwer
+  sc('clock_ap_hostname_hint_hidden', {
+    ui: { mode: MODE.ECZAS_SSB, wifi_on: true },
+    tel: { wifi_paused_adc: true, wifi_state: WIFI.AP, wifi_ssid: sim.ATS_DEFAULT_HOSTNAME, wifi_ip: '192.168.4.1', wifi_sync_auto: true },
+  }),
+  sc('eczas_tab_ap_hostname', {
+    ui: { mode: MODE.ECZAS_SSB, wifi_on: true },
+    tel: { wifi_paused_adc: true, wifi_state: WIFI.AP, wifi_ssid: '', wifi_ip: '', wifi_sync_auto: true },
+    ops: [SHORT, SHORT],
+  }),
+  sc('radio_ap_hostname', {
+    ui: { view: VIEW.RADIO, wifi_on: true },
+    tel: { wifi_paused_adc: true, wifi_state: WIFI.AP, wifi_ssid: sim.ATS_DEFAULT_HOSTNAME, wifi_ip: '192.168.4.1', wifi_sync_auto: true },
+  }),
 ];
 
 function encodeValue(v) {
@@ -605,7 +769,7 @@ test('C-vs-JS pixel parity: real firmware renderer == ats_sim.js on every pixel'
   fs.writeFileSync(path.join(outDir, 'scenarios.txt'), script);
   const r = spawnSync(harness.bin, [framesFile], { input: script, encoding: 'utf8', maxBuffer: 1 << 26 });
   assert.equal(r.status, 0, `harness failed (${r.status}): ${r.stderr}`);
-  const cStates = r.stdout.trim().split('\n').map((l) => l.trim());
+  const cStates = r.stdout.trim().split('\n').map((l) => l.trim()).filter((l) => l.startsWith('state '));
   const raw = fs.readFileSync(framesFile);
   assert.equal(raw.length, PARITY_SCENARIOS.length * N_PX * 2, 'frame count');
 
@@ -638,4 +802,39 @@ test('C-vs-JS pixel parity: real firmware renderer == ats_sim.js on every pixel'
   console.log(`${report.join('\n')}\n${summary}`);
   t.diagnostic(summary);
   assert.equal(totalMismatch, 0, summary);
+});
+
+test('C-vs-JS scheduler parity: ats_sync_sched_step() == syncSchedStep() on every step', (t) => {
+  const outDir = path.join(ROOT, 'ESP32', 'build', 'sim_parity');
+  fs.mkdirSync(outDir, { recursive: true });
+  const harness = locateOrBuildHarness(outDir);
+  if (!harness) {
+    if (process.env.ATS_SIM_REQUIRE_PARITY) assert.fail('No C compiler / ATS_SIM_C_BIN available but ATS_SIM_REQUIRE_PARITY is set');
+    t.skip('no C compiler on PATH');
+    return;
+  }
+  // Extra wrap-around / edge sequence on top of the documented script
+  const script = [
+    ...SCHED_SCRIPT,
+    'init',
+    [[1, 1, 57, 0, 0xfffffff0, 9, 5000]],
+    [[1, 1, 58, 0, 0x2c, 9, 5060]],
+    [[1, 1, 0, 0, 0xa4, 9, 5180]],
+    [[1, 1, 57, 59, 0x100000, 9, 7000]],
+    [[1, 1, 99, 99, 0x100001, 9, 7001]],
+    [[1, 0, 0, 0, 0x100002, 10, 0]],
+  ];
+  const lines = ['# scheduler parity'];
+  for (const step of script) {
+    lines.push(step === 'init' ? 'sched_init' : `sched ${step[0].join(' ')}`);
+  }
+  const r = spawnSync(harness.bin, [path.join(outDir, 'sched_unused.bin')], {
+    input: `${lines.join('\n')}\n`, encoding: 'utf8',
+  });
+  assert.equal(r.status, 0, `harness failed (${r.status}): ${r.stderr}`);
+  const cLines = r.stdout.trim().split('\n').map((l) => l.trim()).filter((l) => l.startsWith('sched '));
+  const jsLines = runSchedJs(script).map((x) => x.line);
+  assert.equal(cLines.length, jsLines.length);
+  assert.deepEqual(jsLines, cLines);
+  t.diagnostic(`C-vs-JS scheduler parity (${harness.how}): ${jsLines.length}/${cLines.length} steps identical`);
 });

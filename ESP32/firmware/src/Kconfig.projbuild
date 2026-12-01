@@ -67,8 +67,9 @@ config ECZAS_WIFI_SSID
     default ""
     help
         Optional default Wi-Fi network SSID used if no credentials are stored
-        in NVS. Leave empty to start in SoftAP mode (eCzas-225kHz) until
-        configured via `WIFI SET <ssid> <pass>`.
+        in NVS. Leave empty to start in SoftAP mode (ATS-Mini V4:
+        eczas-ats-mini-serwer, XIAO: eCzas-225kHz) until configured via
+        `WIFI SET <ssid> <pass>`.
 
 config ECZAS_WIFI_PASS
     string "Default Wi-Fi STA password (optional)"
@@ -77,9 +78,21 @@ config ECZAS_WIFI_PASS
         Optional default Wi-Fi STA password paired with ECZAS_WIFI_SSID.
 
 config ECZAS_WIFI_AP_SSID
-    string "SoftAP fallback SSID"
-    default "eCzas-225kHz"
+    string "SoftAP fallback SSID (empty = board default)"
+    default ""
     help
         SSID advertised when Wi-Fi is enabled without saved STA credentials.
+        Empty selects the board default: "eczas-ats-mini-serwer" on
+        ATS-Mini V4 and "eCzas-225kHz" on Seeed Studio XIAO ESP32-S3.
+
+config ECZAS_HOSTNAME
+    string "Device hostname (DHCP option 12, empty = board default)"
+    default ""
+    help
+        Network name set with esp_netif_set_hostname() on the STA/AP netif
+        before DHCP starts, so routers list the receiver by name. Empty or
+        invalid (RFC 1123: 1..32 chars of a-z, 0-9, '-') selects the board
+        default: "eczas-ats-mini-serwer" on ATS-Mini V4 and
+        "eczas-225khz-serwer" on Seeed Studio XIAO ESP32-S3.
 
 endmenu

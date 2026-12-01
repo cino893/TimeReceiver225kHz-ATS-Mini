@@ -55,6 +55,13 @@ static int g_cfg_audio_usb = 0; /* Opt-in only: ALWAYS OFF at boot */
 static int g_cfg_dnr = 0;       /* Opt-in only: ALWAYS OFF at boot */
 static int g_dcd_on;
 static int64_t g_last_wifi_sync_us;
+#ifdef BOARD_ATS_MINI_V4
+/* app_task only: user's [✓] Serwer HTTP + Wi-Fi choice (stays 1 during the xx:57 listen window). */
+static int g_wifi_user_on;
+static ats_sync_sched_t g_sync;
+static int64_t g_sync_poll_us;
+#define ATS_SYNC_EDGE_SLACK_US 400000LL
+#endif
 
 static const char *TAG = "eczas";
 
@@ -169,9 +176,9 @@ static void enq_stats(void *user, const eczas_demod_stats_t *stats)
     enq_or_drop(&ev);
 }
 
-/* 1 when the next scheduled edge is at least 50 ms ahead, or when
+/* 1 when the next scheduled edge is at least slack_us ahead, or when
  * nothing is scheduled. An edge that is already due is not slack. */
-static int app_slack_ge_50ms(void)
+static int app_slack_ge_us(int64_t slack_us)
 {
     int64_t now = eczas_hal_read_us();
     int64_t next = eczas_app_next_event_us(&g_app);
@@ -180,7 +187,12 @@ static int app_slack_ge_50ms(void)
         return 1;
     if (next <= now)
         return 0;
-    return (next - now) >= APP_EVT_SLACK_US;
+    return (next - now) >= slack_us;
+}
+
+static int app_slack_ge_50ms(void)
+{
+    return app_slack_ge_us(APP_EVT_SLACK_US);
 }
 
 /* Only call from app_task. Applies queued demod events while the next
@@ -289,7 +301,7 @@ static void sync_wifi_time_snapshot(int force)
                                    wui.ssid,
                                    wui.ntp_active != 0,
                                    wui.ntp_requests,
-                                   wifi_server_is_on() != 0,
+                                   (g_wifi_user_on != 0) || (wifi_server_is_on() != 0),
                                    upd.dnr != 0,
                                    upd.audio_usb != 0);
     }
@@ -297,11 +309,14 @@ static void sync_wifi_time_snapshot(int force)
 }
 
 #ifdef BOARD_ATS_MINI_V4
-/* C3 + M6: Single-owner ADC2 pause via dsp_task + full recovery if Wi-Fi fails to start. */
-static void ats_wifi_apply(int enable, const char *ssid, const char *pass)
+/* C3 + M6: Single-owner ADC2 pause via dsp_task + full recovery if Wi-Fi fails to start.
+ * Shared by user toggles and the xx:57 time-listen window. Returns 0 when the requested
+ * radio owner (Wi-Fi or ADC2) is active. */
+static int ats_wifi_hw(int enable, const char *ssid, const char *pass)
 {
+    int rc = 0;
+
     if (enable) {
-        int rc;
         (void)eczas_hal_request_adc_pause(1, 200);
         ats_mini_set_wifi_paused(true);
         rc = (ssid != NULL) ? wifi_server_set_credentials(ssid, pass)
@@ -316,8 +331,90 @@ static void ats_wifi_apply(int enable, const char *ssid, const char *pass)
         if (eczas_hal_request_adc_pause(0, 200) == 0)
             ats_mini_set_wifi_paused(false);
     }
+    return rc;
+}
+
+static void ats_sync_publish(void)
+{
+    ats_mini_set_sync_state(g_sync.active, g_sync.active ? g_sync.rem_s : 0u,
+                            g_wifi_user_on != 0);
+}
+
+/* User-level Wi-Fi switch (encoder checkbox, WIFI ON/OFF/SET). An explicit
+ * request always ends a running listen window. */
+static void ats_wifi_apply(int enable, const char *ssid, const char *pass)
+{
+    ats_sync_sched_abort(&g_sync, (uint32_t)(eczas_hal_read_us() / 1000000LL));
+    g_wifi_user_on = (ats_wifi_hw(enable, ssid, pass) == 0 && enable) ? 1 : 0;
+    ats_sync_publish();
     sync_wifi_time_snapshot(1);
     wifi_server_emit_status();
+}
+
+/* app_task, ~4 Hz: run the pure-C xx:57 scheduler on the e-CzasPL clock. */
+static void ats_sync_poll(void)
+{
+    int64_t now_local = eczas_hal_read_us();
+    int64_t posix_us;
+    int64_t posix_s;
+    ats_sync_input_t in;
+    ats_sync_event_t ev;
+    char line[96];
+
+    if (now_local - g_sync_poll_us < 250000LL)
+        return;
+    /* Starting/stopping Wi-Fi blocks app_task for a while: only do it with
+     * >= 400 ms until the next 1PPS / LED / NMEA edge (retried next loop). */
+    if (!app_slack_ge_us(ATS_SYNC_EDGE_SLACK_US))
+        return;
+    g_sync_poll_us = now_local;
+
+    memset(&in, 0, sizeof in);
+    posix_us = eczas_app_posix_us(&g_app, now_local);
+    posix_s = posix_us / 1000000LL;
+    in.wifi_user_on = g_wifi_user_on != 0;
+    in.has_time = posix_us > 1700000000000000LL;
+    /* CET/CEST are whole-hour offsets: UTC minute/second == local minute/second. */
+    in.minute = in.has_time ? (uint8_t)((posix_s % 3600LL) / 60LL) : 0u;
+    in.second = in.has_time ? (uint8_t)(posix_s % 60LL) : 0u;
+    in.mono_s = (uint32_t)(now_local / 1000000LL);
+    in.fix_seq = g_app.have_last ? (uint32_t)(g_app.last_posix_us / 1000000LL) : 0u;
+    in.fix_age_s = ATS_SYNC_FIX_AGE_NONE;
+    if (g_app.have_last && in.has_time && posix_s >= g_app.last_posix_us / 1000000LL) {
+        int64_t age = posix_s - g_app.last_posix_us / 1000000LL;
+        in.fix_age_s = age > 0xFFFFFFF0LL ? 0xFFFFFFF0u : (uint32_t)age;
+    }
+
+    ev = ats_sync_sched_step(&g_sync, &in);
+    switch (ev) {
+    case ATS_SYNC_EV_ENTER:
+        snprintf(line, sizeof line,
+                 "INF SYNC window start: Wi-Fi paused, ADC2 (IO11) listening %us\n",
+                 (unsigned)g_sync.rem_s);
+        (void)eczas_hal_diag_write_line(line);
+        (void)ats_wifi_hw(0, NULL, NULL);
+        break;
+    case ATS_SYNC_EV_EXIT_FIX:
+    case ATS_SYNC_EV_EXIT_TIMEOUT:
+        snprintf(line, sizeof line, "INF SYNC window end (%s): Wi-Fi + HTTP/NTP resume\n",
+                 ev == ATS_SYNC_EV_EXIT_FIX ? "fix" : "timeout");
+        (void)eczas_hal_diag_write_line(line);
+        if (ats_wifi_hw(1, NULL, NULL) != 0) {
+            g_wifi_user_on = 0;
+            (void)eczas_hal_diag_write_line("ERR SYNC Wi-Fi restart failed: Wi-Fi OFF\n");
+        }
+        break;
+    case ATS_SYNC_EV_CANCEL:
+    case ATS_SYNC_EV_NONE:
+    default:
+        break;
+    }
+    ats_sync_publish();
+    if (ev != ATS_SYNC_EV_NONE) {
+        sync_wifi_time_snapshot(1);
+        wifi_server_emit_status();
+        ats_mini_emit_telemetry();
+    }
 }
 
 static void poll_ats_board_requests(void)
@@ -622,6 +719,7 @@ static void app_task(void *arg)
         poll_usb_commands();
 #ifdef BOARD_ATS_MINI_V4
         poll_ats_board_requests();
+        ats_sync_poll();
 #endif
         sync_wifi_time_snapshot(0);
         report_evq_drops();

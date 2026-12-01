@@ -617,7 +617,7 @@ size_t ats_format_telemetry_line(char *out,
         out, out_cap,
         "ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u vol=%u spk=%d bl=%u rot=%u "
         "vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d wifi_pause=%d "
-        "wifi=%d dnr=%d aud=%d view=%s panel=%s",
+        "wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u",
         ats_mode_name(ui->mode),
         (unsigned)ats_ui_tuned_freq_khz(ui, tel->ssb_active),
         (int)ui->bfo_hz,
@@ -638,11 +638,119 @@ size_t ats_format_telemetry_line(char *out,
         ui->dnr_on ? 1 : 0,
         ui->usb_audio_on ? 1 : 0,
         ats_view_name(ui->view),
-        tel->panel_name[0] ? tel->panel_name : "NONE"
+        tel->panel_name[0] ? tel->panel_name : "NONE",
+        tel->wifi_sync_window ? 1 : 0,
+        (unsigned)tel->wifi_sync_rem_s
     );
     if (n < 0) {
         out[0] = '\0';
         return 0u;
     }
     return (size_t)n < out_cap ? (size_t)n : (out_cap - 1u);
+}
+
+void ats_sync_sched_init(ats_sync_sched_t *s)
+{
+    if (s != NULL) {
+        memset(s, 0, sizeof(*s));
+    }
+}
+
+static bool sync_mono_before(uint32_t a, uint32_t b)
+{
+    return (int32_t)(a - b) < 0;
+}
+
+static uint32_t sync_secs_to_hour(const ats_sync_input_t *in)
+{
+    uint32_t m = in->minute > 59u ? 59u : in->minute;
+    uint32_t sec = in->second > 59u ? 59u : in->second;
+    return (60u - m) * 60u - sec;
+}
+
+static ats_sync_event_t sync_leave(ats_sync_sched_t *s, uint32_t mono_s, ats_sync_event_t ev)
+{
+    /* A fix at e.g. 14:58:20 must not reopen the same 14:57 slot. */
+    s->slot_done_until_s = s->by_clock ? s->slot_end_mono_s : mono_s;
+    s->active = false;
+    s->rem_s = 0u;
+    s->run_since_mono_s = mono_s;
+    return ev;
+}
+
+void ats_sync_sched_abort(ats_sync_sched_t *s, uint32_t mono_s)
+{
+    if (s == NULL) {
+        return;
+    }
+    if (s->active) {
+        (void)sync_leave(s, mono_s, ATS_SYNC_EV_NONE);
+    }
+    s->run_since_mono_s = mono_s;
+}
+
+ats_sync_event_t ats_sync_sched_step(ats_sync_sched_t *s, const ats_sync_input_t *in)
+{
+    if (s == NULL || in == NULL) {
+        return ATS_SYNC_EV_NONE;
+    }
+    if (!in->wifi_user_on) {
+        bool was_active = s->active;
+        s->active = false;
+        s->rem_s = 0u;
+        s->prev_user_on = false;
+        return was_active ? ATS_SYNC_EV_CANCEL : ATS_SYNC_EV_NONE;
+    }
+
+    bool in_slot = in->has_time && in->minute >= ATS_SYNC_WIN_START_MIN && in->minute <= 59u;
+    if (!s->prev_user_on) {
+        s->prev_user_on = true;
+        s->run_since_mono_s = in->mono_s;
+        /* Wi-Fi switched on inside the slot right after a verified fix: keep Wi-Fi, wait for next hour. */
+        s->slot_done_until_s = (in_slot && in->fix_age_s < ATS_SYNC_FRESH_FIX_S)
+                                   ? in->mono_s + sync_secs_to_hour(in) : in->mono_s;
+    }
+
+    if (s->active) {
+        if (in->fix_seq != 0u && in->fix_seq != s->seq_at_start) {
+            return sync_leave(s, in->mono_s, ATS_SYNC_EV_EXIT_FIX);
+        }
+        uint32_t elapsed = in->mono_s - s->start_mono_s;
+        uint32_t rem = elapsed >= s->budget_s ? 0u : (uint32_t)s->budget_s - elapsed;
+        if (s->by_clock && in->has_time) {
+            uint32_t to_hour = in_slot ? sync_secs_to_hour(in) : 0u;
+            if (to_hour < rem) {
+                rem = to_hour;
+            }
+        }
+        s->rem_s = (uint16_t)rem;
+        if (rem == 0u) {
+            return sync_leave(s, in->mono_s, ATS_SYNC_EV_EXIT_TIMEOUT);
+        }
+        return ATS_SYNC_EV_NONE;
+    }
+
+    uint32_t budget;
+    if (in_slot && !sync_mono_before(in->mono_s, s->slot_done_until_s)) {
+        uint32_t to_hour = sync_secs_to_hour(in);
+        if (to_hour < ATS_SYNC_MIN_ENTRY_S) {
+            s->slot_done_until_s = in->mono_s + to_hour;
+            return ATS_SYNC_EV_NONE;
+        }
+        budget = to_hour > ATS_SYNC_WIN_DUR_S ? ATS_SYNC_WIN_DUR_S : to_hour;
+        s->by_clock = true;
+        s->slot_end_mono_s = in->mono_s + to_hour;
+    } else if (!in->has_time && (in->mono_s - s->run_since_mono_s) >= ATS_SYNC_UNSYNCED_RUN_S) {
+        budget = ATS_SYNC_WIN_DUR_S;
+        s->by_clock = false;
+        s->slot_end_mono_s = in->mono_s + budget;
+    } else {
+        return ATS_SYNC_EV_NONE;
+    }
+    s->active = true;
+    s->budget_s = (uint16_t)budget;
+    s->rem_s = (uint16_t)budget;
+    s->start_mono_s = in->mono_s;
+    s->seq_at_start = in->fix_seq;
+    return ATS_SYNC_EV_ENTER;
 }

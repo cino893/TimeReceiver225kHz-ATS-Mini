@@ -302,6 +302,21 @@ void ats_mini_set_wifi_paused(bool paused)
     }
 }
 
+void ats_mini_set_sync_state(bool window_active, uint16_t rem_s, bool auto_on)
+{
+    if (!s_lock) return;
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        if (s_tel.wifi_sync_window != window_active || s_tel.wifi_sync_rem_s != rem_s ||
+            s_tel.wifi_sync_auto != auto_on) {
+            s_tel.wifi_sync_window = window_active;
+            s_tel.wifi_sync_rem_s = rem_s;
+            s_tel.wifi_sync_auto = auto_on;
+            s_ui_redraw_req = true;
+        }
+        xSemaphoreGive(s_lock);
+    }
+}
+
 bool ats_mini_poll_ctrl_req(ats_board_ctrl_req_t *out)
 {
     if (!out || !s_lock) return false;

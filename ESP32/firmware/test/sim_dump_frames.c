@@ -18,6 +18,9 @@
  *   button <0|1|2>        ats_ui_on_button() (NONE / SHORT / LONG)
  *   take                  ats_ui_take_actions()
  *   render <name>         render frame, append to frames.bin, print "state <name> ..." line
+ *   sched_init            ats_sync_sched_init()
+ *   sched <user_on> <has_time> <min> <sec> <mono_s> <fix_seq> <fix_age_s>
+ *                         ats_sync_sched_step(), print "sched ev=.. active=.. rem=.. by_clock=.."
  */
 #include "ats_mini_ui.h"
 
@@ -128,6 +131,9 @@ static int set_tel(ats_ui_telemetry_t *tel, const char *key, const char *val)
     SET_ENUM(*tel, wifi_state, ats_wifi_state_t)
     SET_BOOL(*tel, ntp_active)
     SET_NUM(*tel, ntp_requests)
+    SET_BOOL(*tel, wifi_sync_window)
+    SET_NUM(*tel, wifi_sync_rem_s)
+    SET_BOOL(*tel, wifi_sync_auto)
     return -1;
 }
 
@@ -210,7 +216,9 @@ int main(int argc, char **argv)
 
     static ats_ui_state_t ui;
     static ats_ui_telemetry_t tel;
+    static ats_sync_sched_t sched;
     ats_ui_init(&ui);
+    ats_sync_sched_init(&sched);
     memset(&tel, 0, sizeof(tel));
     uint32_t acts = 0u;
     char line[512];
@@ -259,6 +267,26 @@ int main(int argc, char **argv)
             acts |= ats_ui_on_button(&ui, (ats_btn_event_t)strtol(rest, NULL, 0));
         } else if (strcmp(cmd, "take") == 0) {
             (void)ats_ui_take_actions(&ui);
+        } else if (strcmp(cmd, "sched_init") == 0) {
+            ats_sync_sched_init(&sched);
+        } else if (strcmp(cmd, "sched") == 0) {
+            unsigned long v[7] = {0};
+            char *p = rest;
+            for (int i = 0; i < 7; ++i) {
+                v[i] = strtoul(p, &p, 0);
+            }
+            ats_sync_input_t in;
+            memset(&in, 0, sizeof(in));
+            in.wifi_user_on = v[0] != 0u;
+            in.has_time = v[1] != 0u;
+            in.minute = (uint8_t)v[2];
+            in.second = (uint8_t)v[3];
+            in.mono_s = (uint32_t)v[4];
+            in.fix_seq = (uint32_t)v[5];
+            in.fix_age_s = (uint32_t)v[6];
+            ats_sync_event_t ev = ats_sync_sched_step(&sched, &in);
+            printf("sched ev=%d active=%d rem=%u by_clock=%d\n", (int)ev, sched.active ? 1 : 0,
+                   (unsigned)sched.rem_s, sched.by_clock ? 1 : 0);
         } else if (strcmp(cmd, "render") == 0) {
             int diff = render_checked(&ui, &tel);
             if (diff != 0) {

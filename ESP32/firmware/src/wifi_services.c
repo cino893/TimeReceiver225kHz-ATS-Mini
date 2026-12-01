@@ -38,7 +38,7 @@ static esp_err_t http_root_handler(httpd_req_t *req)
 static esp_err_t http_status_handler(httpd_req_t *req)
 {
     net_status_snapshot_t snap;
-    char json[512];
+    char json[640];
     int n;
 
     wifi_server_get_status_snapshot(&snap);

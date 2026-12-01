@@ -323,10 +323,39 @@ static int test_status_json_and_wifi_cli(void)
         !strstr(json, "\"ntp_stratum\":1") ||
         !strstr(json, "\"wifi_rssi\":-52") ||
         !strstr(json, "\"ip\":\"192.168.1.42\"") ||
-        !strstr(json, "\"ssid\":\"Dom\\\"WiFi\\\\1\"")) {
+        !strstr(json, "\"ssid\":\"Dom\\\"WiFi\\\\1\"") ||
+        !strstr(json, "\"hostname\":\"\"") ||
+        !strstr(json, "\"auto_sync\":false,\"sync_window_min\":null,\"sync_window_dur_s\":0}")) {
         fprintf(stderr, "JSON was: %s\n", json);
         return fail("JSON output missing expected fields or escaping");
     }
+
+    /* ATS-Mini V4: hostname + hourly xx:57 / 180 s time-listen window in /api/status */
+    snprintf(st.hostname, sizeof st.hostname, "%s", NET_PROTO_HOSTNAME_ATS_MINI);
+    st.auto_sync = 1;
+    st.sync_window_min = 57;
+    st.sync_window_dur_s = 180;
+    snprintf(st.ssid, sizeof st.ssid, "%s", "Lodz-Zolc-Gesla-Jazn-225kHz-XYZW");
+    n = net_proto_format_status_json(&st, json, sizeof json);
+    if (n <= 0 || n >= 512 ||
+        !strstr(json, "\"hostname\":\"eczas-ats-mini-serwer\"") ||
+        !strstr(json, "\"auto_sync\":true,\"sync_window_min\":57,\"sync_window_dur_s\":180}")) {
+        fprintf(stderr, "JSON was: %s\n", json);
+        return fail("JSON must expose hostname and sync window");
+    }
+
+    /* Device names and RFC 1123 hostname validation */
+    if (!net_proto_hostname_valid(NET_PROTO_HOSTNAME_ATS_MINI) ||
+        !net_proto_hostname_valid(NET_PROTO_HOSTNAME_XIAO) ||
+        strcmp(NET_PROTO_HOSTNAME_ATS_MINI, "eczas-ats-mini-serwer") != 0 ||
+        strcmp(NET_PROTO_AP_SSID_XIAO, "eCzas-225kHz") != 0 ||
+        net_proto_hostname_valid("") || net_proto_hostname_valid(NULL) ||
+        net_proto_hostname_valid("-eczas") || net_proto_hostname_valid("eczas-") ||
+        net_proto_hostname_valid("eczas serwer") || net_proto_hostname_valid("eczas_ats") ||
+        net_proto_hostname_valid("e\xC5\x82" "czas") ||
+        net_proto_hostname_valid("a23456789012345678901234567890123") ||
+        !net_proto_hostname_valid("a2345678901234567890123456789012"))
+        return fail("hostname validation");
 
     /* Truncation guard */
     if (net_proto_format_status_json(&st, small, sizeof small) != -1)
