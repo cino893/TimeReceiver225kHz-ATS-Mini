@@ -9,13 +9,13 @@ import { createAudioMonitor } from './audio_denoiser.js';
 const BOARDS = {
   'ats-mini': {
     manifest: './manifest-ats-mini.json',
-    binUrl: 'https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-ats-mini-v4-merged.bin',
+    binUrl: 'https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest/download/eczas-ats-mini-v4-merged.bin',
     cliPs: '.\\tools\\flash.ps1',
     cliSh: './tools/flash.sh',
   },
   xiao: {
     manifest: './manifest.json',
-    binUrl: 'https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-xiao-esp32s3-merged.bin',
+    binUrl: 'https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest/download/eczas-xiao-esp32s3-merged.bin',
     cliPs: '.\\tools\\flash.ps1 -Board xiao',
     cliSh: './tools/flash.sh --board xiao',
   },

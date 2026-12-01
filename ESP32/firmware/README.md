@@ -6,7 +6,7 @@ Firmware w środowisku PlatformIO `framework = espidf` (czysty ESP-IDF 5.5.3, be
 2. **`[env:seeed_xiao_esp32s3]` (cel DIY / stacjonarny):** moduł **Seeed Studio XIAO ESP32-S3** (płytki **Rev 2.2 KiCad 10** `HEAD` + `MAIN`: `ADC1_CH0 / GPIO1`, heterodyna LO LEDC, wyjście audio PWM `D2/GPIO3`, sprzętowy 1PPS GPTimer, dedykowany `UART_NUM_1` NMEA, 4 LED). Zobacz **[`doc/START.md`](../../doc/START.md)**.
 
 > **Chcesz po prostu wgrać firmware bez kompilowania?**
-> - **1 klik w przeglądarce (Chrome / Edge — ATS-Mini V4 domyślnie):** <https://cino893.github.io/TimeReceiver225kHz-ESP32-source/>
+> - **1 klik w przeglądarce (Chrome / Edge — ATS-Mini V4 domyślnie):** <https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>
 > - **1 komenda z terminala (pobiera gotowy obraz z GitHub Releases):**
 >   - Windows (PowerShell): `.\tools\flash.ps1` *(ATS-Mini V4)* lub `.\tools\flash.ps1 -Board xiao` *(XIAO)*
 >   - Linux / macOS (Bash): `./tools/flash.sh` *(ATS-Mini V4)* lub `./tools/flash.sh --board xiao` *(XIAO)*
@@ -134,7 +134,7 @@ Prędkość portu NMEA (`115200`, `9600` lub `4800`) ustawisz przez `pio run -e 
 
 ## Komunikaty startowe i diagnostyka (USB-C)
 
-Na natywnej konsoli USB-Serial/JTAG (115200 baud lub bezpośrednio w [Monitorze na żywo](https://cino893.github.io/TimeReceiver225kHz-ESP32-source/)) po starcie pojawiają się kolejno:
+Na natywnej konsoli USB-Serial/JTAG (115200 baud lub bezpośrednio w [Monitorze na żywo](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/)) po starcie pojawiają się kolejno:
 
 - Baner ESP-IDF, a po nim `I (...) eczas: LO conf=0x........ div=0x........ ... get_freq=... hw=...`.
 - Poprawny start heterodyny LO to dzielnik `0xb100` (177,0 w formacie Q10.8, część ułamkowa 0), `tick=1` (APB) oraz **brak** linii `EVT,LO`. Wartość `get_freq` równa `225989` jest prawidłowa (ESP-IDF 5.5.3 zaokrągla `80 MHz / 354 = 225 988,70 Hz` do `225989`). `EVT,LO` oznacza inny dzielnik w rejestrze `LEDC_LSTIMER0_CONF_REG` lub błąd konfiguracji LEDC.
@@ -166,5 +166,5 @@ Dedykowany port NMEA (`UART_NUM_1`, `GPIO43` / `D6`) wysyła co sekundę `$GPRMC
 
 ## Developer note (English)
 
-PlatformIO (`espressif32@6.13.0`, ESP-IDF 5.5.3) dual-target firmware for **ATS-Mini V4** (`[env:ats_mini_esp32s3]`, primary recommended target) and **Seeed Studio XIAO ESP32-S3** (`[env:seeed_xiao_esp32s3]`, DIY Rev 2.2 PCB target). Build with `pio run -e ats_mini_esp32s3` or `pio run -e seeed_xiao_esp32s3`, create single `0x0` merged flash images with `python3 scripts/merge_bin.py`, or flash prebuilt releases via the [Web Flasher](https://cino893.github.io/TimeReceiver225kHz-ESP32-source/), `.\tools\flash.ps1` (Windows), or `./tools/flash.sh` (Linux/macOS).
+PlatformIO (`espressif32@6.13.0`, ESP-IDF 5.5.3) dual-target firmware for **ATS-Mini V4** (`[env:ats_mini_esp32s3]`, primary recommended target) and **Seeed Studio XIAO ESP32-S3** (`[env:seeed_xiao_esp32s3]`, DIY Rev 2.2 PCB target). Build with `pio run -e ats_mini_esp32s3` or `pio run -e seeed_xiao_esp32s3`, create single `0x0` merged flash images with `python3 scripts/merge_bin.py`, or flash prebuilt releases via the [Web Flasher](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/), `.\tools\flash.ps1` (Windows), or `./tools/flash.sh` (Linux/macOS).
 
