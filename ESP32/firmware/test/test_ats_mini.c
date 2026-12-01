@@ -439,7 +439,8 @@ static void test_audio_decimator_and_dnr(void)
     ats_audio_decim_t d8_clean, d8_dnr;
     ats_audio_decim_init(&d8_clean);
     ats_audio_decim_init(&d8_dnr);
-    for (int i = 0; i < 64; ++i) {
+    /* Settle DC blocker (tau=64 samples) & DNR envelope (tau=32 samples) over 64 ms */
+    for (int i = 0; i < 512; ++i) {
         (void)ats_audio_process_8k_sample(&d8_clean, 2000, false);
         (void)ats_audio_process_8k_sample(&d8_dnr, 2000, true);
     }

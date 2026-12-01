@@ -391,8 +391,8 @@ static uint16_t clamp_lw_freq(uint16_t f)
 
 static int16_t clamp_bfo_hz(int16_t b)
 {
-    if (b < SI4732_BFO_MIN_HZ) return (int16_t)SI4732_BFO_MIN_HZ;
-    if (b > SI4732_BFO_MAX_HZ) return (int16_t)SI4732_BFO_MAX_HZ;
+    if (b < ATS_BFO_UI_MIN_HZ) return (int16_t)ATS_BFO_UI_MIN_HZ;
+    if (b > ATS_BFO_UI_MAX_HZ) return (int16_t)ATS_BFO_UI_MAX_HZ;
     return b;
 }
 
