@@ -75,17 +75,39 @@ static int finish(char *buf, size_t cap, const char *body)
     return n;
 }
 
+/* Digits with at most one '.', so a bad config string cannot add a field. */
+static int coord_ok(const char *s)
+{
+    size_t n = 0;
+    int dots = 0;
+
+    if (!s || !s[0])
+        return 0;
+    for (; *s; s++) {
+        if (++n > 15)
+            return 0;
+        if (*s == '.') {
+            if (++dots > 1)
+                return 0;
+        } else if (*s < '0' || *s > '9') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int eczas_nmea_rmc_at(char *buf, size_t cap, int kind, int64_t unix_sec, int leap60,
                       const char *lat, char lat_hem, const char *lon, char lon_hem)
 {
     char body[128];
     int year = 0, month = 0, day = 0, hour = 0, min = 0, sec = 0;
+    int n;
     char status;
     char mode;
-    const char *lat_s = lat && lat[0] ? lat : "5214.5098";
-    const char *lon_s = lon && lon[0] ? lon : "02100.0504";
-    char lat_h = lat_hem ? lat_hem : 'N';
-    char lon_h = lon_hem ? lon_hem : 'E';
+    const char *lat_s = coord_ok(lat) ? lat : "5214.5098";
+    const char *lon_s = coord_ok(lon) ? lon : "02100.0504";
+    char lat_h = (lat_hem == 'N' || lat_hem == 'S') ? lat_hem : 'N';
+    char lon_h = (lon_hem == 'E' || lon_hem == 'W') ? lon_hem : 'E';
 
     if (!buf || cap < 16)
         return -1;
@@ -110,10 +132,12 @@ int eczas_nmea_rmc_at(char *buf, size_t cap, int kind, int64_t unix_sec, int lea
         mode = 'A';
     }
 
-    snprintf(body, sizeof body,
-             "GPRMC,%02d%02d%02d,%c,%s,%c,%s,%c,0.00,000.0,%02d%02d%02d,,E,%c",
-             hour, min, sec, status, lat_s, lat_h, lon_s, lon_h,
-             day, month, year % 100, mode);
+    n = snprintf(body, sizeof body,
+                 "GPRMC,%02d%02d%02d,%c,%s,%c,%s,%c,0.00,000.0,%02d%02d%02d,,E,%c",
+                 hour, min, sec, status, lat_s, lat_h, lon_s, lon_h,
+                 day, month, (year % 100 + 100) % 100, mode);
+    if (n < 0 || (size_t)n >= sizeof body)
+        return -1;
     return finish(buf, cap, body);
 }
 

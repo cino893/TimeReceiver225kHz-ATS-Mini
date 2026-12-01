@@ -40,5 +40,34 @@ int main(void)
     expect_sentence(ECZAS_NMEA_NONE, 0, 0,
                     "$GPRMC,,V,,,,,,,,,,N*53");
 
+    /* leap60 keeps the date of the POSIX 23:59:59 it is given. */
+    expect_sentence(ECZAS_NMEA_ACTIVE, 1483228799LL, 1,
+                    "$GPRMC,235960,A,5214.5098,N,02100.0504,E,0.00,000.0,311216,,E,A*0C");
+
+    {
+        char buf[128];
+        char want[128];
+        int n;
+
+        /* A comma, an extra '.', a letter or a bad hemisphere would split
+         * or corrupt the sentence; each falls back to the default. */
+        CHECK(eczas_nmea_rmc(want, sizeof want, ECZAS_NMEA_ACTIVE, 1721930595LL, 0) > 0);
+        n = eczas_nmea_rmc_at(buf, sizeof buf, ECZAS_NMEA_ACTIVE, 1721930595LL, 0,
+                              "52,14", 'X', "021.00.05", '*');
+        CHECK(n == (int)strlen(want));
+        CHECK(strcmp(buf, want) == 0);
+        n = eczas_nmea_rmc_at(buf, sizeof buf, ECZAS_NMEA_ACTIVE, 1721930595LL, 0,
+                              "5214.50981234567", 'N', "02100.0504", 'E');
+        CHECK(strcmp(buf, want) == 0);
+        CHECK(n == (int)strlen(want));
+
+        n = eczas_nmea_rmc_at(buf, sizeof buf, ECZAS_NMEA_HOLDOVER, 1721930595LL, 0,
+                              "3351.1234", 'S', "15112.5678", 'W');
+        CHECK(n > 0);
+        CHECK(strstr(buf, ",3351.1234,S,15112.5678,W,") != NULL);
+
+        CHECK(eczas_nmea_rmc(buf, 40, ECZAS_NMEA_ACTIVE, 1721930595LL, 0) == -1);
+    }
+
     return check_summary("nmea_format");
 }

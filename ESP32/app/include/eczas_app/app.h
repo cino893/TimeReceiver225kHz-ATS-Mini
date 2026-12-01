@@ -56,7 +56,7 @@ typedef struct eczas_app {
     int leap_insert;
     int leap_delete;
     int leap_passed;
-    int64_t leap_posix; /* POSIX midnight that ends an insert */
+    int64_t leap_posix; /* POSIX midnight of the announced insert or delete */
     int leap_evt_sent;
 
     int pulse_valid;
@@ -73,6 +73,8 @@ typedef struct eczas_app {
     int64_t led4_off_local;
 
     int64_t emit_unix; /* unix logged with the PPS edge currently being emitted */
+    int have_sent_pulse;
+    int64_t sent_pulse_local; /* local of the last 1PPS edge sent */
 
     char lat[16];
     char lat_hem;

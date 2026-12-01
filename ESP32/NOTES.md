@@ -95,9 +95,18 @@ T04:
   microsecond grid and RMC is the empty void sentence. The host PPS line
   logs unix −1 until lock, then the POSIX second that starts on that edge.
   An inserted leap second has no distinct POSIX value: the PPS line logs
-  23:59:59 and the RMC text is 23:59:60. One announced leap is tracked;
-  a later announcement after that leap has been applied does not add a
-  second shift.
+  23:59:59 and the RMC text is 23:59:60. A deleted leap second goes from
+  23:59:58 straight to 00:00:00 with the PPS still 1 s apart; `LEAP delete`
+  is logged on that 00:00:00 edge. One announced leap is tracked at a time.
+  It is retired once LS is back to 0 and every point in the 2 h fit window
+  is from after it (the fit's local axis is moved by the leap second, so no
+  PPS edge or clock reading moves); a later announcement is then adopted
+  without a reboot.
+- FIX drops 24 h of elapsed time after the last accepted frame, across a
+  leap second too.
+- A frame handled within 1 ms of a 1PPS edge keeps that edge where it was
+  planned, and no edge is planned within 1 ms after the one just sent, so a
+  refit at the edge neither drops nor repeats a pulse.
 - EVT text is `FIX on`, `FIX off`, `STEP`, `LEAP insert`, `LEAP delete`.
   FRM's t0 column is the raw HAL time of the demodulator t0, before
   D_total, so the calibration offset can be read back from the log.
