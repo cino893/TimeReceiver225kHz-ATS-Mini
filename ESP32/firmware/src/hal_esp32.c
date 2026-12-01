@@ -17,6 +17,7 @@
 #include "driver/uart.h"
 #ifdef BOARD_ATS_MINI_V4
 #include "esp_adc/adc_oneshot.h"
+#include "esp_private/adc_private.h"
 #else
 #include "esp_adc/adc_continuous.h"
 #endif

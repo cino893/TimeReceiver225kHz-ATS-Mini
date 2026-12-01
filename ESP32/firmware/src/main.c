@@ -556,7 +556,9 @@ static void dsp_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(1000));
     }
     for (;;) {
-        if (eczas_hal_dsp_service_pause() > 0) {
+        int resumed = 0;
+        int paused = eczas_hal_dsp_service_pause(&resumed);
+        if (resumed) {
             /* C3: ADC resumed after Wi-Fi pause — reset demodulator & sample counter
              * so pre-pause sample indices cannot map across the pause gap. */
             passed = 0;
@@ -564,8 +566,9 @@ static void dsp_task(void *arg)
             (void)eczas_demod_init(&g_demod, &g_demod_cfg,
                                    enq_dcd, enq_frame, enq_stats, NULL);
         }
-        drain_adc();
-        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
+        if (!paused)
+            drain_adc();
+        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(paused ? 50 : 500));
     }
 }
 

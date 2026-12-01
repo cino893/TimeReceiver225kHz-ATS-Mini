@@ -70,7 +70,7 @@ static void test_si4732_builders_and_parsers(void)
     CHECK(mode_val == 0x9011u);
     CHECK((mode_val & SI4732_SSB_MODE_DSP_AFCDIS) != 0u);  /* bit 15 = 1 (SSB, AFC off) */
     CHECK((mode_val & SI4732_SSB_MODE_AVCEN) != 0u);       /* bit 12 = 1 */
-    CHECK(((mode_val >> SI4732_SSB_MODE_SBCUTFLT_SHIFT) & 0x0Fu) == 1u); /* bits 7:4 = 1 */
+    CHECK(((mode_val >> SI4732_SSB_MODE_SBCUTFLT_SH) & 0x0Fu) == 1u); /* bits 7:4 = 1 */
     CHECK((mode_val & SI4732_SSB_MODE_AUDIOBW_MASK) == 1u);/* bits 3:0 = 1 (2.2 kHz) */
 
     CHECK(si4732_build_ssb_mode(buf, 1u, false, true) == 6u);
@@ -566,7 +566,7 @@ static void test_strip_renderer_all_views_and_telemetry(void)
 
     /* M7: Honest DNR labels clarify USB/PCM scope */
     CHECK(strstr(ats_menu_item_label_pl(ATS_MENU_DNR), "USB") != NULL);
-    CHECK(strstr(ats_eczas_item_label_pl(ATS_ECZAS_DNR), "USB") != NULL);
+    CHECK(strstr(ats_eczas_tab_label_pl(ATS_ECZAS_DNR), "USB") != NULL);
 
     /* Telemetry line format matches site/parser.js (including rot=) */
     char line[256];
