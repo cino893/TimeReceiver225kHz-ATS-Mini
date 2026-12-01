@@ -37,3 +37,11 @@ target_include_directories(lo_check PRIVATE
     ${CMAKE_SOURCE_DIR}/firmware/src)
 target_compile_features(lo_check PRIVATE c_std_11)
 add_test(NAME lo_check COMMAND lo_check)
+
+# Header-only HAL arithmetic (split 64-bit adds, sample regression, PPS edges).
+add_executable(hal_math test_hal_math.c)
+target_include_directories(hal_math PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/firmware/src)
+target_compile_features(hal_math PRIVATE c_std_11)
+add_test(NAME hal_math COMMAND hal_math)

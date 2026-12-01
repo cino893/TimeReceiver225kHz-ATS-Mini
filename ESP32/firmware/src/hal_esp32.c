@@ -1,4 +1,5 @@
 #include "hal_esp32.h"
+#include "hal_math.h"
 #include "lo_check.h"
 
 #include "eczas_app/diag.h"
@@ -32,8 +33,9 @@ static bool pps_on_alarm(gptimer_handle_t timer,
  *
  * The PPS and ADC callbacks are IRAM. int64 multiply and divide in those
  * functions would call libgcc helpers that live in flash and fault when the
- * cache is off, so the callbacks only store 32-bit words. The slope is
- * computed in double on the dsp task.
+ * cache is off, so the callbacks only add, compare and store words through
+ * the forced-inline helpers in hal_math.h. The slope is computed in double
+ * on a task.
  *
  * ADC sample index is the count of channel-6 samples the DMA has delivered
  * (including the warmup frames and any frame the queue dropped). The stamp
@@ -44,6 +46,13 @@ static bool pps_on_alarm(gptimer_handle_t timer,
  * That bias is written on the dsp task and read on the app task. An
  * int64 store on this CPU is two instructions, so the bias is two
  * 32-bit words with a sequence count, same as the regression anchors.
+ *
+ * adc_done drains every DMA frame straight from conv_frame_buffer and
+ * adc_continuous_read() is never called. IDF 5.5.3 adc_dma_intr still
+ * copies each frame into its own store ringbuf first, so that ringbuf is
+ * full after two frames and on_pool_ovf would fire on every frame of a
+ * healthy run. It is therefore left at the minimum size and on_pool_ovf
+ * is not registered. Real sample loss is overflow_frames in our SPSC ring.
  */
 
 #ifndef ECZAS_NMEA_BAUD
@@ -68,8 +77,11 @@ static bool pps_on_alarm(gptimer_handle_t timer,
 
 #define ADC_SLOTS 16
 #define ADC_WARMUP_FRAMES 10
+#define ADC_FRAME_BYTES ((uint32_t)ECZAS_ADC_FRAME * SOC_ADC_DIGI_RESULT_BYTES)
 #define FS_EVT_SPAN_US 2000000LL
+#define DROPS_EVT_MIN_US 10000000LL
 #define PPS_ARM_SLACK_US 30
+#define PPS_MIN_WIDTH_US 1000
 #define PPS_WIDTH_DEFAULT_US 100000u
 #define DIAG_CAP 4096u
 #define NMEA_CAP 256u
@@ -105,24 +117,25 @@ static uint8_t nmea_buf[NMEA_CAP];
 static size_t nmea_len;
 static int nmea_pending;
 
-/* PPS phase: 0 idle, 1 rise armed, 2 high (fall armed). Task writes 1,
- * the ISR writes 2 and then 0. 32-bit atomic; the fall time is published
- * before the release store and read after the acquire load. */
+/* PPS phase: 0 idle, 1 rise armed, 2 high (fall armed). Task writes 0
+ * and 1, the ISR writes 2 and then 0, all under s_pps_mux together with
+ * the alarm itself. hal_led_set reads the phase without the lock. */
+static portMUX_TYPE s_pps_mux = portMUX_INITIALIZER_UNLOCKED;
 static int pps_phase;
-static volatile uint32_t pps_fall_lo;
-static volatile uint32_t pps_fall_hi;
-static volatile uint32_t pps_width_u32;
+static uint32_t pps_rise_lo;
+static uint32_t pps_rise_hi;
+static uint32_t pps_fall_lo;
+static uint32_t pps_fall_hi;
+static uint32_t pps_width_u32;
 static gptimer_alarm_config_t pps_isr_alarm;
 
-/* Hardware sample counter and the regression anchors. ISR writes words,
- * dsp task reconstructs int64. */
+/* Hardware sample counter and the regression anchors. The ISR is the only
+ * writer; tasks copy reg.r under the sequence count. */
 static volatile uint32_t hw_lo;
 static volatile uint32_t hw_hi;
 static struct {
     uint32_t seq;
-    volatile uint32_t n0_lo, n0_hi, t0_lo, t0_hi;
-    volatile uint32_t n1_lo, n1_hi, t1_lo, t1_hi;
-    volatile uint32_t ready;
+    eczas_hal_reg_t r;
 } reg;
 
 /* dsp task writes, app task reads. seq is odd while lo/hi are in flux. */
@@ -146,12 +159,14 @@ static uint32_t frames_seen;
 static uint32_t empty_frames;
 static uint32_t queued_frames;
 static uint32_t overflow_frames;
-static uint32_t pool_ovf_count;
 static volatile uint32_t raw0;
 static volatile uint32_t raw1;
 static uint32_t raw_seen;
 
+/* dsp task only. */
 static int fs_evt_done;
+static uint32_t drops_reported;
+static int64_t drops_evt_us;
 
 static void hal_diag_write(void *ctx, const uint8_t *buf, size_t n);
 
@@ -457,68 +472,92 @@ static void IRAM_ATTR alarm_words(uint32_t lo, uint32_t hi)
 }
 
 /* Rise: pins high, arm the fall, wake the app task. Fall: pins low, disarm.
- * No malloc, no UART, no printf. The fall compare is 32-bit so this stays
- * off libgcc. */
+ * No malloc, no UART, no printf. The compares are 32-bit word pairs so
+ * this stays off libgcc. s_pps_mux makes the phase, the edge words and the
+ * alarm one unit against hal_pps_schedule on either core. */
 static bool IRAM_ATTR pps_on_alarm(gptimer_handle_t timer,
                                    const gptimer_alarm_event_data_t *edata,
                                    void *user)
 {
     int phase;
+    int rose = 0;
     uint32_t now_lo = 0;
     uint32_t now_hi = 0;
     BaseType_t hp = pdFALSE;
 
     (void)user;
-    phase = __atomic_load_n(&pps_phase, __ATOMIC_ACQUIRE);
     if (edata) {
         const volatile uint32_t *p = (const volatile uint32_t *)&edata->count_value;
 
         now_lo = p[0];
         now_hi = p[1];
     }
+    portENTER_CRITICAL_ISR(&s_pps_mux);
+    phase = __atomic_load_n(&pps_phase, __ATOMIC_ACQUIRE);
     if (phase == 1) {
         uint32_t fall_lo = pps_fall_lo;
         uint32_t fall_hi = pps_fall_hi;
         uint32_t width = pps_width_u32;
-        uint32_t soon_lo;
-        uint32_t soon_hi;
-        int fall_past;
-        TaskHandle_t task;
+        uint32_t soon_lo = now_lo;
+        uint32_t soon_hi = now_hi;
 
+        /* An event latched before hal_pps_schedule re-armed: the new
+         * rise is still ahead and its alarm is still enabled. */
+        if (eczas_u64_split_lt(now_lo, now_hi, pps_rise_lo, pps_rise_hi)) {
+            portEXIT_CRITICAL_ISR(&s_pps_mux);
+            return false;
+        }
         pins_pulse(1);
-        if (width < 1000u)
+        if (width < (uint32_t)PPS_MIN_WIDTH_US)
             width = PPS_WIDTH_DEFAULT_US;
-        soon_lo = now_lo + 1000u;
-        soon_hi = now_hi + (soon_lo < now_lo ? 1u : 0u);
-        if (fall_hi != soon_hi)
-            fall_past = fall_hi < soon_hi;
-        else
-            fall_past = fall_lo < soon_lo;
-        if (fall_past) {
-            fall_lo = now_lo + width;
-            fall_hi = now_hi + (fall_lo < now_lo ? 1u : 0u);
+        eczas_u64_split_add(&soon_lo, &soon_hi, (uint32_t)PPS_MIN_WIDTH_US);
+        if (eczas_u64_split_lt(fall_lo, fall_hi, soon_lo, soon_hi)) {
+            fall_lo = now_lo;
+            fall_hi = now_hi;
+            eczas_u64_split_add(&fall_lo, &fall_hi, width);
         }
         __atomic_store_n(&pps_phase, 2, __ATOMIC_RELEASE);
         alarm_words(fall_lo, fall_hi);
         gptimer_set_alarm_action(timer, &pps_isr_alarm);
-        task = __atomic_load_n(&app_task_h, __ATOMIC_ACQUIRE);
-        if (task)
-            vTaskNotifyGiveFromISR(task, &hp);
+        rose = 1;
     } else {
         pins_pulse(0);
         __atomic_store_n(&pps_phase, 0, __ATOMIC_RELEASE);
         gptimer_set_alarm_action(timer, NULL);
     }
+    portEXIT_CRITICAL_ISR(&s_pps_mux);
+    if (rose) {
+        TaskHandle_t task = __atomic_load_n(&app_task_h, __ATOMIC_ACQUIRE);
+
+        if (task)
+            vTaskNotifyGiveFromISR(task, &hp);
+    }
     return hp == pdTRUE;
 }
 
-static void hal_pps_schedule(void *ctx, int64_t rise, int64_t width)
+static int pps_read_now(int64_t *now)
 {
-    gptimer_alarm_config_t cfg;
     union {
         uint64_t u;
         uint32_t w[2];
-    } now_u;
+    } parts;
+
+    parts.w[0] = 0;
+    parts.w[1] = 0;
+    if (gptimer_get_raw_count(g_timer, &parts.u) != ESP_OK)
+        return -1;
+    *now = (int64_t)parts.u;
+    return 0;
+}
+
+/* Disarm whatever is pending first (a rise from an earlier schedule, or
+ * the fall of a pulse that is still high after a STEP), then publish the
+ * new edges and arm the rise, all under s_pps_mux. If the rise alarm is
+ * already behind the counter when the lock drops and the ISR has not
+ * taken it, re-plan from the new now (at most three tries). */
+static void hal_pps_schedule(void *ctx, int64_t rise, int64_t width)
+{
+    gptimer_alarm_config_t cfg;
     int attempt;
 
     (void)ctx;
@@ -528,50 +567,62 @@ static void hal_pps_schedule(void *ctx, int64_t rise, int64_t width)
         width = (int64_t)PPS_WIDTH_DEFAULT_US;
     if (width > 2000000)
         width = 2000000;
-    pps_width_u32 = (uint32_t)width;
-    {
-        int64_t fall = rise + width;
-
-        if (fall < 0)
-            fall = 0;
-        pps_fall_lo = (uint32_t)(uint64_t)fall;
-        pps_fall_hi = (uint32_t)((uint64_t)fall >> 32);
-    }
-    __atomic_thread_fence(__ATOMIC_RELEASE);
-    __atomic_store_n(&pps_phase, 1, __ATOMIC_RELEASE);
 
     memset(&cfg, 0, sizeof cfg);
     for (attempt = 0; attempt < 3; attempt++) {
-        int64_t now_i;
-        int64_t alarm;
+        int64_t now = 0;
+        int64_t arm_rise = 0;
+        int64_t arm_fall = 0;
+        esp_err_t err;
 
-        if (__atomic_load_n(&pps_phase, __ATOMIC_ACQUIRE) != 1)
+        portENTER_CRITICAL(&s_pps_mux);
+        if (attempt == 0) {
+            int was_high = __atomic_load_n(&pps_phase, __ATOMIC_RELAXED) == 2;
+
+            (void)gptimer_set_alarm_action(g_timer, NULL);
+            __atomic_store_n(&pps_phase, 0, __ATOMIC_RELEASE);
+            if (was_high)
+                pins_pulse(0);
+        } else if (__atomic_load_n(&pps_phase, __ATOMIC_ACQUIRE) != 1) {
+            /* The ISR took the rise. */
+            portEXIT_CRITICAL(&s_pps_mux);
             return;
-        now_u.w[0] = 0;
-        now_u.w[1] = 0;
-        if (gptimer_get_raw_count(g_timer, &now_u.u) != ESP_OK)
+        }
+        if (pps_read_now(&now) != 0) {
+            __atomic_store_n(&pps_phase, 0, __ATOMIC_RELEASE);
+            (void)gptimer_set_alarm_action(g_timer, NULL);
+            portEXIT_CRITICAL(&s_pps_mux);
             return;
-        now_i = (int64_t)now_u.u;
-        if (rise > now_i + PPS_ARM_SLACK_US)
-            alarm = rise;
-        else
-            alarm = now_i + PPS_ARM_SLACK_US;
-        cfg.alarm_count = (uint64_t)alarm;
-        if (gptimer_set_alarm_action(g_timer, &cfg) != ESP_OK)
+        }
+        eczas_pps_plan_edges(now, rise, width, PPS_ARM_SLACK_US, PPS_MIN_WIDTH_US,
+                             &arm_rise, &arm_fall);
+        pps_rise_lo = (uint32_t)(uint64_t)arm_rise;
+        pps_rise_hi = (uint32_t)((uint64_t)arm_rise >> 32);
+        pps_fall_lo = (uint32_t)(uint64_t)arm_fall;
+        pps_fall_hi = (uint32_t)((uint64_t)arm_fall >> 32);
+        pps_width_u32 = (uint32_t)(arm_fall - arm_rise);
+        cfg.alarm_count = (uint64_t)arm_rise;
+        __atomic_store_n(&pps_phase, 1, __ATOMIC_RELEASE);
+        err = gptimer_set_alarm_action(g_timer, &cfg);
+        if (err != ESP_OK)
+            __atomic_store_n(&pps_phase, 0, __ATOMIC_RELEASE);
+        portEXIT_CRITICAL(&s_pps_mux);
+        if (err != ESP_OK)
             return;
-        if (__atomic_load_n(&pps_phase, __ATOMIC_ACQUIRE) != 1)
-            return;
-        if (gptimer_get_raw_count(g_timer, &now_u.u) != ESP_OK)
-            return;
-        if ((int64_t)now_u.u < alarm)
+        if (pps_read_now(&now) != 0 || now < arm_rise)
             return;
     }
 }
 
+/* LED4 is driven with 1PPS by pps_on_alarm (PPS_PINS_MASK). While a
+ * hardware pulse is armed or high, the app's LED4 writes are dropped so
+ * GPIO26 does not lead GPIO23 by the arm slack. */
 static void hal_led_set(void *ctx, int id, int on)
 {
     (void)ctx;
     if (id < ECZAS_LED_FRM || id > ECZAS_LED_PPS)
+        return;
+    if (id == ECZAS_LED_PPS && __atomic_load_n(&pps_phase, __ATOMIC_ACQUIRE) != 0)
         return;
     gpio_set_level(led_gpio[id], on ? 1 : 0);
 }
@@ -602,37 +653,21 @@ void eczas_hal_nmea_send(void)
 
 static void IRAM_ATTR hw_add(uint32_t add)
 {
-    uint32_t lo = hw_lo + add;
+    uint32_t lo = hw_lo;
+    uint32_t hi = hw_hi;
 
-    if (lo < hw_lo)
-        hw_hi = hw_hi + 1u;
+    eczas_u64_split_add(&lo, &hi, add);
+    hw_hi = hi;
     hw_lo = lo;
 }
 
-static void IRAM_ATTR reg_push(uint32_t n_lo, uint32_t n_hi, uint32_t t_lo, uint32_t t_hi)
+static void IRAM_ATTR reg_push(int64_t n, int64_t t)
 {
     uint32_t seq = __atomic_load_n(&reg.seq, __ATOMIC_RELAXED);
 
     __atomic_store_n(&reg.seq, seq + 1u, __ATOMIC_RELAXED);
     __atomic_thread_fence(__ATOMIC_RELEASE);
-    if (reg.ready == 0u) {
-        reg.n0_lo = n_lo;
-        reg.n0_hi = n_hi;
-        reg.t0_lo = t_lo;
-        reg.t0_hi = t_hi;
-        reg.n1_lo = n_lo;
-        reg.n1_hi = n_hi;
-        reg.t1_lo = t_lo;
-        reg.t1_hi = t_hi;
-        reg.ready = 1u;
-    } else {
-        reg.n1_lo = n_lo;
-        reg.n1_hi = n_hi;
-        reg.t1_lo = t_lo;
-        reg.t1_hi = t_hi;
-        if (reg.ready < 2u && (n_lo != reg.n0_lo || n_hi != reg.n0_hi))
-            reg.ready = 2u;
-    }
+    eczas_hal_reg_push(&reg.r, n, t);
     __atomic_thread_fence(__ATOMIC_RELEASE);
     __atomic_store_n(&reg.seq, seq + 2u, __ATOMIC_RELEASE);
 }
@@ -714,7 +749,7 @@ static bool IRAM_ATTR adc_done(adc_continuous_handle_t handle,
     hw_add((uint32_t)n);
     if (seen <= (uint32_t)ADC_WARMUP_FRAMES)
         return false;
-    reg_push(hw_lo, hw_hi, t_lo, t_hi);
+    reg_push(eczas_u64_join(hw_lo, hw_hi), eczas_u64_join(t_lo, t_hi));
     if (next == r) {
         __atomic_fetch_add(&overflow_frames, 1u, __ATOMIC_RELAXED);
         return false;
@@ -730,15 +765,18 @@ static bool IRAM_ATTR adc_done(adc_continuous_handle_t handle,
     return hp == pdTRUE;
 }
 
-static bool IRAM_ATTR adc_pool_ovf(adc_continuous_handle_t handle,
-                                   const adc_continuous_evt_data_t *edata,
-                                   void *user)
+static void adc_fail(const char *what, esp_err_t err)
 {
-    (void)handle;
-    (void)edata;
-    (void)user;
-    __atomic_fetch_add(&pool_ovf_count, 1u, __ATOMIC_RELAXED);
-    return false;
+    char text[64];
+
+    ESP_LOGE(TAG, "adc %s %d", what, (int)err);
+    snprintf(text, sizeof text, "adc %s failed (%d)", what, (int)err);
+    eczas_hal_log_evt(text);
+    /* Release the handle so a later eczas_hal_start_adc can retry. */
+    if (g_adc) {
+        (void)adc_continuous_deinit(g_adc);
+        g_adc = NULL;
+    }
 }
 
 int eczas_hal_start_adc(void)
@@ -748,20 +786,19 @@ int eczas_hal_start_adc(void)
     adc_digi_pattern_config_t pattern;
     adc_continuous_evt_cbs_t cbs;
     esp_err_t err;
-    char text[64];
 
     if (g_adc)
         return 0;
 
     memset(&hcfg, 0, sizeof hcfg);
-    hcfg.max_store_buf_size = (uint32_t)ECZAS_ADC_FRAME * SOC_ADC_DIGI_RESULT_BYTES * 8u;
-    hcfg.conv_frame_size = (uint32_t)ECZAS_ADC_FRAME * SOC_ADC_DIGI_RESULT_BYTES;
+    /* IDF's store ringbuf is not read (see the top of this file). Two
+     * frames is the smallest size that still holds a whole DMA frame. */
+    hcfg.max_store_buf_size = 2u * ADC_FRAME_BYTES;
+    hcfg.conv_frame_size = ADC_FRAME_BYTES;
     err = adc_continuous_new_handle(&hcfg, &g_adc);
     if (err != ESP_OK || !g_adc) {
-        ESP_LOGE(TAG, "adc handle %d", (int)err);
-        snprintf(text, sizeof text, "adc handle failed (%d)", (int)err);
-        eczas_hal_log_evt(text);
         g_adc = NULL;
+        adc_fail("handle", err);
         return -1;
     }
 
@@ -778,28 +815,22 @@ int eczas_hal_start_adc(void)
     cfg.format = ADC_DIGI_OUTPUT_FORMAT_TYPE1;
     err = adc_continuous_config(g_adc, &cfg);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "adc config %d", (int)err);
-        snprintf(text, sizeof text, "adc config failed (%d)", (int)err);
-        eczas_hal_log_evt(text);
+        adc_fail("config", err);
         return -1;
     }
 
     memset(&cbs, 0, sizeof cbs);
     cbs.on_conv_done = adc_done;
-    cbs.on_pool_ovf = adc_pool_ovf;
+    cbs.on_pool_ovf = NULL;
     err = adc_continuous_register_event_callbacks(g_adc, &cbs, NULL);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "adc callback %d", (int)err);
-        snprintf(text, sizeof text, "adc callback failed (%d)", (int)err);
-        eczas_hal_log_evt(text);
+        adc_fail("callback", err);
         return -1;
     }
     adc_continuous_flush_pool(g_adc);
     err = adc_continuous_start(g_adc);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "adc start %d", (int)err);
-        snprintf(text, sizeof text, "adc start failed (%d)", (int)err);
-        eczas_hal_log_evt(text);
+        adc_fail("start", err);
         return -1;
     }
     ESP_LOGI(TAG, "ADC1 ch6 GPIO%d 40 kHz frame %d", (int)PIN_ADC, ECZAS_ADC_FRAME);
@@ -825,7 +856,7 @@ int eczas_hal_take_frame(int16_t *dst, int cap, int *n_out, int64_t *hw_end)
         n = 0;
     if (n > 0)
         memcpy(dst, slots[r].s, (size_t)n * sizeof(int16_t));
-    *hw_end = (int64_t)((uint64_t)slots[r].hw_lo | ((uint64_t)slots[r].hw_hi << 32));
+    *hw_end = eczas_u64_join(slots[r].hw_lo, slots[r].hw_hi);
     *n_out = n;
     __atomic_store_n(&q_r, (r + 1u) % ADC_SLOTS, __ATOMIC_RELEASE);
     return 1;
@@ -844,11 +875,6 @@ void eczas_hal_set_bias(int64_t bias)
     __atomic_store_n(&bias_pub.seq, seq + 2u, __ATOMIC_RELEASE);
 }
 
-static int64_t join_u64(uint32_t lo, uint32_t hi)
-{
-    return (int64_t)((uint64_t)lo | ((uint64_t)hi << 32));
-}
-
 static int64_t bias_snapshot(void)
 {
     int i;
@@ -864,89 +890,61 @@ static int64_t bias_snapshot(void)
         hi = bias_pub.hi;
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         if (s1 == __atomic_load_n(&bias_pub.seq, __ATOMIC_ACQUIRE))
-            return join_u64(lo, hi);
+            return eczas_u64_join(lo, hi);
     }
-    return join_u64(bias_pub.lo, bias_pub.hi);
+    return eczas_u64_join(bias_pub.lo, bias_pub.hi);
 }
 
-static void reg_snapshot(int64_t *n0, int64_t *t0, int64_t *n1, int64_t *t1, int *ready)
+static void reg_snapshot(eczas_hal_reg_t *out)
 {
-    uint32_t n0_lo = 0;
-    uint32_t n0_hi = 0;
-    uint32_t t0_lo = 0;
-    uint32_t t0_hi = 0;
-    uint32_t n1_lo = 0;
-    uint32_t n1_hi = 0;
-    uint32_t t1_lo = 0;
-    uint32_t t1_hi = 0;
-    uint32_t rdy = 0;
     int i;
 
+    eczas_hal_reg_init(out);
     for (i = 0; i < 16; i++) {
         uint32_t s1 = __atomic_load_n(&reg.seq, __ATOMIC_ACQUIRE);
 
         if (s1 & 1u)
             continue;
-        n0_lo = reg.n0_lo;
-        n0_hi = reg.n0_hi;
-        t0_lo = reg.t0_lo;
-        t0_hi = reg.t0_hi;
-        n1_lo = reg.n1_lo;
-        n1_hi = reg.n1_hi;
-        t1_lo = reg.t1_lo;
-        t1_hi = reg.t1_hi;
-        rdy = reg.ready;
+        *out = reg.r;
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         if (s1 == __atomic_load_n(&reg.seq, __ATOMIC_ACQUIRE))
             break;
     }
-    *n0 = join_u64(n0_lo, n0_hi);
-    *t0 = join_u64(t0_lo, t0_hi);
-    *n1 = join_u64(n1_lo, n1_hi);
-    *t1 = join_u64(t1_lo, t1_hi);
-    *ready = (int)rdy;
-}
-
-static int64_t round_i64(double x)
-{
-    if (x >= 0.0)
-        return (int64_t)(x + 0.5);
-    return (int64_t)(x - 0.5);
 }
 
 static int64_t hal_sample_to_local_us(void *ctx, int64_t sample_q16)
 {
-    int64_t n0;
-    int64_t t0;
-    int64_t n1;
-    int64_t t1;
-    int ready;
-    int64_t whole;
-    double frac;
-    double hw;
-    double slope;
-    double us;
+    eczas_hal_reg_t r;
 
     (void)ctx;
-    reg_snapshot(&n0, &t0, &n1, &t1, &ready);
-    whole = sample_q16 >> 16;
-    frac = (double)((uint64_t)sample_q16 & 65535u) / 65536.0;
-    hw = (double)(whole + bias_snapshot()) + frac;
-    if (ready < 2 || n1 == n0)
-        slope = 25.0;
-    else
-        slope = (double)(t1 - t0) / (double)(n1 - n0);
-    us = (double)t1 + (hw - (double)n1) * slope;
-    return round_i64(us);
+    reg_snapshot(&r);
+    return eczas_hal_reg_sample_to_us(&r, sample_q16, bias_snapshot());
+}
+
+/* SPSC drops after the fs line: one EVT per DROPS_EVT_MIN_US at most,
+ * carrying the count since the previous report. */
+static void maybe_drops_evt(void)
+{
+    uint32_t drops = __atomic_load_n(&overflow_frames, __ATOMIC_RELAXED);
+    int64_t now;
+    char text[48];
+
+    if (drops == drops_reported)
+        return;
+    now = eczas_hal_read_us();
+    if (now - drops_evt_us < DROPS_EVT_MIN_US)
+        return;
+    snprintf(text, sizeof text, "adc drops %lu",
+             (unsigned long)(drops - drops_reported));
+    if (eczas_hal_log_evt(text) == 0) {
+        drops_reported = drops;
+        drops_evt_us = now;
+    }
 }
 
 void eczas_hal_maybe_fs_evt(void)
 {
-    int64_t n0;
-    int64_t t0;
-    int64_t n1;
-    int64_t t1;
-    int ready;
+    eczas_hal_reg_t r;
     int64_t dn;
     int64_t dt;
     int64_t tenths;
@@ -955,14 +953,14 @@ void eczas_hal_maybe_fs_evt(void)
     long long whole;
     long long frac;
 
-    if (fs_evt_done)
+    if (fs_evt_done) {
+        maybe_drops_evt();
         return;
-    reg_snapshot(&n0, &t0, &n1, &t1, &ready);
-    if (ready < 2 || t1 - t0 < FS_EVT_SPAN_US)
-        return;
-    dn = n1 - n0;
-    dt = t1 - t0;
-    if (dn <= 0 || dt <= 0)
+    }
+    reg_snapshot(&r);
+    dn = r.n1 - r.n0;
+    dt = r.t1 - r.t0;
+    if (r.ready < 2 || dt < FS_EVT_SPAN_US || dn <= 0)
         return;
     if (dn > INT64_MAX / 10000000LL)
         tenths = (dn / dt) * 10000000LL;
@@ -970,8 +968,7 @@ void eczas_hal_maybe_fs_evt(void)
         tenths = (dn * 10000000LL) / dt;
     whole = (long long)(tenths / 10);
     frac = (long long)(tenths % 10);
-    drops = __atomic_load_n(&overflow_frames, __ATOMIC_RELAXED)
-          + __atomic_load_n(&pool_ovf_count, __ATOMIC_RELAXED);
+    drops = __atomic_load_n(&overflow_frames, __ATOMIC_RELAXED);
     if (drops == 0u)
         snprintf(text, sizeof text, "adc fs %lld.%lld Hz", whole, frac);
     else
@@ -979,6 +976,8 @@ void eczas_hal_maybe_fs_evt(void)
                  whole, frac, (unsigned long)drops);
     if (eczas_hal_log_evt(text) == 0) {
         fs_evt_done = 1;
+        drops_reported = drops;
+        drops_evt_us = eczas_hal_read_us();
         ESP_LOGI(TAG, "%s", text);
     }
 }

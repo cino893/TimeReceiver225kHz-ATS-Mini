@@ -33,7 +33,8 @@ int eczas_hal_take_frame(int16_t *dst, int cap, int *n, int64_t *hw_end);
  * as two 32-bit words. */
 void eczas_hal_set_bias(int64_t bias_samples);
 
-/* One EVT after the regression span reaches 2 s. dsp task only. */
+/* One EVT after the regression span reaches 2 s, then "adc drops <delta>"
+ * at most every 10 s while the sample ring keeps dropping. dsp task only. */
 void eczas_hal_maybe_fs_evt(void);
 
 /* One-shot log of the first DMA words, and one EVT if channel 6 never appears. */

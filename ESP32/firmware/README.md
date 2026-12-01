@@ -19,7 +19,7 @@ Pinned platform: `espressif32@6.13.0`, which pulls `framework-espidf` 3.50503.0 
 | LED1 FRM | 21 | active high |
 | LED2 DCD | 22 | active high |
 | LED3 FIX | 19 | active high |
-| LED4 | 26 | active high, follows the 1PPS pulse |
+| LED4 | 26 | active high, driven by the PPS ISR on the same register write as 1PPS |
 
 Wi-Fi and Bluetooth are not initialized. `sdkconfig.defaults` turns both off.
 
@@ -44,7 +44,8 @@ On the USB console (UART0):
 - `I (...) eczas: tasks started`
 - `I (...) eczas: adc raw 0x.... 0x....` once the first DMA buffer arrives
 - About one second after conversions start, `STS,...` about once per second. `adc_min`, `adc_max` and `adc_rms` are the raw 12-bit codes (0..4095), not rescaled.
-- About two seconds after the first kept frame, one `EVT,adc fs <whole>.<tenth> Hz`. A `drops N` suffix means the sample queue or the DMA pool overflowed.
+- About two seconds after the first kept frame, one `EVT,adc fs <whole>.<tenth> Hz`. A `drops N` suffix means N DMA frames did not fit in the sample queue. After that line, new queue drops print `EVT,adc drops <delta>`, at most once every 10 s. ESP-IDF's own ADC store buffer is not used (frames are read in the DMA callback), so its pool-overflow callback is not registered and does not count.
+- `EVT,adc <step> failed (<err>)` means an ADC driver call failed at start-up; the handle is released and no samples arrive.
 - `EVT,app call off app_task` and `EVT,evq drops N` must not appear in normal operation. The first means an `eczas_app_*` call did not run on `app_task`. The second means the demod-event queue overflowed; N is how many events were not copied onto it.
 
 UART2 (GPIO17), not the USB console, emits `$GPRMC,,V,,,,,,,,,,N*53` once a second until FIX. The `$` is written from `app_task` after the PPS ISR notifies it.
@@ -59,4 +60,4 @@ UART2 (GPIO17), not the USB console, emits `$GPRMC,,V,,,,,,,,,,N*53` once a seco
 - `STS` min/max/rms with a real 225 kHz signal
 - That the radios are silent (the sdkconfig only shows they are compiled out)
 - dsp-task stack headroom while a frame is decoded (the decode itself runs on `app_task`)
-- That `EVT,app call off app_task` and `EVT,evq drops` stay absent while both cores run
+- That `EVT,app call off app_task`, `EVT,evq drops` and `EVT,adc drops` stay absent while both cores run
