@@ -87,6 +87,7 @@ jobs:
             _site/assets/ats_mini_v4_wiring_render.png
           cp ESP32/hardware/head/eczas_head_top.png _site/img/eczas_head_top.png
           cp ESP32/hardware/main/eczas_main_top.png _site/img/eczas_main_top.png
+          rm -f _site/test_ats_sim.mjs
           touch _site/.nojekyll
 
           python3 - <<'PY'
@@ -137,6 +138,17 @@ jobs:
               out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
               print(f"Generated {out} for version {version}")
           PY
+
+      - name: Smoke-check Web Flasher and ATS-Mini simulator files
+        run: |
+          for f in index.html app.js simulator.html simulator.css simulator.js ats_sim.js; do
+            test -s "_site/$f" || { echo "missing _site/$f" >&2; exit 1; }
+          done
+          node --check _site/ats_sim.js
+          node --check _site/simulator.js
+          grep -q 'simulator.js' _site/simulator.html
+          grep -q './simulator.html' _site/index.html
+          node --input-type=module -e "import('./_site/ats_sim.js').then((m) => { const f = m.renderFrameRgb565(m.createSimState(), m.createDefaultTelemetry()); if (f.length !== 320 * 170) process.exit(1); console.log('ats_sim.js renders', f.length, 'px'); })"
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

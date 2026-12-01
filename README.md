@@ -15,6 +15,7 @@ Otwarty odbiornik i dekoder DSP **czasu atomowego e-CzasPL (PM, PCSK-225)** oraz
 
 - **Wgraj firmware 1 kliknięciem (ATS-Mini V4 wybrana domyślnie!):**
   **<https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>** *(Chrome / Edge / Opera / Brave — zero instalacji!)*
+- **🖥️ Interaktywny symulator ekranu i enkodera ATS-Mini V4 (piksel w piksel z firmware, bez sprzętu):** <https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/simulator.html>
 - **Pełny przewodnik modyfikacji krok po kroku (Wariant A z gniazda 3,5 mm vs Wariant B 1 kabelek z SI4732 Pin 1, antena SMA 225 kHz, obsługa enkodera, lokalny patch SSB):**
   👉 **[`doc/ATS_MINI.md`](doc/ATS_MINI.md)** · **[Schemat KiCad 10 PDF (0/0 ERC)](ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf)**
 - **Wgrywanie z terminala (domyślnie ATS-Mini V4):** `.\tools\flash.ps1` (Windows) lub `./tools/flash.sh` (Linux/macOS)

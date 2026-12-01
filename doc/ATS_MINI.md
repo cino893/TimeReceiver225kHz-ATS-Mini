@@ -11,6 +11,7 @@
 
 - **Pełny schemat KiCad 10 (0 błędów, 0 ostrzeżeń ERC):** [`ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf`](../ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf) · [`ats_mini_eczas_mod.svg`](../ESP32/hardware/ats_mini/ats_mini_eczas_mod.svg)
 - **Web Flasher 1 kliknięciem (ATS-Mini V4 wybrana domyślnie):** **<https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>**
+- **🖥️ Symulator ekranu LCD + enkodera (wypróbuj menu i zakładkę e-CzasPL w przeglądarce):** <https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/simulator.html>
 
 ---
 
