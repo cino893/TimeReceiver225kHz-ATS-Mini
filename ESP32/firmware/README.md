@@ -1,13 +1,16 @@
-# Firmware — Seeed Studio XIAO ESP32-S3 (ESP-IDF 5.5.3)
+# Firmware — ATS-Mini V4 & Seeed Studio XIAO ESP32-S3 (ESP-IDF 5.5.3)
 
-Firmware w środowisku PlatformIO `framework = espidf` (czysty ESP-IDF, bez Arduino) przeznaczony dla modułu **Seeed Studio XIAO ESP32-S3** (`seeed_xiao_esp32s3`, płytka **Rev 2.1 KiCad 10**): 8 MB flash, natywna konsola diagnostyczna **USB-Serial/JTAG**, dedykowany **`UART_NUM_1`** dla NMEA, generator LO w trybie `LEDC_LOW_SPEED_MODE` oraz ciągłe próbkowanie ADC DMA (`TYPE2`).
+Firmware w środowisku PlatformIO `framework = espidf` (czysty ESP-IDF 5.5.3, bez Arduino) wspierający **dwa cele sprzętowe** z tej samej bazy kodu DSP (`ESP32/core/` + `ESP32/app/`):
+
+1. **`[env:ats_mini_esp32s3]` (⭐ cel główny, polecany):** kieszonkowe radio **ATS-Mini V4** (`ESP32-S3-WROOM-1`, `SI4732-A10` po I2C, ekran 8-bit i80 `320×170` z auto-detekcją `ST7789`/`GC9307`, enkoder `IO1/IO2/IO21`, bateria `IO4`, `40 kS/s` DMA na `Pin 19 = IO11 / ADC2_CH0`, opcjonalny lokalny patch SSB w NVS). Zobacz **[`doc/ATS_MINI.md`](../../doc/ATS_MINI.md)**.
+2. **`[env:seeed_xiao_esp32s3]` (cel DIY / stacjonarny):** moduł **Seeed Studio XIAO ESP32-S3** (płytki **Rev 2.2 KiCad 10** `HEAD` + `MAIN`: `ADC1_CH0 / GPIO1`, heterodyna LO LEDC, wyjście audio PWM `D2/GPIO3`, sprzętowy 1PPS GPTimer, dedykowany `UART_NUM_1` NMEA, 4 LED). Zobacz **[`doc/START.md`](../../doc/START.md)**.
 
 > **Chcesz po prostu wgrać firmware bez kompilowania?**
-> - **1 klik w przeglądarce (Chrome / Edge):** <https://cino893.github.io/TimeReceiver225kHz-ESP32-source/>
+> - **1 klik w przeglądarce (Chrome / Edge — ATS-Mini V4 domyślnie):** <https://cino893.github.io/TimeReceiver225kHz-ESP32-source/>
 > - **1 komenda z terminala (pobiera gotowy obraz z GitHub Releases):**
->   - Windows (PowerShell): `.\tools\flash.ps1`
->   - Linux / macOS (Bash): `./tools/flash.sh`
-> - **Pełny poradnik dla początkujących:** [`doc/START.md`](../../doc/START.md)
+>   - Windows (PowerShell): `.\tools\flash.ps1` *(ATS-Mini V4)* lub `.\tools\flash.ps1 -Board xiao` *(XIAO)*
+>   - Linux / macOS (Bash): `./tools/flash.sh` *(ATS-Mini V4)* lub `./tools/flash.sh --board xiao` *(XIAO)*
+> - **Przewodnik główny (ATS-Mini V4):** [`doc/ATS_MINI.md`](../../doc/ATS_MINI.md) · **Poradnik DIY (XIAO):** [`doc/START.md`](../../doc/START.md)
 
 ---
 
@@ -60,26 +63,29 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
 
 ## Budowanie, scalanie obrazu (`merge_bin.py`) i wgrywanie z PlatformIO
 
+### 1. ATS-Mini V4 (`[env:ats_mini_esp32s3]` — cel główny)
+```sh
+cd ESP32/firmware
+pio run -e ats_mini_esp32s3
+python3 scripts/merge_bin.py \
+  --build-dir .pio/build/ats_mini_esp32s3 \
+  --output .pio/build/ats_mini_esp32s3/eczas-ats-mini-v4-merged.bin
+pio run -e ats_mini_esp32s3 -t upload
+pio device monitor -e ats_mini_esp32s3
+```
+
+### 2. Seeed Studio XIAO ESP32-S3 (`[env:seeed_xiao_esp32s3]` — płytka DIY Rev 2.2)
 ```sh
 cd ESP32/firmware
 pio run -e seeed_xiao_esp32s3
+python3 scripts/merge_bin.py \
+  --build-dir .pio/build/seeed_xiao_esp32s3 \
+  --output .pio/build/seeed_xiao_esp32s3/eczas-xiao-esp32s3-merged.bin
 pio run -e seeed_xiao_esp32s3 -t upload
 pio device monitor -e seeed_xiao_esp32s3
 ```
 
-### Tworzenie pojedynczego pliku `.bin` pod offset `0x0` (dla Web Flashera i `esptool`)
-
-Skrypt [`scripts/merge_bin.py`](scripts/merge_bin.py) odczytuje dokładne offsety z `flasher_args.json` (bootloader + tablica partycji + aplikacja), łączy je przez `esptool` (kompatybilny z wersją v4 i v5) oraz weryfikuje rozmiar (> 64 KiB) i bajt magiczny ESP32-S3 (`0xE9` pod adresem `0x0`):
-
-```sh
-python3 ESP32/firmware/scripts/merge_bin.py \
-  --build-dir ESP32/firmware/.pio/build/seeed_xiao_esp32s3 \
-  --output ESP32/firmware/.pio/build/seeed_xiao_esp32s3/eczas-xiao-esp32s3-merged.bin
-```
-
-Tak utworzony obraz można wgrać bezpośrednio jednym poleceniem:
-- Windows: `.\tools\flash.ps1 -Binary ESP32\firmware\.pio\build\seeed_xiao_esp32s3\eczas-xiao-esp32s3-merged.bin`
-- Linux / macOS: `./tools/flash.sh --binary ESP32/firmware/.pio/build/seeed_xiao_esp32s3/eczas-xiao-esp32s3-merged.bin`
+Skrypt [`scripts/merge_bin.py`](scripts/merge_bin.py) odczytuje dokładne offsety z `flasher_args.json` (bootloader + tablica partycji + aplikacja), łączy je przez `esptool` (kompatybilny z wersją v4 i v5) oraz weryfikuje rozmiar (> 64 KiB) i bajt magiczny ESP32-S3 (`0xE9` pod adresem `0x0`).
 
 ### Zmiana prędkości NMEA (`ECZAS_NMEA_BAUD`)
 

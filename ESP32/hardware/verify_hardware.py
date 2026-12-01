@@ -392,10 +392,46 @@ def verify_board(
     return comps, nets, pcb_text, pcb_fps, bom
 
 
+def verify_ats_mini_mod(errors: list[str]) -> None:
+    adir = HW_DIR / "ats_mini"
+    required_files = [
+        "gen_ats_mini_mod.py",
+        "ats_mini_eczas_mod.kicad_sch",
+        "ats_mini_eczas_mod.kicad_pro",
+        "ats_mini.kicad_sym",
+        "sym-lib-table",
+        "ats_mini_eczas_mod.pdf",
+        "ats_mini_eczas_mod.svg",
+        "ats_mini_v4_wiring_render.svg",
+        "ats_mini_v4_wiring_render.png",
+    ]
+    for fn in required_files:
+        p = adir / fn
+        if not p.is_file() or p.stat().st_size == 0:
+            errors.append(f"[ATS-MINI] Missing or empty required artifact: {p.relative_to(REPO_ROOT)}")
+
+    sch_path = adir / "ats_mini_eczas_mod.kicad_sch"
+    if sch_path.is_file():
+        sch_text = sch_path.read_text(encoding="utf-8")
+        for token in ("VAR_A_OUT", "VAR_B_OUT", "IO11_ADC2_CH0", "RF_AMI", "SI4732-A10", "ESP32-S3-WROOM-1"):
+            if token not in sch_text:
+                errors.append(f"[ATS-MINI] Expected token '{token}' missing from {sch_path.name}")
+
+    png_path = adir / "ats_mini_v4_wiring_render.png"
+    if png_path.is_file():
+        raw = png_path.read_bytes()
+        if not raw.startswith(b"\x89PNG\r\n\x1a\n") or len(raw) < 50_000:
+            errors.append(f"[ATS-MINI] Invalid or suspiciously small PNG render: {png_path.name} ({len(raw)} bytes)")
+
+    print("  [ATS-MINI] KiCad 10 mod schematic + PDF/SVG + 2400x1500 HD wiring render (SVG+PNG) verified")
+
+
 def main() -> int:
     errors: list[str] = []
 
-    print("Verifying KiCad 10 Rev 2.2 hardware (HEAD + MAIN), JLCPCB PCBA packages & firmware parity...")
+    print("Verifying KiCad 10 hardware (ATS-Mini V4 mod + HEAD/MAIN Rev 2.2), JLCPCB PCBA & firmware parity...")
+
+    verify_ats_mini_mod(errors)
 
     for rel in [
         "lib/eczas.kicad_sym",
@@ -524,12 +560,13 @@ def main() -> int:
         if hal_defs.get(k) != v:
             errors.append(f"[HAL/S3] {k} = '{hal_defs.get(k)}', expected '{v}'")
 
-    # 5. Verify PlatformIO environment (XIAO ESP32-S3 only) & consolidated sdkconfig.defaults
+    # 5. Verify PlatformIO environments (XIAO ESP32-S3 + ATS-Mini V4) & consolidated sdkconfig.defaults
     pio_text = PIO_INI.read_text(encoding="utf-8")
     pio_envs = re.findall(r"^\s*\[env:([^\]]+)\]", pio_text, flags=re.MULTILINE)
-    if pio_envs != ["seeed_xiao_esp32s3"]:
+    expected_envs = {"seeed_xiao_esp32s3", "ats_mini_esp32s3"}
+    if set(pio_envs) != expected_envs or len(pio_envs) != len(expected_envs):
         errors.append(
-            f"[PlatformIO] Expected sole environment ['seeed_xiao_esp32s3'] in platformio.ini, got {pio_envs}"
+            f"[PlatformIO] Expected environments {sorted(expected_envs)} in platformio.ini, got {pio_envs}"
         )
     if "[env:esp32dev]" in pio_text:
         errors.append("[PlatformIO] Legacy [env:esp32dev] must not be present in platformio.ini")

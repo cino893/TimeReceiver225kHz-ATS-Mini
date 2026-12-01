@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -9,6 +10,10 @@ import {
   ulawDecodeSample,
   decodeBase64Bytes,
   decodeUlawBase64ToFloat32,
+  parseAtsLine,
+  crc32Bytes,
+  parseSsbPatchFile,
+  buildSsbPatchCommands,
 } from '../site/parser.js';
 
 test('parses real STS line with UTC lock and fix=1', () => {
@@ -211,4 +216,78 @@ test('parses NET lines for Wi-Fi / Web Radio / NTP server status', () => {
   // Invalid NET state or missing fields fall back to RAW
   assert.equal(parseSerialLine('NET state=bogus ip=1.2.3.4 rssi=-50 tx_dbm=11 ntp=1 ssid=x').type, 'RAW');
   assert.equal(parseSerialLine('NET state=connected ip=1.2.3.4').type, 'RAW');
+});
+
+test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', () => {
+  const line = 'ATS mode=eczas freq=224 bfo=11 rssi=42 snr=18 vol=42 spk=1 vbat=4080 pct=89 patch=1 panel=ST7789 adc=34 wifi_pause=0';
+  const ats = parseSerialLine(line);
+  assert.equal(ats.type, 'ATS');
+  assert.equal(ats.mode, 'eczas');
+  assert.equal(ats.freqKhz, 224);
+  assert.equal(ats.bfoHz, 11);
+  assert.equal(ats.rssi, 42);
+  assert.equal(ats.snr, 18);
+  assert.equal(ats.vol, 42);
+  assert.equal(ats.spk, true);
+  assert.equal(ats.vbatMv, 4080);
+  assert.equal(ats.battPct, 89);
+  assert.equal(ats.patchLoaded, true);
+  assert.equal(ats.panel, 'ST7789');
+  assert.equal(ats.adcRmsPct, 34);
+  assert.equal(ats.wifiPaused, false);
+
+  const amLine = 'ATS mode=am freq=225 bfo=0 rssi=55 snr=24 vol=30 spk=0 vbat=4950 pct=100 patch=0 panel=GC9307 adc=0 wifi_pause=1';
+  const am = parseAtsLine(amLine);
+  assert.equal(am.mode, 'am');
+  assert.equal(am.spk, false);
+  assert.equal(am.patchLoaded, false);
+  assert.equal(am.panel, 'GC9307');
+  assert.equal(am.wifiPaused, true);
+
+  assert.equal(parseSerialLine('ATS mode=bad freq=225').type, 'RAW');
+});
+
+test('validates client-side SSB patch files (C header & raw binary) and builds serial commands', () => {
+  // IEEE CRC-32 standard test vector "123456789" -> 0xCBF43926
+  const vec = new TextEncoder().encode('123456789');
+  assert.equal(crc32Bytes(vec), 0xcbf43926);
+
+  // Synthetic 16-byte valid SI4732 patch structure (zero proprietary content!)
+  const headerText = `
+    /* synthetic unit-test patch */
+    const uint8_t ssb_patch_content[] = {
+      0x15, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
+      0x16, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x11
+    };
+  `;
+  const parsed = parseSsbPatchFile(headerText);
+  assert.ok(parsed);
+  assert.equal(parsed.length, 16);
+  assert.equal(parsed.bytes[0], 0x15);
+  assert.equal(parsed.bytes[8], 0x16);
+  assert.equal(parsed.crc32Hex.length, 8);
+
+  const cmds = buildSsbPatchCommands(parsed, 8);
+  assert.equal(cmds.length, 4);
+  assert.equal(cmds[0], `PATCH BEGIN 16 ${parsed.crc32Hex}`);
+  assert.equal(cmds[1], 'PATCH DATA 1500010203040506');
+  assert.equal(cmds[2], 'PATCH DATA 16AABBCCDDEEFF11');
+  assert.equal(cmds[3], 'PATCH END');
+
+  // Reject unaligned or wrong-opcode blobs
+  assert.equal(parseSsbPatchFile(new Uint8Array([0x15, 0x00, 0x01])), null);
+  assert.equal(parseSsbPatchFile(new Uint8Array([0x99, 0, 0, 0, 0, 0, 0, 0])), null);
+});
+
+test('site defaults to ATS-Mini V4 manifest and keeps XIAO manifest intact', () => {
+  const html = fs.readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
+  assert.ok(html.includes('manifest="./manifest-ats-mini.json"'));
+
+  const atsManifest = JSON.parse(fs.readFileSync(new URL('../site/manifest-ats-mini.json', import.meta.url), 'utf8'));
+  assert.equal(atsManifest.builds[0].chipFamily, 'ESP32-S3');
+  assert.equal(atsManifest.builds[0].parts[0].path, './firmware/eczas-ats-mini-v4-merged.bin');
+
+  const xiaoManifest = JSON.parse(fs.readFileSync(new URL('../site/manifest.json', import.meta.url), 'utf8'));
+  assert.equal(xiaoManifest.builds[0].chipFamily, 'ESP32-S3');
+  assert.equal(xiaoManifest.builds[0].parts[0].path, './firmware/eczas-xiao-esp32s3-merged.bin');
 });

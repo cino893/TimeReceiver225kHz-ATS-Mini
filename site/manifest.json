@@ -7,7 +7,7 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "./eczas-xiao-esp32s3-merged.bin",
+          "path": "./firmware/eczas-xiao-esp32s3-merged.bin",
           "offset": 0
         }
       ]

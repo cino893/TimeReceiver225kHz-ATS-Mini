@@ -47,6 +47,7 @@ jobs:
           node --test tools/test_web_parser.mjs
           python3 -m py_compile ESP32/firmware/scripts/merge_bin.py
           python3 -c "import json; d = json.load(open('site/manifest.json')); assert d['builds'][0]['chipFamily'] == 'ESP32-S3'"
+          python3 -c "import json; d = json.load(open('site/manifest-ats-mini.json')); assert d['builds'][0]['chipFamily'] == 'ESP32-S3'"
 
       - name: Static analysis (cppcheck)
         run: |
@@ -62,7 +63,7 @@ jobs:
         run: ./ESP32/tools/ci_host.sh
 
   firmware-esp32:
-    name: Seeed Studio XIAO ESP32-S3 Firmware (PlatformIO / ESP-IDF)
+    name: ESP32-S3 Firmware (ATS-Mini V4 + XIAO ESP32-S3)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -84,17 +85,34 @@ jobs:
       - name: Install PlatformIO
         run: pip install --upgrade platformio
 
+      - name: Build ATS-Mini V4 firmware (ats_mini_esp32s3)
+        working-directory: ESP32/firmware
+        run: pio run -e ats_mini_esp32s3
+
+      - name: Merge and validate ATS-Mini V4 binary (0x0)
+        run: |
+          python3 ESP32/firmware/scripts/merge_bin.py \
+            --build-dir ESP32/firmware/.pio/build/ats_mini_esp32s3 \
+            --output ESP32/firmware/.pio/build/ats_mini_esp32s3/eczas-ats-mini-v4-merged.bin
+
       - name: Build Seeed Studio XIAO ESP32-S3 firmware (seeed_xiao_esp32s3)
         working-directory: ESP32/firmware
         run: pio run -e seeed_xiao_esp32s3
 
-      - name: Create and validate single merged flash binary (0x0)
+      - name: Merge and validate XIAO ESP32-S3 binary (0x0)
         run: |
           python3 ESP32/firmware/scripts/merge_bin.py \
             --build-dir ESP32/firmware/.pio/build/seeed_xiao_esp32s3 \
             --output ESP32/firmware/.pio/build/seeed_xiao_esp32s3/eczas-xiao-esp32s3-merged.bin
 
-      - name: Upload merged ESP32-S3 firmware binary
+      - name: Upload merged ATS-Mini V4 firmware binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: eczas-ats-mini-v4-merged
+          path: ESP32/firmware/.pio/build/ats_mini_esp32s3/eczas-ats-mini-v4-merged.bin
+          if-no-files-found: error
+
+      - name: Upload merged XIAO ESP32-S3 firmware binary
         uses: actions/upload-artifact@v4
         with:
           name: eczas-xiao-esp32s3-merged
@@ -102,7 +120,7 @@ jobs:
           if-no-files-found: error
 
   hardware-check:
-    name: Hardware Verification (KiCad 10 HEAD + MAIN & Firmware Parity)
+    name: Hardware Verification (ATS-Mini V4 Mod + KiCad 10 HEAD/MAIN)
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository

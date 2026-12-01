@@ -473,7 +473,7 @@ function parseAudLine(line) {
   const b64 = line.slice(4).trim();
   const pcm = decodeUlawBase64ToFloat32(b64);
   if (!pcm) return null;
-  return {
+  const parsed = {
     type: 'AUD',
     sampleRate: 8000,
     sampleCount: pcm.length,
@@ -481,6 +481,135 @@ function parseAudLine(line) {
     pcm,
     raw: line,
   };
+  return parsed;
+}
+
+/**
+ * Parsuje linię telemetrii ATS-Mini V4:
+ *   ATS mode=eczas|am|lw freq=224 bfo=11 rssi=42 snr=18 vol=42 spk=1
+ *       vbat=4050 pct=85 patch=0 panel=ST7789 adc=28 wifi_pause=0
+ */
+export function parseAtsLine(line) {
+  if (typeof line !== 'string' || !line.startsWith('ATS ')) return null;
+  const tokens = line.slice(4).trim().split(/\s+/);
+  const kv = Object.create(null);
+  for (const tok of tokens) {
+    const eq = tok.indexOf('=');
+    if (eq <= 0) continue;
+    kv[tok.slice(0, eq)] = tok.slice(eq + 1);
+  }
+  if (!['eczas', 'am', 'lw'].includes(kv.mode)) return null;
+  const freq = Number.parseInt(kv.freq, 10);
+  const bfo = Number.parseInt(kv.bfo, 10);
+  const rssi = Number.parseInt(kv.rssi, 10);
+  const snr = Number.parseInt(kv.snr, 10);
+  const vol = Number.parseInt(kv.vol, 10);
+  const vbat = Number.parseInt(kv.vbat, 10);
+  const pct = Number.parseInt(kv.pct, 10);
+  const adc = Number.parseInt(kv.adc, 10);
+  const spk = kv.spk === '1' ? true : kv.spk === '0' ? false : null;
+  const patch = kv.patch === '1' ? true : kv.patch === '0' ? false : null;
+  const wifiPause = kv.wifi_pause === '1' ? true : kv.wifi_pause === '0' ? false : false;
+  if (
+    Number.isNaN(freq) || Number.isNaN(bfo) || Number.isNaN(rssi) ||
+    Number.isNaN(snr) || Number.isNaN(vol) || Number.isNaN(vbat) ||
+    Number.isNaN(pct) || Number.isNaN(adc) || spk === null || patch === null ||
+    !kv.panel
+  ) {
+    return null;
+  }
+  return {
+    type: 'ATS',
+    mode: kv.mode,
+    freqKhz: freq,
+    bfoHz: bfo,
+    rssi,
+    snr,
+    vol,
+    spk,
+    vbatMv: vbat,
+    battPct: pct,
+    patchLoaded: patch,
+    panel: kv.panel,
+    adcRmsPct: adc,
+    wifiPaused: wifiPause,
+    raw: line,
+  };
+}
+
+/**
+ * Standardowe IEEE CRC-32 (0xEDB88320) zgodne z si4732_crc32() w firmware.
+ */
+export function crc32Bytes(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc ^= bytes[i];
+    for (let b = 0; b < 8; b += 1) {
+      crc = (crc & 1) ? ((crc >>> 1) ^ 0xedb88320) : (crc >>> 1);
+    }
+  }
+  return (~crc) >>> 0;
+}
+
+/**
+ * Wyciąga bajty z lokalnego pliku patcha SSB użytkownika (nagłówek C `patch_init.h`
+ * zawierający literały `0x..` lub surowy plik binarny Uint8Array).
+ * Zero zastrzeżonych plików binarnych w repozytorium — przetwarzanie wyłącznie w przeglądarce!
+ */
+export function parseSsbPatchFile(input) {
+  let bytes = null;
+  if (input instanceof Uint8Array) {
+    bytes = input;
+  } else if (typeof input === 'string') {
+    const cleaned = input
+      .replace(/\/\*[\s\S]*?\*\//g, ' ')
+      .replace(/\/\/[^\n]*/g, ' ');
+    const matches = cleaned.match(/0x[0-9a-fA-F]{1,2}\b/g);
+    if (!matches || matches.length === 0) return null;
+    bytes = new Uint8Array(matches.length);
+    for (let i = 0; i < matches.length; i += 1) {
+      bytes[i] = Number.parseInt(matches[i], 16) & 0xff;
+    }
+  } else {
+    return null;
+  }
+
+  if (bytes.length < 8 || bytes.length > 16384 || (bytes.length % 8) !== 0) {
+    return null;
+  }
+  for (let off = 0; off < bytes.length; off += 8) {
+    const op = bytes[off];
+    if (op !== 0x15 && op !== 0x16) {
+      return null;
+    }
+  }
+  const crc32 = crc32Bytes(bytes);
+  return {
+    bytes,
+    length: bytes.length,
+    crc32,
+    crc32Hex: crc32.toString(16).toUpperCase().padStart(8, '0'),
+  };
+}
+
+/**
+ * Dzieli zweryfikowany patch SSB na sekwencję komend Web Serial
+ * `PATCH BEGIN <len> <crc>`, `PATCH DATA <hex>`, `PATCH END`.
+ */
+export function buildSsbPatchCommands(patchInfo, chunkBytes = 64) {
+  if (!patchInfo || !(patchInfo.bytes instanceof Uint8Array)) return [];
+  const step = Math.max(8, Math.min(128, chunkBytes - (chunkBytes % 8)));
+  const cmds = [`PATCH BEGIN ${patchInfo.length} ${patchInfo.crc32Hex}`];
+  for (let off = 0; off < patchInfo.length; off += step) {
+    const slice = patchInfo.bytes.subarray(off, Math.min(patchInfo.length, off + step));
+    let hex = '';
+    for (let i = 0; i < slice.length; i += 1) {
+      hex += slice[i].toString(16).toUpperCase().padStart(2, '0');
+    }
+    cmds.push(`PATCH DATA ${hex}`);
+  }
+  cmds.push('PATCH END');
+  return cmds;
 }
 
 function parseEspLog(line) {
@@ -508,6 +637,9 @@ export function parseSerialLine(rawLine) {
 
   if (line.startsWith('AUD ')) {
     return parseAudLine(line) || { type: 'RAW', raw: line };
+  }
+  if (line.startsWith('ATS ')) {
+    return parseAtsLine(line) || { type: 'RAW', raw: line };
   }
   if (line.startsWith('CFG ')) {
     return parseCfgLine(line) || { type: 'RAW', raw: line };

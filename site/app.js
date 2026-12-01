@@ -1,26 +1,82 @@
-import { parseSerialLine, buildDemoFrameHex } from './parser.js';
+import {
+  parseSerialLine,
+  buildDemoFrameHex,
+  parseSsbPatchFile,
+  buildSsbPatchCommands,
+} from './parser.js';
 import { createAudioMonitor } from './audio_denoiser.js';
+
+const BOARDS = {
+  'ats-mini': {
+    manifest: './manifest-ats-mini.json',
+    binUrl: 'https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-ats-mini-v4-merged.bin',
+    cliPs: '.\\tools\\flash.ps1',
+    cliSh: './tools/flash.sh',
+  },
+  xiao: {
+    manifest: './manifest.json',
+    binUrl: 'https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-xiao-esp32s3-merged.bin',
+    cliPs: '.\\tools\\flash.ps1 -Board xiao',
+    cliSh: './tools/flash.sh --board xiao',
+  },
+};
 
 const I18N = {
   pl: {
-    brand_sub: 'Odbiornik czasu atomowego (Solec Kujawski) • Seeed Studio XIAO ESP32-S3',
+    brand_sub: 'Odbiornik czasu atomowego (Solec Kujawski) • ATS-Mini V4 (polecana) & XIAO ESP32-S3',
     nav_quickstart: 'Start w 10 min',
     nav_releases: 'Wydania',
     flash_eyebrow: 'Krok 1 • Bez instalacji narzędzi',
-    flash_title: 'Wgraj firmware na XIAO ESP32-S3 (1 klik)',
-    flash_step1: 'Podłącz <strong>Seeed Studio XIAO ESP32-S3</strong> kablem USB-C (z transmisją danych) do komputera.',
+    flash_title: 'Wgraj firmware na ATS-Mini V4 lub XIAO ESP32-S3 (1 klik)',
+    board_recommended: 'Polecana (główna)',
+    board_diy: 'Własna płytka DIY',
+    board_ats_desc: 'Gotowe kieszonkowe radio + 1 kabelek do Pin 19 (IO11) • ekran LCD 320×170, enkoder, bateria, Jedynka AM + e-CzasPL',
+    board_xiao_desc: 'Dedykowany odbiornik HEAD + MAIN (JLCPCB PCBA) • sprzętowy 1PPS, NMEA UART, 4 LED, wyjście audio J6',
+    flash_step1_ats: 'Podłącz <strong>ATS-Mini V4</strong> kablem USB-C (z transmisją danych) do komputera i włącz zasilanie.',
+    flash_step1_xiao: 'Podłącz <strong>Seeed Studio XIAO ESP32-S3</strong> kablem USB-C (z transmisją danych) do komputera.',
     flash_step2: 'Kliknij <strong>„Wgraj firmware”</strong> i wybierz port <code>USB JTAG/serial debug unit</code>.',
-    flash_step3: 'Po wgraniu przewiń niżej i kliknij <strong>„Połącz z XIAO”</strong>, aby zobaczyć zegar i wskaźnik anteny na żywo.',
+    flash_step3_ats: 'Po wgraniu zobaczysz zegar/radio na ekranie LCD <strong>ATS-Mini V4</strong> — możesz też kliknąć <strong>„Połącz przez USB”</strong> niżej, aby oglądać sygnał i opcjonalnie wgrać lokalny patch SSB.',
+    flash_step3_xiao: 'Po wgraniu przewiń niżej i kliknij <strong>„Połącz przez USB”</strong>, aby zobaczyć zegar i wskaźnik anteny na żywo.',
     flash_btn: 'Wgraj firmware (1 klik)',
     flash_unsupported: 'Twoja przeglądarka nie obsługuje Web Serial (użyj Chrome, Edge, Opera lub Brave albo skryptu CLI poniżej).',
     flash_not_allowed: 'Wgrywanie przez przeglądarkę wymaga połączenia HTTPS (lub localhost).',
     flash_dl_bin: 'Pobierz .bin (GitHub Releases)',
+    flash_ats_guide: 'Przewodnik modyfikacji ATS-Mini V4',
+    ats_prev_title: 'Modyfikacja sprzętowa ATS-Mini V4 (1 kabelek do Pin 19 = IO11 / ADC2_CH0)',
+    ats_prev_desc: 'Polskie Radio Jedynka 225 kHz AM działa od razu bez lutowania. Aby odbierać czas atomowy e-CzasPL w ESP32-S3, podłącz audio z gniazda 3,5 mm (Wariant A — duże pady) lub z <strong>SI4732 Pin 1 (LOUT)</strong> przez 1 kΩ (Wariant B — 1 kabelek) do <strong>Pin 19 = IO11</strong> (5. pad od lewej na dolnej krawędzi ESP32-S3-WROOM-1). Kliknij rysunek, aby otworzyć w pełnej rozdzielczości HD.',
+    ats_open_hd: 'Otwórz schemat HD (PNG)',
+    ats_open_pdf: 'Schemat KiCad 10 (PDF, 0/0 ERC)',
     fallback_title: 'Brak obsługi Web Serial w tej przeglądarce (np. Firefox / Safari)',
     fallback_desc: 'Otwórz tę stronę w Chrome/Edge lub wgraj ten sam plik jednym poleceniem z terminala:',
-    flash_boot_tip: 'Wskazówka: gdyby port nie reagował, przytrzymaj przycisk <strong>BOOT (B)</strong> na XIAO, wciśnij i puść <strong>RESET (R)</strong>, a następnie puść <strong>BOOT</strong>.',
+    flash_boot_tip_ats: 'Wskazówka (ATS-Mini V4): gdyby port nie reagował, przytrzymaj wciśnięte pokrętło enkodera (lub przycisk BOOT / GPIO0) przy włączaniu zasilania lub podłączaniu USB-C.',
+    flash_boot_tip_xiao: 'Wskazówka (XIAO): gdyby port nie reagował, przytrzymaj przycisk <strong>BOOT (B)</strong> na XIAO, wciśnij i puść <strong>RESET (R)</strong>, a następnie puść <strong>BOOT</strong>.',
     mon_eyebrow: 'Krok 2 • Podgląd na żywo przez USB-C (115200 baud)',
     mon_title: 'Monitor na żywo i zegar e-Czas 225 kHz',
-    mon_connect: 'Połącz z XIAO (115200)',
+    mon_connect: 'Połącz przez USB (115200)',
+    ats_card_eyebrow: 'ATS-Mini V4 • SI4732-A10 (I2C) + Ekran 320×170 (ST7789/GC9307) + ADC2 IO11',
+    ats_card_title: 'Sterowanie ATS-Mini V4, bateria i opcjonalny patch SSB (NVS)',
+    ats_patch_none: 'Patch SSB: brak',
+    ats_patch_ok: 'Patch SSB: wgrany (NVS)',
+    ats_met_mode: 'Tryb / Częstotliwość',
+    ats_met_rf: 'SI4732 RSSI / SNR',
+    ats_met_bfo: 'BFO / Głośność / Głośnik',
+    ats_met_adc: 'Poziom audio na IO11 (Pin 19)',
+    ats_btn_am: 'Jedynka 225 kHz AM',
+    ats_btn_eczas: 'e-CzasPL 224 kHz USB',
+    ats_btn_lw: 'Fale długie (LW)',
+    ats_btn_spk: 'Głośnik',
+    ats_patch_title: 'Opcjonalny patch SSB SI4732 (wyłącznie z własnego pliku lokalnego)',
+    ats_patch_hint: 'Polskie Radio Jedynka 225 kHz AM działa bez patcha. Aby włączyć tryb 224 kHz USB SSB (dekoder e-CzasPL), wskaż swój lokalny plik <code>patch_init.h</code> lub <code>.bin</code> — zostanie wysłany bezpośrednio do pamięci NVS Twojego ATS-Mini V4 przez Web Serial (żaden plik zastrzeżony nie jest hostowany w tym repozytorium).',
+    ats_patch_upload: 'Wgraj lokalny patch SSB (.h / .bin)',
+    ats_patch_clear: 'Usuń patch z NVS',
+    hw_ats_link: 'Przewodnik ATS-Mini V4 (Polecana)',
+    hw_ats_badge: 'Ścieżka 1 (Polecana, główna) — ATS-Mini V4 + 1 kabelek',
+    hw_ats_time: '~15 minut • bez zamawiania PCB',
+    hw_ats_intro: 'Kup gotowe kieszonkowe radio <strong>ATS-Mini V4</strong> (ESP32-S3 + SI4732-A10 + kolorowy ekran LCD 320×170 + enkoder + akumulator). Wgraj firmware 1 kliknięciem u góry strony — <strong>Polskie Radio Jedynka 225 kHz AM</strong> działa od razu, a po dolutowaniu <strong>1 przewodu do Pin 19 (IO11)</strong> radio staje się pełnym zegarem atomowym <strong>e-CzasPL 225 kHz</strong>!',
+    hw_ats_guide_btn: 'Instrukcja krok po kroku (ATS-Mini V4)',
+    dl_ats_fw_bin: 'Pobierz firmware ATS-Mini V4 (.bin)',
+    hw_diy_eyebrow: 'Ścieżka 2 (DIY / Stacjonarna) • Płytki Rev 2.2 JLCPCB PCBA + Seeed Studio XIAO ESP32-S3',
+    hw_diy_title: 'Własny odbiornik z wyjściem 1PPS i NMEA (4 kroki montażu)',
     mon_disconnect: 'Rozłącz',
     mon_demo: 'Tryb Demo (symulacja)',
     mon_demo_stop: 'Zatrzymaj Demo',
@@ -96,8 +152,8 @@ const I18N = {
     log_copy: 'Kopiuj',
     log_copied: 'Skopiowano!',
     log_clear: 'Wyczyść',
-    hw_eyebrow: 'Sprzęt Rev 2.2 • Gotowe PCBA JLCPCB (0 elementów SMD do lutowania w domu)',
-    hw_title: 'Domowy montaż w 4 prostych krokach',
+    hw_eyebrow: 'Sprzęt • 2 drogi: gotowe ATS-Mini V4 (polecana) lub własna płytka DIY Rev 2.2',
+    hw_title: 'Jak zbudować odbiornik — wybierz swoją ścieżkę',
     hw_docs_link: 'Pełna instrukcja JLCPCB i BOM',
     step1_t: 'Cewka L1',
     step1_d: 'Przylutuj 2 wyprowadzenia anteny ferrytowej (~1,5 mH z modułu DCF77) do padów <code>L1</code> na płytce <code>HEAD</code>. Trymer <code>CT1</code> nie jest wymagany (DNP).',
@@ -118,24 +174,60 @@ const I18N = {
     clip_warn: 'PRZESTEROWANIE!',
   },
   en: {
-    brand_sub: 'Atomic Time Receiver (225 kHz Solec Kujawski) • Seeed Studio XIAO ESP32-S3',
+    brand_sub: 'Atomic Time Receiver (225 kHz Solec Kujawski) • ATS-Mini V4 (recommended) & XIAO ESP32-S3',
     nav_quickstart: '10-Min Start',
     nav_releases: 'Releases',
     flash_eyebrow: 'Step 1 • Zero-install browser flashing',
-    flash_title: 'Flash XIAO ESP32-S3 firmware (1 click)',
-    flash_step1: 'Connect <strong>Seeed Studio XIAO ESP32-S3</strong> via a data-capable USB-C cable.',
+    flash_title: 'Flash ATS-Mini V4 or XIAO ESP32-S3 firmware (1 click)',
+    board_recommended: 'Recommended (primary)',
+    board_diy: 'Custom DIY PCB',
+    board_ats_desc: 'Off-the-shelf pocket SDR + 1 wire to Pin 19 (IO11) • 320×170 LCD, rotary encoder, battery, Jedynka AM + e-CzasPL',
+    board_xiao_desc: 'Custom HEAD + MAIN boards (JLCPCB PCBA) • hardware 1PPS, NMEA UART, 4 LEDs, J6 analog audio out',
+    flash_step1_ats: 'Connect <strong>ATS-Mini V4</strong> via a data-capable USB-C cable and turn the power switch ON.',
+    flash_step1_xiao: 'Connect <strong>Seeed Studio XIAO ESP32-S3</strong> via a data-capable USB-C cable.',
     flash_step2: 'Click <strong>“Flash firmware”</strong> and select <code>USB JTAG/serial debug unit</code>.',
-    flash_step3: 'After flashing, click <strong>“Connect XIAO”</strong> below to watch the live atomic clock and signal meter.',
+    flash_step3_ats: 'After flashing, the atomic clock/radio starts on the <strong>ATS-Mini V4</strong> LCD — click <strong>“Connect USB”</strong> below to inspect live telemetry or upload your own local SSB patch.',
+    flash_step3_xiao: 'After flashing, click <strong>“Connect USB”</strong> below to watch the live atomic clock and signal meter.',
     flash_btn: 'Flash firmware (1 click)',
     flash_unsupported: 'Your browser does not support Web Serial (use Chrome, Edge, Opera, or Brave, or the CLI scripts below).',
     flash_not_allowed: 'Browser flashing requires HTTPS (or localhost).',
     flash_dl_bin: 'Download .bin (GitHub Releases)',
+    flash_ats_guide: 'ATS-Mini V4 Mod Guide',
+    ats_prev_title: 'ATS-Mini V4 Hardware Mod (1 wire to Pin 19 = IO11 / ADC2_CH0)',
+    ats_prev_desc: 'Polskie Radio Jedynka 225 kHz AM works out-of-the-box without soldering. To decode e-CzasPL atomic time inside ESP32-S3, wire audio from the 3.5 mm jack (Variant A — large pads) or <strong>SI4732 Pin 1 (LOUT)</strong> via 1 kΩ (Variant B — 1 wire) to <strong>Pin 19 = IO11</strong> (5th bottom-edge pad from the left on ESP32-S3-WROOM-1). Click the diagram for full HD.',
+    ats_open_hd: 'Open HD Diagram (PNG)',
+    ats_open_pdf: 'KiCad 10 Schematic (PDF, 0/0 ERC)',
     fallback_title: 'Web Serial is unavailable in this browser (e.g. Firefox / Safari)',
     fallback_desc: 'Open this page in Chrome/Edge, or flash the exact same merged image with one CLI command:',
-    flash_boot_tip: 'Tip: if the port does not respond, hold <strong>BOOT (B)</strong> on XIAO, press & release <strong>RESET (R)</strong>, then release <strong>BOOT</strong>.',
+    flash_boot_tip_ats: 'Tip (ATS-Mini V4): if the port does not respond, hold the rotary encoder push-button (or BOOT / GPIO0) while powering on or plugging in USB-C.',
+    flash_boot_tip_xiao: 'Tip (XIAO): if the port does not respond, hold <strong>BOOT (B)</strong> on XIAO, press & release <strong>RESET (R)</strong>, then release <strong>BOOT</strong>.',
     mon_eyebrow: 'Step 2 • Live USB-C diagnostics (115200 baud)',
     mon_title: 'Live Web Serial Monitor & e-Czas 225 kHz Clock',
-    mon_connect: 'Connect XIAO (115200)',
+    mon_connect: 'Connect USB (115200)',
+    ats_card_eyebrow: 'ATS-Mini V4 • SI4732-A10 (I2C) + 320×170 LCD (ST7789/GC9307) + ADC2 IO11',
+    ats_card_title: 'ATS-Mini V4 Radio Controls, Battery & Optional SSB Patch (NVS)',
+    ats_patch_none: 'SSB Patch: none',
+    ats_patch_ok: 'SSB Patch: loaded (NVS)',
+    ats_met_mode: 'Mode / Frequency',
+    ats_met_rf: 'SI4732 RSSI / SNR',
+    ats_met_bfo: 'BFO / Volume / Speaker',
+    ats_met_adc: 'IO11 (Pin 19) Audio Level',
+    ats_btn_am: 'Jedynka 225 kHz AM',
+    ats_btn_eczas: 'e-CzasPL 224 kHz USB',
+    ats_btn_lw: 'Long Wave (LW)',
+    ats_btn_spk: 'Speaker',
+    ats_patch_title: 'Optional SI4732 SSB Patch (from your own local file only)',
+    ats_patch_hint: 'Polskie Radio Jedynka 225 kHz AM works without any patch. To enable 224 kHz USB SSB (e-CzasPL decoder), select your own local <code>patch_init.h</code> or <code>.bin</code> file — it streams directly to your ATS-Mini V4 NVS over Web Serial (zero proprietary binaries hosted in this repo).',
+    ats_patch_upload: 'Upload local SSB patch (.h / .bin)',
+    ats_patch_clear: 'Clear patch from NVS',
+    hw_ats_link: 'ATS-Mini V4 Guide (Recommended)',
+    hw_ats_badge: 'Path 1 (Recommended, primary) — ATS-Mini V4 + 1 wire',
+    hw_ats_time: '~15 minutes • no PCB ordering',
+    hw_ats_intro: 'Start with an off-the-shelf <strong>ATS-Mini V4</strong> pocket SDR (ESP32-S3 + SI4732-A10 + 320×170 color LCD + rotary encoder + battery). Flash in 1 click above — <strong>Polskie Radio Jedynka 225 kHz AM</strong> works immediately, and soldering <strong>1 wire to Pin 19 (IO11)</strong> turns it into a standalone <strong>e-CzasPL 225 kHz</strong> atomic clock!',
+    hw_ats_guide_btn: 'Step-by-step ATS-Mini V4 Guide',
+    dl_ats_fw_bin: 'Download ATS-Mini V4 firmware (.bin)',
+    hw_diy_eyebrow: 'Path 2 (DIY / Stationary) • Rev 2.2 JLCPCB PCBA + Seeed Studio XIAO ESP32-S3',
+    hw_diy_title: 'Custom receiver with 1PPS & NMEA outputs (4-step assembly)',
     mon_disconnect: 'Disconnect',
     mon_demo: 'Demo Mode (simulation)',
     mon_demo_stop: 'Stop Demo',
@@ -211,8 +303,8 @@ const I18N = {
     log_copy: 'Copy',
     log_copied: 'Copied!',
     log_clear: 'Clear',
-    hw_eyebrow: 'Rev 2.2 Hardware • Turnkey JLCPCB PCBA (0 SMD parts to solder at home)',
-    hw_title: '4-step home assembly',
+    hw_eyebrow: 'Hardware • 2 paths: off-the-shelf ATS-Mini V4 (recommended) or custom DIY PCB Rev 2.2',
+    hw_title: 'How to build your receiver — choose your path',
     hw_docs_link: 'Full JLCPCB guide & BOM',
     step1_t: 'L1 Ferrite Coil',
     step1_d: 'Solder the 2 leads of the ~1.5 mH ferrite rod coil (e.g. from a DCF77 module) to <code>L1</code> on <code>HEAD</code>. Trimmer <code>CT1</code> is optional (DNP).',
@@ -238,6 +330,7 @@ const MAX_LOG_ENTRIES = 500;
 
 const state = {
   lang: localStorage.getItem('eczas_lang') === 'en' ? 'en' : 'pl',
+  board: 'ats-mini', // Domyślnie główna polecana płytka: ATS-Mini V4
   serialPort: null,
   serialReader: null,
   serialWriter: null,
@@ -254,6 +347,8 @@ const state = {
   lastFlags: { tzc: 0, ls: 0, lss: 0 },
   lastFix: false,
   ledTimers: { frm: null, pps: null },
+  ats: null,
+  patchUploading: false,
   rxConfig: {
     mode: 'time',
     audioPin: true,
@@ -288,13 +383,59 @@ function applyTranslations() {
       el.textContent = val;
     }
   });
+  applyBoardSelection(false);
   updateConnectionUi();
   updateAudioUi();
   updateRadioControlsUi();
   updateWifiUi();
+  updateAtsUi();
   $('btn-log-pause').textContent = state.logPaused ? t('log_resume') : t('log_pause');
   if (state.lastUtcMs !== null) {
     renderClock(state.lastUtcMs);
+  }
+}
+
+function applyBoardSelection(reloadVersion = true) {
+  const isAts = state.board !== 'xiao';
+  const cfg = isAts ? BOARDS['ats-mini'] : BOARDS.xiao;
+
+  const btnAts = $('btn-board-ats');
+  const btnXiao = $('btn-board-xiao');
+  if (btnAts) {
+    btnAts.classList.toggle('active', isAts);
+    btnAts.setAttribute('aria-pressed', isAts ? 'true' : 'false');
+  }
+  if (btnXiao) {
+    btnXiao.classList.toggle('active', !isAts);
+    btnXiao.setAttribute('aria-pressed', !isAts ? 'true' : 'false');
+  }
+
+  const installBtn = $('esp-install-btn');
+  if (installBtn && installBtn.getAttribute('manifest') !== cfg.manifest) {
+    installBtn.setAttribute('manifest', cfg.manifest);
+  }
+  const dlBtn = $('btn-dl-bin');
+  if (dlBtn) dlBtn.href = cfg.binUrl;
+
+  const step1 = $('flash-step1');
+  if (step1) step1.innerHTML = t(isAts ? 'flash_step1_ats' : 'flash_step1_xiao');
+  const step3 = $('flash-step3');
+  if (step3) step3.innerHTML = t(isAts ? 'flash_step3_ats' : 'flash_step3_xiao');
+  const tip = $('flash-boot-tip');
+  if (tip) tip.innerHTML = t(isAts ? 'flash_boot_tip_ats' : 'flash_boot_tip_xiao');
+
+  const preview = $('ats-wiring-preview');
+  if (preview) preview.classList.toggle('hidden', !isAts);
+  const guideBtn = $('btn-ats-guide');
+  if (guideBtn) guideBtn.classList.toggle('hidden', !isAts);
+
+  const cliPs = $('cli-ps-cmd');
+  if (cliPs) cliPs.textContent = cfg.cliPs;
+  const cliSh = $('cli-sh-cmd');
+  if (cliSh) cliSh.textContent = cfg.cliSh;
+
+  if (reloadVersion) {
+    loadManifestVersion();
   }
 }
 
@@ -321,7 +462,8 @@ function initImageFallbacks() {
 
 async function loadManifestVersion() {
   try {
-    const res = await fetch('./manifest.json', { cache: 'no-store' });
+    const cfg = state.board === 'xiao' ? BOARDS.xiao : BOARDS['ats-mini'];
+    const res = await fetch(cfg.manifest, { cache: 'no-store' });
     if (!res.ok) return;
     const data = await res.json();
     if (data && data.version) {
@@ -512,6 +654,12 @@ function handleParsedLine(parsed) {
 
   appendLog(parsed);
 
+  if (parsed.type === 'ATS') {
+    state.ats = parsed;
+    updateAtsUi();
+    return;
+  }
+
   if (parsed.type === 'NET') {
     state.net = {
       state: parsed.state,
@@ -640,6 +788,111 @@ function updateConnectionUi() {
   btnDemo.textContent = state.demoTimer !== null ? t('mon_demo_stop') : t('mon_demo');
   updateRadioControlsUi();
   updateWifiUi();
+  updateAtsUi();
+}
+
+function updateAtsUi() {
+  const connected = Boolean(state.serialPort);
+  const a = state.ats;
+  const ctrlDisabled = !connected || state.patchUploading;
+
+  ['btn-ats-am', 'btn-ats-eczas', 'btn-ats-lw', 'btn-ats-bfo-dn', 'btn-ats-bfo-up',
+    'btn-ats-vol-dn', 'btn-ats-vol-up', 'btn-ats-spk', 'btn-patch-pick', 'btn-patch-clear']
+    .forEach((id) => {
+      const el = $(id);
+      if (el) el.disabled = ctrlDisabled;
+    });
+
+  const panelPill = $('ats-panel-pill');
+  const battPill = $('ats-batt-pill');
+  const patchPill = $('ats-patch-pill');
+
+  if (!a) {
+    if (panelPill) panelPill.textContent = 'LCD: —';
+    if (battPill) battPill.textContent = 'BAT: —';
+    if (patchPill) {
+      patchPill.textContent = t('ats_patch_none');
+      patchPill.className = 'pill pill-muted';
+    }
+    return;
+  }
+
+  if (panelPill) {
+    panelPill.textContent = `LCD: ${a.panel}`;
+    panelPill.className = 'pill pill-accent';
+  }
+  if (battPill) {
+    const vStr = (a.vbatMv / 1000).toFixed(2);
+    battPill.textContent = a.vbatMv >= 4300 ? `USB (${vStr} V)` : `BAT: ${a.battPct}% (${vStr} V)`;
+    battPill.className = a.battPct > 25 || a.vbatMv >= 4300 ? 'pill pill-ok' : 'pill pill-warn';
+  }
+  if (patchPill) {
+    patchPill.textContent = a.patchLoaded ? t('ats_patch_ok') : t('ats_patch_none');
+    patchPill.className = a.patchLoaded ? 'pill pill-ok' : 'pill pill-warn';
+  }
+
+  const modeLabel = a.mode === 'eczas' ? 'e-CzasPL USB' : a.mode === 'am' ? 'Jedynka AM' : 'LW';
+  if ($('ats-met-mode')) $('ats-met-mode').textContent = `${modeLabel} • ${a.freqKhz} kHz`;
+  if ($('ats-met-rf')) $('ats-met-rf').textContent = `${a.rssi} dBµV / ${a.snr} dB`;
+  if ($('ats-met-bfo')) {
+    const bfoSign = a.bfoHz >= 0 ? '+' : '';
+    $('ats-met-bfo').textContent = `${bfoSign}${a.bfoHz} Hz • VOL ${a.vol} • ${a.spk ? t('state_on') : t('state_off')}`;
+  }
+  if ($('ats-met-adc')) {
+    $('ats-met-adc').textContent = a.wifiPaused ? 'Wi-Fi ON (ADC2 wstrz.)' : `${a.adcRmsPct}%`;
+  }
+
+  if ($('btn-ats-am')) $('btn-ats-am').classList.toggle('active', a.mode === 'am');
+  if ($('btn-ats-eczas')) $('btn-ats-eczas').classList.toggle('active', a.mode === 'eczas');
+  if ($('btn-ats-lw')) $('btn-ats-lw').classList.toggle('active', a.mode === 'lw');
+  if ($('btn-ats-spk')) $('btn-ats-spk').classList.toggle('active', a.spk);
+}
+
+async function uploadSsbPatchFile(file) {
+  if (!state.serialWriter || !file) return;
+  const stEl = $('ats-patch-status');
+  state.patchUploading = true;
+  updateAtsUi();
+  try {
+    let parsed = null;
+    if (file.name.toLowerCase().endsWith('.bin')) {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      parsed = parseSsbPatchFile(buf);
+    } else {
+      const text = await file.text();
+      parsed = parseSsbPatchFile(text);
+    }
+    if (!parsed) {
+      if (stEl) {
+        stEl.textContent = state.lang === 'pl'
+          ? 'Błąd: plik nie jest prawidłowym patchem SI4732 SSB (wielokrotność 8 bajtów, komendy 0x15/0x16).'
+          : 'Error: file is not a valid SI4732 SSB patch (multiple of 8 bytes, 0x15/0x16 commands).';
+      }
+      return;
+    }
+    const cmds = buildSsbPatchCommands(parsed, 64);
+    for (let i = 0; i < cmds.length; i += 1) {
+      await sendSerialCommand(cmds[i]);
+      if (stEl && (i === 0 || i === cmds.length - 1 || i % 10 === 0)) {
+        const pct = Math.round(((i + 1) / cmds.length) * 100);
+        stEl.textContent = state.lang === 'pl'
+          ? `Wysyłanie patcha SSB (${parsed.length} B, CRC ${parsed.crc32Hex})… ${pct}%`
+          : `Uploading SSB patch (${parsed.length} B, CRC ${parsed.crc32Hex})… ${pct}%`;
+      }
+      await new Promise((r) => window.setTimeout(r, 25));
+    }
+    if (stEl) {
+      stEl.textContent = state.lang === 'pl'
+        ? `Wysłano patch SSB (${parsed.length} B, CRC ${parsed.crc32Hex}). Sprawdź status NVS powyżej!`
+        : `Uploaded SSB patch (${parsed.length} B, CRC ${parsed.crc32Hex}). Check NVS status above!`;
+    }
+    await sendSerialCommand('ATS');
+  } catch (err) {
+    if (stEl) stEl.textContent = `Błąd / Error: ${err.message || err}`;
+  } finally {
+    state.patchUploading = false;
+    updateAtsUi();
+  }
 }
 
 function updateWifiUi() {
@@ -808,6 +1061,7 @@ async function disconnectSerial() {
   } finally {
     state.serialClosing = false;
     state.rxConfig.audioUsb = false;
+    state.ats = null;
     state.net = { state: 'off', ip: '0.0.0.0', rssi: 0, txDbm: 11, ntp: false, ssid: '' };
     updateConnectionUi();
   }
@@ -838,6 +1092,7 @@ async function connectSerial() {
 
     updateConnectionUi();
     await sendSerialCommand('STATUS');
+    await sendSerialCommand('ATS');
 
     const decoder = new TextDecoderStream();
     const pipeDone = port.readable.pipeTo(decoder.writable).catch(() => {});
@@ -901,6 +1156,13 @@ function startDemo() {
 
     const stsLine = `STS,${iso},1,${age},1790,2310,${adcRms.toFixed(1)},${fif.toFixed(2)},${cnr.toFixed(1)},${phase.toFixed(1)}`;
     handleParsedLine(parseSerialLine(stsLine));
+    if (state.board === 'ats-mini' && (state.demoTick === 1 || state.demoTick % 2 === 0)) {
+      const rssi = Math.round(42 + Math.sin(state.demoTick * 0.25) * 3);
+      const snr = Math.round(19 + Math.cos(state.demoTick * 0.3) * 2);
+      handleParsedLine(parseSerialLine(
+        `ATS mode=eczas freq=224 bfo=11 rssi=${rssi} snr=${snr} vol=42 spk=1 vbat=4080 pct=89 patch=1 panel=ST7789 adc=34 wifi_pause=0`
+      ));
+    }
 
     if (age === 0) {
       const unixSec = Math.floor(nowMs / 1000);
@@ -980,6 +1242,53 @@ function initEvents() {
     applyTranslations();
     renderFrameCounters();
   });
+
+  // Wybór płytki (ATS-Mini V4 domyślnie vs XIAO ESP32-S3)
+  document.querySelectorAll('[data-board]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.board = btn.getAttribute('data-board') === 'xiao' ? 'xiao' : 'ats-mini';
+      applyBoardSelection(true);
+    });
+  });
+
+  // Sterowanie ATS-Mini V4 przez Web Serial
+  $('btn-ats-am')?.addEventListener('click', () => sendSerialCommand('RADIO AM'));
+  $('btn-ats-eczas')?.addEventListener('click', () => sendSerialCommand('RADIO ECZAS'));
+  $('btn-ats-lw')?.addEventListener('click', () => sendSerialCommand('RADIO LW 225'));
+  $('btn-ats-bfo-dn')?.addEventListener('click', () => {
+    const next = ((state.ats && state.ats.bfoHz) || 0) - 10;
+    sendSerialCommand(`BFO ${next}`);
+  });
+  $('btn-ats-bfo-up')?.addEventListener('click', () => {
+    const next = ((state.ats && state.ats.bfoHz) || 0) + 10;
+    sendSerialCommand(`BFO ${next}`);
+  });
+  $('btn-ats-vol-dn')?.addEventListener('click', () => {
+    const next = Math.max(0, ((state.ats && state.ats.vol) ?? 42) - 4);
+    sendSerialCommand(`VOL ${next}`);
+  });
+  $('btn-ats-vol-up')?.addEventListener('click', () => {
+    const next = Math.min(63, ((state.ats && state.ats.vol) ?? 42) + 4);
+    sendSerialCommand(`VOL ${next}`);
+  });
+  $('btn-ats-spk')?.addEventListener('click', () => {
+    const on = !(state.ats && state.ats.spk);
+    sendSerialCommand(on ? 'SPK ON' : 'SPK OFF');
+  });
+
+  // Opcjonalny lokalny uploader patcha SSB
+  $('btn-patch-pick')?.addEventListener('click', () => {
+    const inp = $('inp-ssb-patch');
+    if (inp) {
+      inp.value = '';
+      inp.click();
+    }
+  });
+  $('inp-ssb-patch')?.addEventListener('change', (ev) => {
+    const file = ev.target && ev.target.files && ev.target.files[0];
+    if (file) uploadSsbPatchFile(file);
+  });
+  $('btn-patch-clear')?.addEventListener('click', () => sendSerialCommand('PATCH CLEAR'));
 
   // Web Serial + Demo
   $('btn-connect').addEventListener('click', () => {

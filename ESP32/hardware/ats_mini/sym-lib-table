@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "ats_mini")(type "KiCad")(uri "${KIPRJMOD}/ats_mini.kicad_sym")(options "")(descr "ATS-Mini V4 mod symbols"))
+)

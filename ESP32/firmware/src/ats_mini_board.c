@@ -1,0 +1,550 @@
+#include "ats_mini_board.h"
+#include "ats_mini_lcd.h"
+#include "ats_mini_si4732.h"
+#include "hal_esp32.h"
+
+#include "driver/gpio.h"
+#include "esp_adc/adc_oneshot.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *TAG = "ats_board";
+
+/* NVS namespace storing optional user-supplied SI4732 SSB patch */
+#define PATCH_NVS_NS "ssb_patch"
+
+static SemaphoreHandle_t s_lock;
+static ats_ui_state_t s_ui;
+static ats_ui_telemetry_t s_tel;
+static ats_encoder_t s_enc;
+static adc_oneshot_unit_handle_t s_adc1;
+
+/* Patch buffer (loaded from NVS or streamed via Web Serial PATCH commands) */
+static uint8_t s_patch_buf[SI4732_MAX_PATCH_BYTES];
+static size_t s_patch_len;
+static bool s_patch_rx_active;
+static size_t s_patch_rx_expected;
+static size_t s_patch_rx_pos;
+static uint32_t s_patch_rx_crc;
+
+static uint32_t s_adc_rms_atomic;
+static bool s_ui_redraw_req = true;
+
+static void patch_load_from_nvs(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(PATCH_NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    size_t len = sizeof(s_patch_buf);
+    uint32_t crc = 0u;
+    if (nvs_get_blob(h, "blob", s_patch_buf, &len) == ESP_OK &&
+        nvs_get_u32(h, "crc32", &crc) == ESP_OK &&
+        si4732_patch_validate(s_patch_buf, len, crc, true)) {
+        s_patch_len = len;
+        ESP_LOGI(TAG, "Loaded user SSB patch from NVS (%u bytes, crc=0x%08lx)",
+                 (unsigned)len, (unsigned long)crc);
+    } else {
+        s_patch_len = 0u;
+    }
+    nvs_close(h);
+}
+
+static bool patch_save_to_nvs(const uint8_t *buf, size_t len, uint32_t crc)
+{
+    nvs_handle_t h;
+    if (nvs_open(PATCH_NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
+    bool ok = (nvs_set_blob(h, "blob", buf, len) == ESP_OK) &&
+              (nvs_set_u32(h, "crc32", crc) == ESP_OK) &&
+              (nvs_commit(h) == ESP_OK);
+    nvs_close(h);
+    return ok;
+}
+
+static void patch_clear_nvs(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(PATCH_NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        (void)nvs_erase_all(h);
+        (void)nvs_commit(h);
+        nvs_close(h);
+    }
+    s_patch_len = 0u;
+}
+
+static void encoder_gpio_init(void)
+{
+    const gpio_num_t pins[3] = {
+        (gpio_num_t)ATS_PIN_ENC_A,
+        (gpio_num_t)ATS_PIN_ENC_B,
+        (gpio_num_t)ATS_PIN_ENC_SW,
+    };
+    for (int i = 0; i < 3; ++i) {
+        gpio_config_t io;
+        memset(&io, 0, sizeof(io));
+        io.pin_bit_mask = 1ULL << (unsigned)pins[i];
+        io.mode = GPIO_MODE_INPUT;
+        io.pull_up_en = GPIO_PULLUP_ENABLE;
+        (void)gpio_config(&io);
+    }
+    ats_encoder_init(&s_enc,
+                     gpio_get_level((gpio_num_t)ATS_PIN_ENC_A) != 0,
+                     gpio_get_level((gpio_num_t)ATS_PIN_ENC_B) != 0,
+                     gpio_get_level((gpio_num_t)ATS_PIN_ENC_SW) == 0);
+}
+
+static void vbat_adc_init(void)
+{
+    adc_oneshot_unit_init_cfg_t ucfg;
+    memset(&ucfg, 0, sizeof(ucfg));
+    ucfg.unit_id = ADC_UNIT_1;
+    if (adc_oneshot_new_unit(&ucfg, &s_adc1) != ESP_OK) {
+        s_adc1 = NULL;
+        return;
+    }
+    adc_oneshot_chan_cfg_t ccfg;
+    memset(&ccfg, 0, sizeof(ccfg));
+    ccfg.atten = ADC_ATTEN_DB_12;
+    ccfg.bitwidth = ADC_BITWIDTH_12;
+    (void)adc_oneshot_config_channel(s_adc1, ADC_CHANNEL_3, &ccfg);
+}
+
+static void vbat_sample(uint16_t *mv_out, bool *usb_out)
+{
+    if (!s_adc1) {
+        return;
+    }
+    int sum = 0;
+    for (int i = 0; i < 8; ++i) {
+        int raw = 0;
+        if (adc_oneshot_read(s_adc1, ADC_CHANNEL_3, &raw) == ESP_OK) {
+            sum += raw;
+        }
+    }
+    /* Verified ATS-Mini V4 Battery.cpp factor: 1.702 mV/count */
+    uint32_t mv = (uint32_t)(((sum / 8) * 1702) / 1000);
+    if (mv_out) *mv_out = (uint16_t)mv;
+    if (usb_out) *usb_out = (mv > 4300u);
+}
+
+static bool is_cest_eu(int year, int month, int day, int utc_hour)
+{
+    if (month < 3 || month > 10) return false;
+    if (month > 3 && month < 10) return true;
+    /* Last Sunday of March / October (Sakamoto's weekday formula) */
+    int y = year;
+    int m = month;
+    static const int t[12] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+    if (m < 3) y -= 1;
+    int w31 = (y + y / 4 - y / 100 + y / 400 + t[m - 1] + 31) % 7;
+    int last_sun = 31 - w31;
+    if (month == 3) {
+        return (day > last_sun) || (day == last_sun && utc_hour >= 1);
+    }
+    return (day < last_sun) || (day == last_sun && utc_hour < 1);
+}
+
+void ats_mini_update_adc_rms(uint8_t rms_pct)
+{
+    __atomic_store_n(&s_adc_rms_atomic, (uint32_t)rms_pct, __ATOMIC_RELAXED);
+}
+
+void ats_mini_set_wifi_paused(bool paused)
+{
+    if (!s_lock) return;
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(50)) == pdTRUE) {
+        s_tel.wifi_paused_adc = paused;
+        s_ui_redraw_req = true;
+        xSemaphoreGive(s_lock);
+    }
+}
+
+static void unix_to_ymdhms(int64_t sec, int *year, int *month, int *day,
+                           int *hour, int *minute, int *second)
+{
+    int64_t days = sec / 86400LL;
+    int64_t rem = sec % 86400LL;
+    if (rem < 0) {
+        rem += 86400LL;
+        days -= 1;
+    }
+    *hour = (int)(rem / 3600LL);
+    *minute = (int)((rem % 3600LL) / 60LL);
+    *second = (int)(rem % 60LL);
+
+    /* Howard Hinnant civil-from-days algorithm (exact proleptic Gregorian) */
+    int64_t z = days + 719468LL;
+    int64_t era = (z >= 0 ? z : z - 146096LL) / 146097LL;
+    uint32_t doe = (uint32_t)(z - era * 146097LL);
+    uint32_t yoe = (doe - doe / 1460u + doe / 36524u - doe / 146096u) / 365u;
+    int64_t y = (int64_t)yoe + era * 400LL;
+    uint32_t doy = doe - (365u * yoe + yoe / 4u - yoe / 100u);
+    uint32_t mp = (5u * doy + 2u) / 153u;
+    uint32_t d = doy - (153u * mp + 2u) / 5u + 1u;
+    uint32_t m = mp < 10u ? mp + 3u : mp - 9u;
+    if (m <= 2u) {
+        y += 1;
+    }
+    *year = (int)y;
+    *month = (int)m;
+    *day = (int)d;
+}
+
+void ats_mini_update_time(int64_t posix_us, bool has_fix, bool frame_sync, float cnr_db)
+{
+    if (!s_lock) return;
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) != pdTRUE) return;
+    s_tel.fix_ok = has_fix;
+    s_tel.frame_sync = frame_sync;
+    s_tel.cnr_db = cnr_db;
+    if (posix_us > 1700000000000000LL) {
+        int64_t sec = posix_us / 1000000LL;
+        int uy = 0, um = 0, ud = 0, uh = 0, umin = 0, usec = 0;
+        unix_to_ymdhms(sec, &uy, &um, &ud, &uh, &umin, &usec);
+        bool cest = is_cest_eu(uy, um, ud, uh);
+        int ly = 0, lm = 0, ld = 0, lh = 0, lmin = 0, lsec = 0;
+        unix_to_ymdhms(sec + (cest ? 7200LL : 3600LL), &ly, &lm, &ld, &lh, &lmin, &lsec);
+        s_tel.has_time = true;
+        s_tel.year = (uint16_t)ly;
+        s_tel.month = (uint8_t)lm;
+        s_tel.day = (uint8_t)ld;
+        s_tel.hour = (uint8_t)lh;
+        s_tel.minute = (uint8_t)lmin;
+        s_tel.second = (uint8_t)lsec;
+        s_tel.is_cest = cest;
+    } else {
+        s_tel.has_time = false;
+    }
+    xSemaphoreGive(s_lock);
+}
+
+void ats_mini_emit_telemetry(void)
+{
+    ats_ui_state_t ui;
+    ats_ui_telemetry_t tel;
+    char line[256];
+    if (!s_lock) return;
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) != pdTRUE) return;
+    ui = s_ui;
+    tel = s_tel;
+    xSemaphoreGive(s_lock);
+    tel.adc_rms_pct = (uint8_t)__atomic_load_n(&s_adc_rms_atomic, __ATOMIC_RELAXED);
+    size_t n = ats_format_telemetry_line(line, sizeof(line) - 2u, &ui, &tel);
+    if (n > 0u) {
+        line[n] = '\n';
+        line[n + 1u] = '\0';
+        (void)eczas_hal_diag_write_line(line);
+    }
+}
+
+static bool ci_prefix(const char *s, const char *pfx)
+{
+    while (*pfx) {
+        if (toupper((unsigned char)*s) != toupper((unsigned char)*pfx)) {
+            return false;
+        }
+        ++s;
+        ++pfx;
+    }
+    return true;
+}
+
+static void handle_patch_cmd(const char *args)
+{
+    char msg[128];
+    if (ci_prefix(args, "STATUS")) {
+        snprintf(msg, sizeof(msg), "PATCH status loaded=%d bytes=%u\n",
+                 s_patch_len > 0u ? 1 : 0, (unsigned)s_patch_len);
+        (void)eczas_hal_diag_write_line(msg);
+        return;
+    }
+    if (ci_prefix(args, "CLEAR")) {
+        patch_clear_nvs();
+        s_tel.patch_loaded = false;
+        if (s_ui.mode == ATS_MODE_ECZAS_SSB) {
+            s_ui.mode = ATS_MODE_JEDYNKA_AM;
+        }
+        s_ui.dirty_radio = true;
+        s_ui_redraw_req = true;
+        (void)eczas_hal_diag_write_line("PATCH ok cleared\n");
+        return;
+    }
+    if (ci_prefix(args, "BEGIN ")) {
+        unsigned long len = 0ul;
+        unsigned long crc = 0ul;
+        if (sscanf(args + 6, "%lu %lx", &len, &crc) == 2 &&
+            len >= SI4732_PATCH_CHUNK_BYTES && len <= SI4732_MAX_PATCH_BYTES &&
+            (len % SI4732_PATCH_CHUNK_BYTES) == 0u) {
+            s_patch_rx_active = true;
+            s_patch_rx_expected = (size_t)len;
+            s_patch_rx_pos = 0u;
+            s_patch_rx_crc = (uint32_t)crc;
+            (void)eczas_hal_diag_write_line("PATCH ok begin\n");
+        } else {
+            (void)eczas_hal_diag_write_line("PATCH err bad_begin\n");
+        }
+        return;
+    }
+    if (ci_prefix(args, "DATA ")) {
+        if (!s_patch_rx_active) {
+            (void)eczas_hal_diag_write_line("PATCH err not_started\n");
+            return;
+        }
+        size_t rem = s_patch_rx_expected - s_patch_rx_pos;
+        int n = si4732_hex_decode(args + 5, s_patch_buf + s_patch_rx_pos, rem);
+        if (n <= 0) {
+            s_patch_rx_active = false;
+            (void)eczas_hal_diag_write_line("PATCH err bad_hex\n");
+            return;
+        }
+        s_patch_rx_pos += (size_t)n;
+        snprintf(msg, sizeof(msg), "PATCH ok rx=%u/%u\n",
+                 (unsigned)s_patch_rx_pos, (unsigned)s_patch_rx_expected);
+        (void)eczas_hal_diag_write_line(msg);
+        return;
+    }
+    if (ci_prefix(args, "END")) {
+        if (!s_patch_rx_active || s_patch_rx_pos != s_patch_rx_expected) {
+            s_patch_rx_active = false;
+            (void)eczas_hal_diag_write_line("PATCH err len_mismatch\n");
+            return;
+        }
+        s_patch_rx_active = false;
+        if (!si4732_patch_validate(s_patch_buf, s_patch_rx_pos, s_patch_rx_crc, true)) {
+            (void)eczas_hal_diag_write_line("PATCH err crc_or_format\n");
+            return;
+        }
+        if (!patch_save_to_nvs(s_patch_buf, s_patch_rx_pos, s_patch_rx_crc)) {
+            (void)eczas_hal_diag_write_line("PATCH err nvs_write\n");
+            return;
+        }
+        s_patch_len = s_patch_rx_pos;
+        s_tel.patch_loaded = true;
+        s_ui.mode = ATS_MODE_ECZAS_SSB;
+        s_ui.dirty_radio = true;
+        s_ui_redraw_req = true;
+        (void)eczas_hal_diag_write_line("PATCH ok saved_and_active\n");
+        return;
+    }
+}
+
+int ats_mini_handle_cmd(const char *raw_line)
+{
+    if (!raw_line || !s_lock) {
+        return 0;
+    }
+    while (*raw_line == ' ' || *raw_line == '\t') {
+        ++raw_line;
+    }
+    if (ci_prefix(raw_line, "ATS")) {
+        ats_mini_emit_telemetry();
+        return 1;
+    }
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(50)) != pdTRUE) {
+        return 0;
+    }
+    int handled = 0;
+    if (ci_prefix(raw_line, "PATCH ")) {
+        handle_patch_cmd(raw_line + 6);
+        handled = 1;
+    } else if (ci_prefix(raw_line, "RADIO MODE ")) {
+        const char *m = raw_line + 11;
+        if (ci_prefix(m, "SSB")) s_ui.mode = ATS_MODE_ECZAS_SSB;
+        else if (ci_prefix(m, "AM")) s_ui.mode = ATS_MODE_JEDYNKA_AM;
+        else if (ci_prefix(m, "LW")) s_ui.mode = ATS_MODE_LW_TUNE;
+        s_ui.dirty_radio = true;
+        s_ui_redraw_req = true;
+        handled = 1;
+    } else if (ci_prefix(raw_line, "RADIO FREQ ")) {
+        int f = atoi(raw_line + 11);
+        if (f >= 153 && f <= 279) {
+            s_ui.lw_freq_khz = (uint16_t)f;
+            s_ui.mode = ATS_MODE_LW_TUNE;
+            s_ui.dirty_radio = true;
+            s_ui_redraw_req = true;
+        }
+        handled = 1;
+    } else if (ci_prefix(raw_line, "BFO ")) {
+        int b = atoi(raw_line + 4);
+        if (b < SI4732_BFO_MIN_HZ) b = SI4732_BFO_MIN_HZ;
+        if (b > SI4732_BFO_MAX_HZ) b = SI4732_BFO_MAX_HZ;
+        s_ui.bfo_hz = (int16_t)b;
+        s_ui.dirty_radio = true;
+        s_ui_redraw_req = true;
+        handled = 1;
+    } else if (ci_prefix(raw_line, "VOL ")) {
+        int v = atoi(raw_line + 4);
+        if (v < 0) v = 0;
+        if (v > (int)SI4732_VOL_MAX) v = (int)SI4732_VOL_MAX;
+        s_ui.volume = (uint8_t)v;
+        s_ui.dirty_radio = true;
+        s_ui_redraw_req = true;
+        handled = 1;
+    } else if (ci_prefix(raw_line, "SPK ")) {
+        s_ui.speaker_on = ci_prefix(raw_line + 4, "ON") || raw_line[4] == '1';
+        s_ui.dirty_radio = true;
+        s_ui_redraw_req = true;
+        handled = 1;
+    } else if (ci_prefix(raw_line, "BL ")) {
+        int bl = atoi(raw_line + 3);
+        if (bl < 10) bl = 10;
+        if (bl > 100) bl = 100;
+        s_ui.backlight_pct = (uint8_t)bl;
+        s_ui.dirty_backlight = true;
+        s_ui_redraw_req = true;
+        handled = 1;
+    } else if (ci_prefix(raw_line, "VIEW ")) {
+        s_ui.view = ci_prefix(raw_line + 5, "DIAG") ? ATS_VIEW_DIAG : ATS_VIEW_CLOCK;
+        s_ui_redraw_req = true;
+        handled = 1;
+    }
+    xSemaphoreGive(s_lock);
+    if (handled) {
+        ats_mini_emit_telemetry();
+    }
+    return handled;
+}
+
+static void ats_ui_task(void *arg)
+{
+    (void)arg;
+    uint32_t last_lcd_ms = 0u;
+    uint32_t last_rsq_ms = 0u;
+    uint32_t last_bat_ms = 0u;
+    uint32_t last_tel_ms = 0u;
+
+    for (;;) {
+        uint32_t now_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
+        int8_t rot = ats_encoder_update_quad(&s_enc,
+                                             gpio_get_level((gpio_num_t)ATS_PIN_ENC_A) != 0,
+                                             gpio_get_level((gpio_num_t)ATS_PIN_ENC_B) != 0);
+        ats_btn_event_t bev = ats_encoder_update_btn(&s_enc,
+                                                     gpio_get_level((gpio_num_t)ATS_PIN_ENC_SW) == 0,
+                                                     now_ms);
+
+        bool do_radio = false;
+        bool do_bl = false;
+        bool do_draw = false;
+        ats_ui_state_t ui_snap;
+        ats_ui_telemetry_t tel_snap;
+
+        if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(10)) == pdTRUE) {
+            if (rot != 0) {
+                ats_ui_on_rotate(&s_ui, rot);
+                s_ui_redraw_req = true;
+            }
+            if (bev != ATS_BTN_NONE) {
+                ats_ui_on_button(&s_ui, bev);
+                s_ui_redraw_req = true;
+            }
+            do_radio = s_ui.dirty_radio;
+            do_bl = s_ui.dirty_backlight;
+            s_ui.dirty_radio = false;
+            s_ui.dirty_backlight = false;
+            if (s_ui_redraw_req || (uint32_t)(now_ms - last_lcd_ms) >= 200u) {
+                do_draw = true;
+                s_ui_redraw_req = false;
+            }
+            s_tel.adc_rms_pct = (uint8_t)__atomic_load_n(&s_adc_rms_atomic, __ATOMIC_RELAXED);
+            s_tel.si4732_ok = ats_si4732_is_ok();
+            s_tel.patch_loaded = (s_patch_len > 0u);
+            ui_snap = s_ui;
+            tel_snap = s_tel;
+            xSemaphoreGive(s_lock);
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(2));
+            continue;
+        }
+
+        if (do_radio) {
+            (void)ats_si4732_apply(&ui_snap, s_patch_buf, s_patch_len);
+        }
+        if (do_bl) {
+            ats_lcd_set_backlight(ui_snap.backlight_pct);
+        }
+        if ((uint32_t)(now_ms - last_rsq_ms) >= 500u) {
+            si4732_rsq_t rsq;
+            last_rsq_ms = now_ms;
+            if (ats_si4732_poll_rsq(&rsq) &&
+                xSemaphoreTake(s_lock, pdMS_TO_TICKS(10)) == pdTRUE) {
+                s_tel.rssi_dbuv = rsq.rssi_dbuv;
+                s_tel.snr_db = rsq.snr_db;
+                xSemaphoreGive(s_lock);
+            }
+        }
+        if ((uint32_t)(now_ms - last_bat_ms) >= 2000u) {
+            uint16_t mv = 0u;
+            bool usb = false;
+            last_bat_ms = now_ms;
+            vbat_sample(&mv, &usb);
+            if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(10)) == pdTRUE) {
+                s_tel.vbat_mv = mv;
+                s_tel.usb_power = usb;
+                xSemaphoreGive(s_lock);
+            }
+        }
+        if (do_draw) {
+            last_lcd_ms = now_ms;
+            ats_lcd_draw_frame(&ui_snap, &tel_snap);
+        }
+        if ((uint32_t)(now_ms - last_tel_ms) >= 1000u) {
+            last_tel_ms = now_ms;
+            ats_mini_emit_telemetry();
+        }
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+}
+
+int ats_mini_board_start(void)
+{
+    esp_err_t nvs_err = nvs_flash_init();
+    if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        (void)nvs_flash_erase();
+        (void)nvs_flash_init();
+    }
+
+    s_lock = xSemaphoreCreateMutex();
+    if (!s_lock) {
+        return -1;
+    }
+
+    ats_ui_init(&s_ui);
+    memset(&s_tel, 0, sizeof(s_tel));
+    patch_load_from_nvs();
+    if (s_patch_len > 0u) {
+        s_ui.mode = ATS_MODE_ECZAS_SSB;
+        s_tel.patch_loaded = true;
+    }
+
+    /* Power on rail + SI4732 first so LCD LDO is active before LCD init */
+    (void)ats_si4732_init();
+    (void)ats_lcd_init();
+    snprintf(s_tel.panel_name, sizeof(s_tel.panel_name), "%s", ats_lcd_panel_name());
+    s_tel.si4732_ok = ats_si4732_is_ok();
+
+    encoder_gpio_init();
+    vbat_adc_init();
+    vbat_sample(&s_tel.vbat_mv, &s_tel.usb_power);
+
+    (void)ats_si4732_apply(&s_ui, s_patch_buf, s_patch_len);
+    ats_lcd_draw_frame(&s_ui, &s_tel);
+
+    if (xTaskCreatePinnedToCore(ats_ui_task, "ats_ui", 8192, NULL, 6, NULL, 0) != pdPASS) {
+        ESP_LOGE(TAG, "ats_ui task create failed");
+        return -1;
+    }
+    ESP_LOGI(TAG, "ATS-Mini V4 board ready (panel=%s, si4732=%d, patch=%u B)",
+             s_tel.panel_name, s_tel.si4732_ok ? 1 : 0, (unsigned)s_patch_len);
+    return 0;
+}

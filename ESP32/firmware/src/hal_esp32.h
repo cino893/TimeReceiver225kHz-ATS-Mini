@@ -27,6 +27,10 @@ void eczas_hal_bind_dsp_task(void *task);
  * starts conversions. The sample ring itself is static. */
 int eczas_hal_start_adc(void);
 
+/* Stop and release continuous ADC DMA (used on ATS-Mini V4 before Wi-Fi starts
+ * because ESP32-S3 cannot run ADC2 concurrently with Wi-Fi). */
+void eczas_hal_stop_adc(void);
+
 /* Copy one parsed frame out of the ring. 1 if a frame was taken. */
 int eczas_hal_take_frame(int16_t *dst, int cap, int *n, int64_t *hw_end);
 
