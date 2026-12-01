@@ -30,21 +30,60 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
   - `UDP:123` — lokalny **serwer NTP Stratum 1 (RFC 5905)** z identyfikatorem referencyjnym `ECZ` (lub `Stratum 16 / INIT` przed uzyskaniem `FIX`).
   Tablica partycji [`partitions.csv`](partitions.csv) rezerwuje **2 MB** na partycję aplikacyjną `factory` (w 8 MB flash XIAO ESP32-S3) oraz 24 KB `nvs` do zapamiętywania poświadczeń Wi-Fi. Pin `PIN_ADC = GPIO1` należy do **`ADC1_CHANNEL_0`**, dzięki czemu nie występuje żaden konflikt sprzętowy z Wi-Fi na ESP32-S3. Komenda `WIFI OFF` zatrzymuje serwer NTP/HTTP i całkowicie wyłącza radio Wi-Fi.
 
+- **Moduły specyficzne dla ATS-Mini V4 (`BOARD_ATS_MINI_V4=1`):**
+  - `si4732_proto.{h,c}` oraz `ats_mini_ui.{h,c}` — czysty kod C bez zależności od ESP-IDF (w 100% testowany na hoście w `test_ats_mini.c` z ASan/UBSan, Clang `-Werror` i `cppcheck`): kodowanie komend `SI4732-A10`, parser `AM_RSQ_STATUS`, walidator `CRC-32` patcha SSB, maszyna stanów enkodera kwadraturowego, krzywa LiPo i renderer paskowy RGB565 `320×170`.
+  - `ats_mini_si4732.{h,c}` — sterownik I2C dla `SI4732-A10` (`0x11` z fallbackiem `0x63`), strojenie 225 kHz AM / 224 kHz USB SSB z BFO oraz bezpieczny zapis/odczyt opcjonalnego lokalnego patcha SSB w NVS (`ssb_patch`, bez żadnych zastrzeżonych binariów w repozytorium).
+  - `ats_mini_lcd.{h,c}` — sterownik 8-bit i80 `esp_lcd_panel_io_i80` z automatycznym rozpoznawaniem panelu przez `RDDID (0x04)` (`GC9307`, `ST7789-HG`, `ST7789V`), podświetleniem PWM LEDC (`GPIO38`) i niskim zużyciem RAM dzięki renderowaniu w paskach `320×17` (zero wymagań PSRAM).
+  - `ats_mini_board.{h,c}` — inicjalizacja zasilania (`GPIO15`), obsługa enkodera (`IO1/IO2/IO21`), pomiar baterii (`adc_oneshot` na `GPIO4 / ADC1_CH3`), odświeżanie LCD na Core 0 oraz koordynacja `ADC2_CH0` (`GPIO11`) z opcjonalnym Wi-Fi (`WIFI ON` czysto wstrzymuje `ADC2`, a `WIFI OFF` wznawia `40 kS/s` DMA).
+
 ### Komendy sterujące przez USB-Serial/JTAG (115200 baud)
+
+#### A. Komendy dedykowane dla ATS-Mini V4 (`[env:ats_mini_esp32s3]`)
 
 | Komenda | Działanie |
 | --- | --- |
-| `MODE TIME` / `MODE RADIO` | Przełączenie między wąskim IF zegara (`LO = 225,989 kHz`) a szerokim IF zegar + Polskie Radio Jedynka AM (`LO = 215,054 kHz`) |
-| `AUDIO PIN ON\|OFF` | Włączenie / wyłączenie sprzętowego wyjścia PWM audio na `D2/GPIO3` (`J6 AUDIO_OUT`) |
+| `ATS` | Wypisuje pełną linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... vol=... spk=... vbat=... pct=... patch=... panel=... adc=... wifi_pause=...` |
+| `RADIO AM` | Przełączenie na **Polskie Radio Jedynka 225 kHz AM** (działa od razu bez patcha SSB) |
+| `RADIO ECZAS` | Przełączenie na tryb **e-CzasPL 224 kHz USB** + BFO (wymaga własnego lokalnego patcha SSB w NVS) |
+| `RADIO LW [kHz]` | Ręczne strojenie fal długich LW (`153..279 kHz`) |
+| `BFO <Hz>` | Ustawienie odstrojenia BFO (`-2000..+2000 Hz`, domyślnie `+11 Hz`) |
+| `VOL <0..63>` | Ustawienie głośności `SI4732-A10` |
+| `SPK ON\|OFF` | Włączenie / wyłączenie wzmacniacza wbudowanego głośnika (`GPIO10`) |
+| `BL <10..100>` | Jasność podświetlenia ekranu LCD (`GPIO38`, PWM w procentach) |
+| `VIEW` | Przełączenie ekranu (`Główny Zegar Atomowy ↔ Diagnostyka / Strojenie`) |
+| `PATCH BEGIN <size> <crc32_hex>` / `PATCH DATA <hex>` / `PATCH END` | Strumieniowe wgranie lokalnego patcha SSB użytkownika do partycji NVS (`ssb_patch`) z walidacją CRC-32 (wykorzystywane przez przycisk w Web Monitorze) |
+| `PATCH STATUS` / `PATCH CLEAR` | Sprawdzenie statusu lub usunięcie patcha SSB z NVS |
+
+#### B. Komendy wspólne oraz dla Seeed Studio XIAO ESP32-S3 (`[env:seeed_xiao_esp32s3]`)
+
+| Komenda | Działanie |
+| --- | --- |
+| `MODE TIME` / `MODE RADIO` | *(XIAO)* Przełączenie między wąskim IF zegara (`LO = 225,989 kHz`) a szerokim IF zegar + Polskie Radio Jedynka AM (`LO = 215,054 kHz`) |
+| `AUDIO PIN ON\|OFF` | *(XIAO)* Włączenie / wyłączenie sprzętowego wyjścia PWM audio na `D2/GPIO3` (`J6 AUDIO_OUT`) |
 | `AUDIO USB ON\|OFF` | Włączenie / wyłączenie strumienia audio `AUD <base64>` (8 kHz G.711 µ-law) przez USB-C (domyślnie WYŁ) |
 | `DNR ON\|OFF` | Włączenie / wyłączenie filtra impulsowego (Noise Blanker) w DSP na kanale AM (domyślnie WYŁ) |
-| `WIFI ON` / `WIFI OFF` | Włączenie (STA lub SoftAP `eCzas-225kHz`, 11 dBm) / całkowite wyłączenie radia Wi-Fi (domyślnie WYŁ) |
+| `WIFI ON` / `WIFI OFF` | Włączenie (STA lub SoftAP `eCzas-225kHz`, 11 dBm) / całkowite wyłączenie radia Wi-Fi (domyślnie WYŁ; na ATS-Mini V4 automatycznie pauzuje/wznawia `ADC2`) |
 | `WIFI SET <ssid> [haslo]` | Zapisanie sieci Wi-Fi w NVS i natychmiastowe połączenie (nazwy ze spacjami w cudzysłowie `"Moja Siec"`) |
-| `WIFI STATUS` / `STATUS` | Wypisanie aktualnego stanu (`CFG ...` oraz `NET state=... ip=... rssi=... tx_dbm=11 ntp=... ssid=...`) |
+| `WIFI STATUS` / `STATUS` | Wypisanie aktualnego stanu (`CFG ...`, `NET ...`, a na ATS-Mini V4 również `ATS ...`) |
 
 ---
 
-## Rozkład wyprowadzeń — Seeed Studio XIAO ESP32-S3 (`[env:seeed_xiao_esp32s3]`)
+## Rozkład wyprowadzeń — ATS-Mini V4 (`[env:ats_mini_esp32s3]` — ⭐ cel główny)
+
+| Sygnał | GPIO ESP32-S3 | Uwagi sprzętowe |
+| --- | --- | --- |
+| **Audio ADC Mod (`PIN_ADC_IN`)** | **`GPIO11`** (**Pin 19** WROOM-1) | `ADC2_CH0`, 12-bit, 40 kS/s DMA (5. pad od lewej na dolnej krawędzi modułu) |
+| **Zasilanie RF/LCD (`PIN_POWER_ON`)** | `GPIO15` | `1` = włącza LDO 3,3 V dla SI4732 i LCD (inicjalizowane jako pierwsze) |
+| **SI4732 Reset / I2C SCL / SDA** | `GPIO16` / `GPIO17` / `GPIO18` | Reset aktywny stanem niskim; I2C `0x11` (fallback `0x63`) |
+| **Audio Mute / Wzmacniacz (`AMP_EN`)** | `GPIO3` / `GPIO10` | `GPIO3=0` odmutowanie; `GPIO10=1` włącza wbudowany głośnik |
+| **LCD i80 8-bit (`RST/CS/DC/WR/RD/BL`)** | `5 / 6 / 7 / 8 / 9 / 38` | `D0..D7 = GPIO 39, 40, 41, 42, 45, 46, 47, 48`; `RDDID (0x04)` auto-detekcja `ST7789`/`GC9307` |
+| **Enkoder (`ENC_B / ENC_A / ENC_SW`)** | `GPIO1` / `GPIO2` / `GPIO21` | Kwadratura Gray-code + przycisk z pull-up (aktywny stanem niskim) |
+| **Pomiar baterii (`VBAT_MON`)** | `GPIO4` | `ADC1_CH3`, dzielnik 1:2, odczyt co 2 s przez `adc_oneshot` (brak konfliktu z `ADC2`) |
+| **Diagnostyka i wgrywanie** | `GPIO19` / `GPIO20` | Natywna konsola USB-Serial/JTAG (USB-C) |
+
+---
+
+## Rozkład wyprowadzeń — Seeed Studio XIAO ESP32-S3 (`[env:seeed_xiao_esp32s3]` — cel DIY)
 
 | Sygnał | Pin XIAO | GPIO | Opis |
 | --- | --- | --- | --- |
@@ -127,5 +166,5 @@ Dedykowany port NMEA (`UART_NUM_1`, `GPIO43` / `D6`) wysyła co sekundę `$GPRMC
 
 ## Developer note (English)
 
-PlatformIO (`espressif32@6.13.0`, ESP-IDF 5.5.3) firmware for **Seeed Studio XIAO ESP32-S3** (`[env:seeed_xiao_esp32s3]`). Build with `pio run -e seeed_xiao_esp32s3`, create a single `0x0` merged flash image with `python3 scripts/merge_bin.py`, or flash prebuilt releases via the [Web Flasher](https://cino893.github.io/TimeReceiver225kHz-ESP32-source/), `.\tools\flash.ps1` (Windows), or `./tools/flash.sh` (Linux/macOS).
+PlatformIO (`espressif32@6.13.0`, ESP-IDF 5.5.3) dual-target firmware for **ATS-Mini V4** (`[env:ats_mini_esp32s3]`, primary recommended target) and **Seeed Studio XIAO ESP32-S3** (`[env:seeed_xiao_esp32s3]`, DIY Rev 2.2 PCB target). Build with `pio run -e ats_mini_esp32s3` or `pio run -e seeed_xiao_esp32s3`, create single `0x0` merged flash images with `python3 scripts/merge_bin.py`, or flash prebuilt releases via the [Web Flasher](https://cino893.github.io/TimeReceiver225kHz-ESP32-source/), `.\tools\flash.ps1` (Windows), or `./tools/flash.sh` (Linux/macOS).
 

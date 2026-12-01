@@ -1,4 +1,29 @@
-# Odbiornik czasu e-CzasPL i Polskiego Radia Jedynka (225 kHz) — sprzęt Rev 2.2 (KiCad 10 + gotowe PCBA JLCPCB)
+# Odbiornik czasu e-CzasPL i Polskiego Radia Jedynka (225 kHz) — dokumentacja sprzętu
+
+Projekt udostępnia **dwie w pełni zweryfikowane ścieżki sprzętowe (KiCad 10, 0/0 ERC)**:
+
+---
+
+## ⭐ Ścieżka główna (polecana dla początkujących): Modyfikacja 1-przewodowa **ATS-Mini V4** (`ats_mini/`)
+
+> **Zaczynasz od zera i nie chcesz zamawiać płytek PCB w JLCPCB?**
+> Gotowe kieszonkowe radio **ATS-Mini V4** (`ESP32-S3-WROOM-1` + `SI4732-A10` + ekran LCD `320×170` + akumulator) wymaga **tylko 1 przewodu** (do wolnego **Pin 19 = `IO11` / `ADC2_CH0`** — 5. pad od lewej na dolnej krawędzi modułu ESP32-S3-WROOM-1), aby podać sygnał audio do dekodera zegara atomowego **e-CzasPL 225 kHz**!
+>
+> 👉 **Pełny przewodnik krok po kroku:** [`doc/ATS_MINI.md`](../../doc/ATS_MINI.md)
+
+![Schemat podłączenia modyfikacji e-CzasPL na ATS-Mini V4 (Pin 19 = IO11)](ats_mini/ats_mini_v4_wiring_render.png)
+
+| Plik w `ESP32/hardware/ats_mini/` | Zawartość |
+| --- | --- |
+| [`ats_mini/ats_mini_v4_wiring_render.png`](ats_mini/ats_mini_v4_wiring_render.png) · [`.svg`](ats_mini/ats_mini_v4_wiring_render.svg) | **Wizualny render lutowania HD (`2400×1500 px`)** — dokładny układ padów ESP32-S3-WROOM-1 (`Pin 19 = IO11`), `SI4732-A10` (`Pin 1 = LOUT`), gniazda 3,5 mm oraz oba warianty połączenia. |
+| [`ats_mini/ats_mini_eczas_mod.pdf`](ats_mini/ats_mini_eczas_mod.pdf) · [`.svg`](ats_mini/ats_mini_eczas_mod.svg) · [`.kicad_sch`](ats_mini/ats_mini_eczas_mod.kicad_sch) | **Schemat KiCad 10 (`0 błędów, 0 ostrzeżeń ERC`)**: Wariant A (gniazdo 3,5 mm `L` → `C1 100 nF` → dzielnik `R1/R2 10 kΩ` + `R3 1 kΩ` → `IO11`), Wariant B (`SI4732-A10 Pin 1 LOUT` → `R4 1 kΩ` → `IO11`) oraz antena ferrytowa 225 kHz na SMA. |
+| [`ats_mini/gen_ats_mini_mod.py`](ats_mini/gen_ats_mini_mod.py) | Skrypt generujący schemat KiCad 10, bibliotekę symboli `ats_mini.kicad_sym` i grafikę wektorową SVG. |
+
+> ⚠️ **Uwaga przy Wariancie B (`SI4732-A10` SOIC-16):** wyjście audio `LOUT` to **Pin 1** (tuż przy kropce Pin 1). **Pin 13** to zegar referencyjny `RCLK (32,768 kHz)` — nie podłączaj tam przewodu audio!
+
+---
+
+## Ścieżka 2 (DIY / stacjonarna z 1PPS i NMEA): płytki Rev 2.2 (`HEAD` + `MAIN`, KiCad 10 + JLCPCB PCBA)
 
 Dwie niezależne 2-warstwowe płytki PCB zaprojektowane z myślą o **maksymalnej dostępności części i montażu fabrycznym JLCPCB PCBA (SMT)** oraz **jednoczesnym odbiorze zegara atomowego e-CzasPL (PM) i Polskiego Radia Program I (Jedynka, AM na 225 kHz)**:
 
@@ -181,12 +206,13 @@ Cel dla 225 kHz to `C_tot = 1 / ((2π · 225 kHz)² · L)`. Uwzględniając ~10�
 
 ## Weryfikacja KiCad 10 (ERC / DRC) i testy automatyczne CI
 
-Obie płytki przechodzą rygorystyczną kontrolę **KiCad 10** (`kicad-cli` 10.0.8) z zerową liczbą błędów i ostrzeżeń:
+Wszystkie 3 projekty sprzętowe przechodzą rygorystyczną kontrolę **KiCad 10** (`kicad-cli` 10.0.8) z zerową liczbą błędów i ostrzeżeń:
 
-| Płytka | ERC (`--severity-all`) | DRC (`--severity-all`) | Niepołączone pady | Pakiet JLCPCB PCBA |
+| Projekt | ERC (`--severity-all`) | DRC (`--severity-all`) | Niepołączone pady | Gotowe wyjścia |
 | --- | --- | --- | --- | --- |
+| **`ats_mini` (`ats_mini_eczas_mod`)** ⭐ | **0 błędów, 0 ostrzeżeń** | — *(schemat modu)* | — | Schemat PDF/SVG + render HD `2400×1500` PNG/SVG |
 | `head` (`eczas_head`) | **0 błędów, 0 ostrzeżeń** | **0 błędów, 0 ostrzeżeń** | **0** | 8/8 Gerberów w ZIP, 9 SMD |
-| `main` (`eczas_main`) | **0 błędów, 0 ostrzeżeń** | **0 błędów, 0 ostrzeżeń** | **0** | 8/8 Gerberów w ZIP, 47 SMD |
+| `main` (`eczas_main`) | **0 błędów, 0 ostrzeżeń** | **0 błędów, 0 ostrzeżeń** | **0** | 8/8 Gerberów w ZIP, 50 SMD |
 
 Automatyczna weryfikacja działa w GitHub Actions (`hardware-check`, wyłącznie Python 3 stdlib, bez potrzeby instalacji KiCad):
 
@@ -195,6 +221,7 @@ python3 ESP32/hardware/verify_hardware.py
 ```
 
 Skrypt `verify_hardware.py` sprawdza:
+- Kompletność i poprawność modyfikacji **ATS-Mini V4** (`ats_mini/ats_mini_eczas_mod.kicad_sch`, PDF, SVG, render SVG + PNG `>= 1800×1000 px`, jawna weryfikacja `Pin 19 / IO11 / ADC2_CH0` oraz `SI4732 Pin 1 LOUT`).
 - Kompletność plików KiCad 10, netlist, BOM, PDF, PNG oraz 8/8 Gerberów + wierceń dla `head` i `main`.
 - Zgodność 1:1 komponentów, wartości i footprintów między netlistą, BOM i PCB.
 - Poprawność pakietów `head/jlcpcb/` i `main/jlcpcb/` (`*_gerbers.zip` zgodny bajt-do-bajtu z `gerbers/`, nagłówki i numery `C\d+` w `bom_jlcpcb.csv`, współrzędne w obrysie płytki i kąty `[0, 360)` w `cpl_jlcpcb.csv`, brak przecieku elementów THT/DNP/mechanicznych).
@@ -203,9 +230,11 @@ Skrypt `verify_hardware.py` sprawdza:
 Regeneracja lokalna (wymaga KiCad 10):
 
 ```sh
+python3 ESP32/hardware/ats_mini/gen_ats_mini_mod.py
 python3 ESP32/hardware/gen_schematics.py
 python3 ESP32/hardware/gen_pcbs.py
 python3 ESP32/hardware/gen_jlcpcb.py
+kicad-cli sch erc --severity-all --exit-code-violations ESP32/hardware/ats_mini/ats_mini_eczas_mod.kicad_sch
 kicad-cli sch erc --severity-all --exit-code-violations ESP32/hardware/head/eczas_head.kicad_sch
 kicad-cli sch erc --severity-all --exit-code-violations ESP32/hardware/main/eczas_main.kicad_sch
 kicad-cli pcb drc --severity-all --exit-code-violations ESP32/hardware/head/eczas_head.kicad_pcb
