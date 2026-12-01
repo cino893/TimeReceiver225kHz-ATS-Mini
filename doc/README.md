@@ -4,8 +4,8 @@ Centralny spis poradników, dokumentacji technicznej oraz oficjalnych specyfikac
 
 ## Szybkie linki
 
-- **Web Flasher (1 klik) + Monitor na żywo:** <https://cino893.github.io/TimeReceiver225kHz-ESP32-source/>
-- **Gotowe pliki do pobrania (firmware `.bin` + pakiety JLCPCB PCBA):** <https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest>
+- **Web Flasher (1 klik) + Monitor na żywo:** <https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>
+- **Gotowe pliki do pobrania (firmware `.bin` + pakiety JLCPCB PCBA):** <https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest>
 
 ## Poradniki i dokumentacja projektu
 

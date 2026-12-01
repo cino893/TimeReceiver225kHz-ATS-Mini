@@ -10,7 +10,7 @@
 ![Schemat podłączenia modyfikacji e-CzasPL na ATS-Mini V4 (Pin 19 = IO11)](../ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png)
 
 - **Pełny schemat KiCad 10 (0 błędów, 0 ostrzeżeń ERC):** [`ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf`](../ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf) · [`ats_mini_eczas_mod.svg`](../ESP32/hardware/ats_mini/ats_mini_eczas_mod.svg)
-- **Web Flasher 1 kliknięciem (ATS-Mini V4 wybrana domyślnie):** **<https://cino893.github.io/TimeReceiver225kHz-ESP32-source/>**
+- **Web Flasher 1 kliknięciem (ATS-Mini V4 wybrana domyślnie):** **<https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>**
 
 ---
 
@@ -30,7 +30,7 @@
 Możesz wgrać firmware jeszcze zanim otworzysz obudowę radia!
 
 ### Metoda zalecana (przeglądarka Chrome / Edge / Opera / Brave)
-1. Otwórz: **<https://cino893.github.io/TimeReceiver225kHz-ESP32-source/>**
+1. Otwórz: **<https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>**
 2. Upewnij się, że w kroku 1 wybrana jest karta **ATS-Mini V4 (ESP32-S3 + SI4732)** *(jest zaznaczona domyślnie!)*.
 3. Podłącz **ATS-Mini V4** kablem USB-C (z transmisją danych) i włącz zasilanie radia.
 4. Kliknij **„Wgraj firmware (1 klik)”** i wybierz port `USB JTAG/serial debug unit`.
@@ -142,7 +142,7 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
 
 Jeśli posiadasz własny lokalny plik patcha SSB (np. `patch_init.h` lub `.bin` ze swojego zestawu deweloperskiego `PU2CLR SI4735` / `ats-mini`), możesz go wgrać bezpośrednio do nieulotnej pamięci **NVS** swojego ATS-Mini V4 **w 100% lokalnie po stronie przeglądarki**:
 
-1. Podłącz **ATS-Mini V4** kablem USB-C i otwórz **[Web Monitor](https://cino893.github.io/TimeReceiver225kHz-ESP32-source/)**.
+1. Podłącz **ATS-Mini V4** kablem USB-C i otwórz **[Web Monitor](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/)**.
 2. Kliknij **„Połącz przez USB (115200)”**.
 3. W karcie **„Sterowanie ATS-Mini V4, bateria i opcjonalny patch SSB (NVS)”** kliknij **„Wgraj lokalny patch SSB (.h / .bin)”** i wskaż swój plik na dysku.
 4. Przeglądarka sprawdzi integralność (wielokrotność 8 bajtów, komendy `0x15`/`0x16`, suma `CRC-32`) i prześle go bezpośrednio przez USB-Serial (`PATCH BEGIN / DATA / END`) do partycji `nvs` (`ssb_patch`) w ESP32-S3.

@@ -5,7 +5,7 @@
 set -euo pipefail
 
 BOARD="ats-mini"
-WEB_FLASHER_URL="https://cino893.github.io/TimeReceiver225kHz-ESP32-source/"
+WEB_FLASHER_URL="https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/"
 BAUD="460800"
 PORT=""
 BINARY=""
@@ -85,7 +85,7 @@ case "${BOARD}" in
         ;;
 esac
 
-RELEASE_URL="https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/${BIN_NAME}"
+RELEASE_URL="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest/download/${BIN_NAME}"
 
 find_esptool() {
     if command -v esptool >/dev/null 2>&1; then

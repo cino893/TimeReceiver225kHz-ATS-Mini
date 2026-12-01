@@ -1,8 +1,8 @@
 # Odbiornik czasu atomowego e-CzasPL (225 kHz) — ATS-Mini V4 & XIAO ESP32-S3
 
-[![CI](https://github.com/cino893/TimeReceiver225kHz-ESP32-source/actions/workflows/ci.yml/badge.svg)](https://github.com/cino893/TimeReceiver225kHz-ESP32-source/actions/workflows/ci.yml)
-[![Web Flasher](https://img.shields.io/badge/Web%20Flasher-Wgraj%201%20klikiem-2563eb?logo=espressif&logoColor=white)](https://cino893.github.io/TimeReceiver225kHz-ESP32-source/)
-[![Latest Release](https://img.shields.io/github/v/release/cino893/TimeReceiver225kHz-ESP32-source?label=Wydanie&color=16a34a)](https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest)
+[![CI](https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/actions/workflows/ci.yml/badge.svg)](https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/actions/workflows/ci.yml)
+[![Web Flasher](https://img.shields.io/badge/Web%20Flasher-Wgraj%201%20klikiem-2563eb?logo=espressif&logoColor=white)](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/)
+[![Latest Release](https://img.shields.io/github/v/release/cino893/TimeReceiver225kHz-ATS-Mini?label=Wydanie&color=16a34a)](https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest)
 
 Otwarty odbiornik i dekoder DSP **czasu atomowego e-CzasPL (PM, PCSK-225)** oraz **Polskiego Radia Program I (Jedynka, AM 225 kHz, Solec Kujawski)** dla mikrokontrolerów **ESP32-S3** — obsługujący **dwie ścieżki sprzętowe**:
 
@@ -14,7 +14,7 @@ Otwarty odbiornik i dekoder DSP **czasu atomowego e-CzasPL (PM, PCSK-225)** oraz
 ## ⭐ Główna metoda (polecana): ATS-Mini V4 + 1 kabelek
 
 - **Wgraj firmware 1 kliknięciem (ATS-Mini V4 wybrana domyślnie!):**
-  **<https://cino893.github.io/TimeReceiver225kHz-ESP32-source/>** *(Chrome / Edge / Opera / Brave — zero instalacji!)*
+  **<https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>** *(Chrome / Edge / Opera / Brave — zero instalacji!)*
 - **Pełny przewodnik modyfikacji krok po kroku (Wariant A z gniazda 3,5 mm vs Wariant B 1 kabelek z SI4732 Pin 1, antena SMA 225 kHz, obsługa enkodera, lokalny patch SSB):**
   👉 **[`doc/ATS_MINI.md`](doc/ATS_MINI.md)** · **[Schemat KiCad 10 PDF (0/0 ERC)](ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf)**
 - **Wgrywanie z terminala (domyślnie ATS-Mini V4):** `.\tools\flash.ps1` (Windows) lub `./tools/flash.sh` (Linux/macOS)
@@ -34,7 +34,7 @@ Otwarty odbiornik i dekoder DSP **czasu atomowego e-CzasPL (PM, PCSK-225)** oraz
 Jeśli potrzebujesz sprzętowego wyjścia **1PPS (100 ms)**, portu **NMEA `$GPRMC`**, jednoczesnego odbioru **Zegara 225 kHz + Polskiego Radia Jedynka AM** oraz **serwera Wi-Fi / `/radio.wav` / NTP Stratum 1** działającego równolegle z `ADC1` bez przerywania odbioru:
 
 - **Pobierz gotowe paczki JLCPCB PCBA i oba obrazy firmware `.bin` (GitHub Releases):**
-  **<https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest>**
+  **<https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest>**
 - **Poradnik DIY „Start w 10 minut” (zakupy, JLCPCB, antena bez nawijania, strojenie, FAQ):**
   👉 **[`doc/START.md`](doc/START.md)**
 - **Wgrywanie z terminala dla XIAO:** `.\tools\flash.ps1 -Board xiao` (Windows) lub `./tools/flash.sh --board xiao` (Linux/macOS)
@@ -124,7 +124,7 @@ Open-source **e-CzasPL 225 kHz** (PCSK-225, Solec Kujawski, Poland) long-wave at
 1. **Primary / Recommended: Off-the-shelf [ATS-Mini V4](doc/ATS_MINI.md)** (`ESP32-S3-WROOM-1` + `SI4732-A10` + 320×170 auto-detected `ST7789`/`GC9307` parallel LCD + rotary encoder + battery) — plays **Polskie Radio Jedynka 225 kHz AM** out-of-the-box with zero soldering, and becomes a standalone **e-CzasPL 225 kHz** atomic clock with a verified 1-wire audio mod to **Pin 19 = `IO11` (`ADC2_CH0`)** (KiCad 10 `0/0 ERC` + HD wiring render + optional client-side local SSB patch loader to NVS; zero proprietary binary blobs committed).
 2. **Secondary / DIY Stationary: Custom Rev 2.2 Two-Board PCB (`HEAD` + `MAIN`, JLCPCB PCBA)** on **Seeed Studio XIAO ESP32-S3** with hardware **1PPS**, **NMEA `$GPRMC`**, simultaneous clock + AM audio (`J6 AUDIO_OUT`), and opt-in Core 0 Wi-Fi / `/radio.wav` / Stratum-1 NTP server (OFF by default, 11 dBm).
 
-- **1-Click Browser Web Flasher & Live Monitor (ATS-Mini V4 default, PL/EN):** <https://cino893.github.io/TimeReceiver225kHz-ESP32-source/>
-- **Prebuilt Firmware & Hardware Packages:** <https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest>
+- **1-Click Browser Web Flasher & Live Monitor (ATS-Mini V4 default, PL/EN):** <https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>
+- **Prebuilt Firmware & Hardware Packages:** <https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest>
 - **ATS-Mini V4 Guide (Polish):** [`doc/ATS_MINI.md`](doc/ATS_MINI.md) · **DIY XIAO Guide (Polish):** [`doc/START.md`](doc/START.md) · **Technical DSP Docs (English):** [`ESP32/README.md`](ESP32/README.md)
 
