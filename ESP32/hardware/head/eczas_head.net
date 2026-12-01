@@ -2,7 +2,7 @@
 	(version "E")
 	(design
 		(source "C:\\develop\\TimeReceiver225kHz-ESP32-source\\ESP32\\hardware\\head\\eczas_head.kicad_sch")
-		(date "2026-12-01T10:40:22")
+		(date "2026-12-01T11:50:48")
 		(tool "Eeschema 10.0.8")
 		(sheet
 			(number "1")
@@ -11,12 +11,12 @@
 			(title_block
 				(title "e-CzasPL 225 kHz Active Ferrite Head (HEAD)")
 				(company "e-CzasPL 225 kHz Receiver")
-				(rev "2.0")
+				(rev "2.1")
 				(date "2026-12-01")
 				(source "eczas_head.kicad_sch")
 				(comment
 					(number "1")
-					(value "225 kHz ferrite tank + BF545A source follower (0.5-2 m cable)")
+					(value "225 kHz ferrite tank + MMBFJ310 source follower (JLCPCB PCBA ready)")
 				)
 				(comment
 					(number "2")
@@ -110,7 +110,7 @@
 		)
 		(comp
 			(ref "C2")
-			(value "39p C0G")
+			(value "47p C0G")
 			(footprint "Capacitor_SMD:C_0805_2012Metric")
 			(fields
 				(field
@@ -219,10 +219,10 @@
 		(comp
 			(ref "C4")
 			(value "10u")
-			(footprint "Capacitor_SMD:CP_Elec_6.3x5.4")
+			(footprint "Capacitor_SMD:C_0805_2012Metric")
 			(fields
 				(field
-					(name "Footprint") "Capacitor_SMD:CP_Elec_6.3x5.4")
+					(name "Footprint") "Capacitor_SMD:C_0805_2012Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -232,8 +232,8 @@
 			)
 			(libsource
 				(lib "Device")
-				(part "C_Polarized")
-				(description "Polarized capacitor")
+				(part "C")
+				(description "Unpolarized capacitor")
 			)
 			(property
 				(name "Sheetname")
@@ -249,7 +249,7 @@
 			)
 			(property
 				(name "ki_fp_filters")
-				(value "CP_*")
+				(value "C_*")
 			)
 			(sheetpath
 				(names "/")
@@ -326,7 +326,7 @@
 		)
 		(comp
 			(ref "CT1")
-			(value "5-30p")
+			(value "5-30p (DNP)")
 			(footprint "Capacitor_SMD:C_Trimmer_Murata_TZB4-A")
 			(fields
 				(field
@@ -350,6 +350,9 @@
 			(property
 				(name "Sheetfile")
 				(value "eczas_head.kicad_sch")
+			)
+			(property
+				(name "dnp")
 			)
 			(property
 				(name "ki_keywords")
@@ -587,7 +590,7 @@
 		)
 		(comp
 			(ref "Q1")
-			(value "BF545A")
+			(value "MMBFJ310")
 			(footprint "Package_TO_SOT_SMD:SOT-23")
 			(fields
 				(field
@@ -600,9 +603,9 @@
 				)
 			)
 			(libsource
-				(lib "Transistor_FET")
-				(part "BF545A")
-				(description "5mA Idss, 30V Vgs, N-Channel JFET, SOT-23")
+				(lib "Device")
+				(part "Q_NJFET_DSG")
+				(description "N-JFET transistor, drain/source/gate")
 			)
 			(property
 				(name "Sheetname")
@@ -614,11 +617,7 @@
 			)
 			(property
 				(name "ki_keywords")
-				(value "N-Channel FET Transistor Low Voltage")
-			)
-			(property
-				(name "ki_fp_filters")
-				(value "SOT?23*")
+				(value "transistor NJFET N-JFET")
 			)
 			(sheetpath
 				(names "/")
@@ -633,10 +632,10 @@
 							(num "3")
 						)
 						(pin
-							(num "2")
+							(num "1")
 						)
 						(pin
-							(num "1")
+							(num "2")
 						)
 					)
 				)
@@ -883,40 +882,6 @@
 		)
 		(libpart
 			(lib "Device")
-			(part "C_Polarized")
-			(description "Polarized capacitor")
-			(footprints
-				(fp "CP_*")
-			)
-			(fields
-				(field
-					(name "Reference") "C")
-				(field
-					(name "Value") "C_Polarized")
-				(field
-					(name "Footprint")
-				)
-				(field
-					(name "Datasheet")
-				)
-				(field
-					(name "Description") "Polarized capacitor")
-			)
-			(pins
-				(pin
-					(num "1")
-					(name "")
-					(type "passive")
-				)
-				(pin
-					(num "2")
-					(name "")
-					(type "passive")
-				)
-			)
-		)
-		(libpart
-			(lib "Device")
 			(part "C_Variable")
 			(description "Variable capacitor")
 			(fields
@@ -985,6 +950,42 @@
 		)
 		(libpart
 			(lib "Device")
+			(part "Q_NJFET_DSG")
+			(description "N-JFET transistor, drain/source/gate")
+			(fields
+				(field
+					(name "Reference") "Q")
+				(field
+					(name "Value") "Q_NJFET_DSG")
+				(field
+					(name "Footprint")
+				)
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description") "N-JFET transistor, drain/source/gate")
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "D")
+					(type "passive")
+				)
+				(pin
+					(num "2")
+					(name "S")
+					(type "passive")
+				)
+				(pin
+					(num "3")
+					(name "G")
+					(type "input")
+				)
+			)
+		)
+		(libpart
+			(lib "Device")
 			(part "R")
 			(description "Resistor")
 			(footprints
@@ -1039,44 +1040,6 @@
 					(name "Description") "Mounting Hole without connection")
 			)
 		)
-		(libpart
-			(lib "Transistor_FET")
-			(part "BF545A")
-			(description "5mA Idss, 30V Vgs, N-Channel JFET, SOT-23")
-			(docs "https://www.nxp.com/docs/en/data-sheet/BF545A_BF545B_BF545C.pdf")
-			(footprints
-				(fp "SOT?23*")
-			)
-			(fields
-				(field
-					(name "Reference") "Q")
-				(field
-					(name "Value") "BF545A")
-				(field
-					(name "Footprint") "Package_TO_SOT_SMD:SOT-23")
-				(field
-					(name "Datasheet") "https://www.nxp.com/docs/en/data-sheet/BF545A_BF545B_BF545C.pdf")
-				(field
-					(name "Description") "5mA Idss, 30V Vgs, N-Channel JFET, SOT-23")
-			)
-			(pins
-				(pin
-					(num "1")
-					(name "S")
-					(type "passive")
-				)
-				(pin
-					(num "2")
-					(name "D")
-					(type "passive")
-				)
-				(pin
-					(num "3")
-					(name "G")
-					(type "input")
-				)
-			)
-		)
 	)
 	(libraries
 		(library
@@ -1090,10 +1053,6 @@
 		(library
 			(logical "Mechanical")
 			(uri "${KICAD10_SYMBOL_DIR}/Mechanical.kicad_sym")
-		)
-		(library
-			(logical "Transistor_FET")
-			(uri "${KICAD10_SYMBOL_DIR}/Transistor_FET.kicad_sym")
 		)
 	)
 	(nets
@@ -1177,8 +1136,8 @@
 			)
 			(node
 				(ref "Q1")
-				(pin "1")
-				(pinfunction "S_1")
+				(pin "2")
+				(pinfunction "S_2")
 				(pintype "passive")
 			)
 			(node
@@ -1203,8 +1162,8 @@
 			)
 			(node
 				(ref "Q1")
-				(pin "2")
-				(pinfunction "D_2")
+				(pin "1")
+				(pinfunction "D_1")
 				(pintype "passive")
 			)
 			(node

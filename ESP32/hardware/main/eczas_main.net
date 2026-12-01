@@ -2,7 +2,7 @@
 	(version "E")
 	(design
 		(source "C:\\develop\\TimeReceiver225kHz-ESP32-source\\ESP32\\hardware\\main\\eczas_main.kicad_sch")
-		(date "2026-12-01T10:41:57")
+		(date "2026-12-01T11:50:50")
 		(tool "Eeschema 10.0.8")
 		(sheet
 			(number "1")
@@ -11,16 +11,16 @@
 			(title_block
 				(title "e-CzasPL 225 kHz Main Board — XIAO ESP32-S3 (MAIN)")
 				(company "e-CzasPL 225 kHz Receiver")
-				(rev "2.0")
+				(rev "2.1")
 				(date "2026-12-01")
 				(source "eczas_main.kicad_sch")
 				(comment
 					(number "1")
-					(value "U1 RF x11/INV -> U2 SN74LV4053AD -> U3 MFB/RV1 -> XIAO ESP32-S3")
+					(value "U1 RF x11/INV -> U2 74HC4053D -> U3 MFB/RV1 -> XIAO ESP32-S3")
 				)
 				(comment
 					(number "2")
-					(value "USB 5V -> FB1 -> MCP1700 (+3.3VA) & VREF. Star GND at U4.")
+					(value "USB 5V -> FB1 -> XC6206P332MR (+3.3VA) & VREF. JLCPCB PCBA ready.")
 				)
 				(comment
 					(number "3")
@@ -380,7 +380,7 @@
 		)
 		(comp
 			(ref "C20")
-			(value "100u/10V")
+			(value "100u/16V")
 			(footprint "Capacitor_SMD:CP_Elec_6.3x5.4")
 			(fields
 				(field
@@ -488,7 +488,7 @@
 		)
 		(comp
 			(ref "C22")
-			(value "100u/10V")
+			(value "100u/16V")
 			(footprint "Capacitor_SMD:CP_Elec_6.3x5.4")
 			(fields
 				(field
@@ -651,10 +651,10 @@
 		(comp
 			(ref "C25")
 			(value "10u")
-			(footprint "Capacitor_SMD:CP_Elec_6.3x5.4")
+			(footprint "Capacitor_SMD:C_0805_2012Metric")
 			(fields
 				(field
-					(name "Footprint") "Capacitor_SMD:CP_Elec_6.3x5.4")
+					(name "Footprint") "Capacitor_SMD:C_0805_2012Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -664,8 +664,8 @@
 			)
 			(libsource
 				(lib "Device")
-				(part "C_Polarized")
-				(description "Polarized capacitor")
+				(part "C")
+				(description "Unpolarized capacitor")
 			)
 			(property
 				(name "Sheetname")
@@ -681,7 +681,7 @@
 			)
 			(property
 				(name "ki_fp_filters")
-				(value "CP_*")
+				(value "C_*")
 			)
 			(sheetpath
 				(names "/")
@@ -705,10 +705,10 @@
 		(comp
 			(ref "C26")
 			(value "10u")
-			(footprint "Capacitor_SMD:CP_Elec_6.3x5.4")
+			(footprint "Capacitor_SMD:C_0805_2012Metric")
 			(fields
 				(field
-					(name "Footprint") "Capacitor_SMD:CP_Elec_6.3x5.4")
+					(name "Footprint") "Capacitor_SMD:C_0805_2012Metric")
 				(field
 					(name "Datasheet")
 				)
@@ -718,8 +718,8 @@
 			)
 			(libsource
 				(lib "Device")
-				(part "C_Polarized")
-				(description "Polarized capacitor")
+				(part "C")
+				(description "Unpolarized capacitor")
 			)
 			(property
 				(name "Sheetname")
@@ -735,7 +735,7 @@
 			)
 			(property
 				(name "ki_fp_filters")
-				(value "CP_*")
+				(value "C_*")
 			)
 			(sheetpath
 				(names "/")
@@ -974,7 +974,7 @@
 		)
 		(comp
 			(ref "D1")
-			(value "orange (FRM)")
+			(value "red (FRM)")
 			(footprint "LED_SMD:LED_0805_2012Metric")
 			(fields
 				(field
@@ -1028,7 +1028,7 @@
 		)
 		(comp
 			(ref "D2")
-			(value "blue (DCD)")
+			(value "white (DCD)")
 			(footprint "LED_SMD:LED_0805_2012Metric")
 			(fields
 				(field
@@ -1885,7 +1885,7 @@
 		)
 		(comp
 			(ref "R17")
-			(value "3k9")
+			(value "5k1")
 			(footprint "Resistor_SMD:R_0805_2012Metric")
 			(fields
 				(field
@@ -1939,7 +1939,7 @@
 		)
 		(comp
 			(ref "R18")
-			(value "82k")
+			(value "100k")
 			(footprint "Resistor_SMD:R_0805_2012Metric")
 			(fields
 				(field
@@ -1993,7 +1993,7 @@
 		)
 		(comp
 			(ref "R19")
-			(value "16k")
+			(value "5k1")
 			(footprint "Resistor_SMD:R_0805_2012Metric")
 			(fields
 				(field
@@ -2642,10 +2642,10 @@
 		(comp
 			(ref "RV1")
 			(value "100k")
-			(footprint "Potentiometer_THT:Potentiometer_Bourns_3296W_Vertical")
+			(footprint "Potentiometer_SMD:Potentiometer_Bourns_TC33X_Vertical")
 			(fields
 				(field
-					(name "Footprint") "Potentiometer_THT:Potentiometer_Bourns_3296W_Vertical")
+					(name "Footprint") "Potentiometer_SMD:Potentiometer_Bourns_TC33X_Vertical")
 				(field
 					(name "Datasheet")
 				)
@@ -2986,7 +2986,7 @@
 		)
 		(comp
 			(ref "U2")
-			(value "SN74LV4053AD")
+			(value "74HC4053D")
 			(footprint "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm")
 			(fields
 				(field
@@ -3166,7 +3166,7 @@
 		)
 		(comp
 			(ref "U4")
-			(value "MCP1700-3302E/TT")
+			(value "XC6206P332MR")
 			(footprint "Package_TO_SOT_SMD:SOT-23")
 			(fields
 				(field
@@ -3180,8 +3180,8 @@
 			)
 			(libsource
 				(lib "Regulator_Linear")
-				(part "MCP1700x-330xxTT")
-				(description "250mA Low Quiscent Current LDO, 3.3V output, SOT-23")
+				(part "XC6206PxxxMR")
+				(description "Positive 60-250mA Low Dropout Regulator, Fixed Output, SOT-23")
 			)
 			(property
 				(name "Sheetname")
@@ -3193,11 +3193,11 @@
 			)
 			(property
 				(name "ki_keywords")
-				(value "regulator linear ldo")
+				(value "Torex LDO Voltage Regulator Fixed Positive")
 			)
 			(property
 				(name "ki_fp_filters")
-				(value "SOT?23*")
+				(value "SOT?23?3*")
 			)
 			(sheetpath
 				(names "/")
@@ -3772,23 +3772,23 @@
 		)
 		(libpart
 			(lib "Regulator_Linear")
-			(part "MCP1700x-330xxTT")
-			(description "250mA Low Quiscent Current LDO, 3.3V output, SOT-23")
-			(docs "http://ww1.microchip.com/downloads/en/DeviceDoc/20001826D.pdf")
+			(part "XC6206PxxxMR")
+			(description "Positive 60-250mA Low Dropout Regulator, Fixed Output, SOT-23")
+			(docs "https://www.torexsemi.com/file/xc6206/XC6206.pdf")
 			(footprints
-				(fp "SOT?23*")
+				(fp "SOT?23?3*")
 			)
 			(fields
 				(field
 					(name "Reference") "U")
 				(field
-					(name "Value") "MCP1700x-330xxTT")
+					(name "Value") "XC6206PxxxMR")
 				(field
-					(name "Footprint") "Package_TO_SOT_SMD:SOT-23")
+					(name "Footprint") "Package_TO_SOT_SMD:SOT-23-3")
 				(field
-					(name "Datasheet") "http://ww1.microchip.com/downloads/en/DeviceDoc/20001826D.pdf")
+					(name "Datasheet") "https://www.torexsemi.com/file/xc6206/XC6206.pdf")
 				(field
-					(name "Description") "250mA Low Quiscent Current LDO, 3.3V output, SOT-23")
+					(name "Description") "Positive 60-250mA Low Dropout Regulator, Fixed Output, SOT-23")
 			)
 			(pins
 				(pin

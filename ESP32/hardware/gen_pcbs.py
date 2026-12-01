@@ -715,7 +715,7 @@ class GridRouter:
 
 
 # ---------------------------------------------------------------------------
-# 1. HEAD PCB (45 x 28 mm) — Ferrite Tank + BF545A Source Follower
+# 1. HEAD PCB (45 x 28 mm) — Ferrite Tank + MMBFJ310 Source Follower
 # ---------------------------------------------------------------------------
 def build_head_pcb() -> Path:
     head_dir = HERE / "head"
@@ -736,7 +736,7 @@ def build_head_pcb() -> Path:
         "Q1":  (25.5, 13.5, 90,   (0.0, -3.2)),
         "R1":  (26.0, 20.5,  0,   (0.0,  2.2)),
         "C3":  (26.0,  6.5,  0,   (0.0, -2.2)),
-        "C4":  (33.5,  7.0,  0,   (0.0, -4.5)),
+        "C4":  (33.5,  7.0,  0,   (0.0, -2.2)),
         "R2":  (33.5, 13.5,  0,   (0.0, -2.2)),
         "C5":  (32.5, 18.5,  0,   (0.0, -2.1)),
         "R3":  (32.5, 23.0,  0,   (0.0,  2.2)),
@@ -771,7 +771,7 @@ def build_head_pcb() -> Path:
     print(f"  HEAD route L1 GND return : {'OK' if ok_l1 else 'FAIL'}")
 
     # Silkscreen annotations (all >= 0.85 mm height, zero copper/silk overlap)
-    add_silk_text(board, "e-CzasPL HEAD", 14.5, 1.8, size=0.95, bold=True)
+    add_silk_text(board, "e-CzasPL HEAD 2.1", 14.5, 1.8, size=0.95, bold=True)
     add_silk_text(board, "L1 COIL", 2.0, 4.5, size=0.85)
     add_silk_text(board, "NO GND", 2.0, 6.5, size=0.85)
     add_silk_line(board, 13.6, 1.0, 13.6, H - 1.0, 0.12)
@@ -823,12 +823,12 @@ def build_main_pcb() -> Path:
         "R13": (27.5, 16.5,  0, (0.0, -2.0)),
         "R14": (27.5, 21.5,  0, (0.0,  2.0)),
 
-        # --- BLOCK 2: 3.3V MIXER (U2 SN74LV4053AD) ---
+        # --- BLOCK 2: 3.3V MIXER (U2 74HC4053D) ---
         "U2":  (36.5, 18.0,  0, (0.0, -6.8)),
         "C29": (36.5,  8.0,  0, (0.0, -2.0)),
         "TP2": (43.0,  8.0,  0, (0.0, -2.2)),
 
-        # --- BLOCK 3: 1 kHz MFB & GAIN (U3 MCP6022 + RV1) ---
+        # --- BLOCK 3: 1 kHz MFB & GAIN (U3 MCP6022 + SMD RV1 TC33X) ---
         "R17": (45.0, 15.0,  0, (0.0, -2.0)),
         "R19": (45.0, 20.5,  0, (0.0,  2.0)),
         "C13": (45.0, 26.0,  0, (0.0,  2.0)),
@@ -839,7 +839,7 @@ def build_main_pcb() -> Path:
         "R23": (46.0, 31.5,  0, (0.0,  2.0)),
         "R24": (52.5, 31.5,  0, (0.0,  2.0)),
         "C15": (59.0, 31.5,  0, (0.0,  2.0)),
-        "RV1": (59.0, 38.5,  0, (0.0,  4.0)),
+        "RV1": (59.0, 38.5,  0, (0.0,  3.2)),
         "TP3": (60.5, 17.5,  0, (0.0, -2.2)),
         "R25": (60.5, 23.0, 90, (-2.2, 0.0)),
         "C16": (59.5, 28.0,  0, (0.0, -2.0)),
@@ -854,10 +854,10 @@ def build_main_pcb() -> Path:
         "C23": (28.5, 48.5,  0, (0.0,  2.1)),
         "U4":  (29.5, 41.5,  0, (0.0, -3.0)),
         "C24": (35.5, 48.5,  0, (0.0,  2.1)),
-        "C25": (37.5, 39.5,  0, (0.0, -4.6)),
+        "C25": (37.5, 39.5,  0, (0.0, -2.0)),
         "R21": (45.0, 38.5,  0, (0.0, -2.1)),
         "R22": (45.0, 44.0,  0, (0.0,  2.1)),
-        "C26": (52.5, 47.0,  0, (0.0,  4.6)),
+        "C26": (52.5, 47.0,  0, (0.0,  2.1)),
         "C27": (45.0, 49.5,  0, (0.0,  2.1)),
 
         # --- BLOCK 5 & 6: XIAO ESP32-S3 + R15 + LEDs + J5 (Right Digital Zone) ---
@@ -918,7 +918,7 @@ def build_main_pcb() -> Path:
         raise RuntimeError(f"MAIN failed to route nets: {failed}")
 
     # Silkscreen markings & analog/digital partition line (all >= 0.85 mm, zero collisions)
-    add_silk_text(board, "e-CzasPL MAIN Rev 2.0 (XIAO ESP32-S3)", 10.0, 2.2, size=1.0, bold=True)
+    add_silk_text(board, "e-CzasPL MAIN Rev 2.1 (XIAO ESP32-S3)", 10.0, 2.2, size=1.0, bold=True)
     add_silk_line(board, 63.0, 5.0, 63.0, 52.0, 0.12)
     add_silk_text(board, "ANALOG", 61.0, 53.0, size=0.85, horiz_just=pcbnew.GR_TEXT_H_ALIGN_RIGHT)
     add_silk_text(board, "DIGITAL", 65.0, 53.0, size=0.85)
