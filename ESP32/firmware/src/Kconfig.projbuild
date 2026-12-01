@@ -1,9 +1,3 @@
-# Expose ESP_WIFI_ENABLED with a prompt so sdkconfig.defaults can toggle it
-# cleanly (default y for opt-in Core 0 Wi-Fi server; radio remains OFF at boot).
-config ESP_WIFI_ENABLED
-    bool "Enable Wi-Fi"
-    default y
-
 menu "e-CzasPL receiver"
 
 choice ECZAS_NMEA_BAUD

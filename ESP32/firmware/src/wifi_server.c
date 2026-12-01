@@ -1,12 +1,15 @@
 #include "wifi_server.h"
 
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+
 #if defined(ESP_PLATFORM) && defined(CONFIG_ESP_WIFI_ENABLED) && CONFIG_ESP_WIFI_ENABLED
 
 #include "hal_esp32.h"
 #include "wifi_services.h"
 #include "eczas_app/nmea.h"
 
-#include "sdkconfig.h"
 #include "esp_err.h"
 #include "esp_event.h"
 #include "esp_log.h"
