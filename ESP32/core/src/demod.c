@@ -32,6 +32,20 @@ static int preamble_bit(int k)
     return (0x5555 >> (15 - k)) & 1;
 }
 
+/* Bits fixed in every time frame and every decoy. The marker is not
+ * among them: it is 0x60 or 0x1F. Returns -1 when the bit carries data. */
+static int known_bit(int k)
+{
+    if (k < ECZAS_PREAMBLE_BITS)
+        return preamble_bit(k);
+    /* Byte 3 is 0xA0 | data: the 101 entry. */
+    if (k == 24 || k == 26)
+        return 1;
+    if (k == 25)
+        return 0;
+    return -1;
+}
+
 static void bits_to_bytes(const uint8_t bits[ECZAS_FRAME_BITS], uint8_t out[12])
 {
     int k;
@@ -166,6 +180,41 @@ static float phase_wide_at(const eczas_demod_t *d, double m)
     b = d->phase_wide[(int)((i + 1) & mask)];
     dp = wrapf(b - a);
     return a + frac * dp;
+}
+
+static float amp_wide_at(const eczas_demod_t *d, double m)
+{
+    int64_t i;
+    float frac;
+    float a, b;
+    const int mask = ECZAS_DEMOD_PHASE_RING - 1;
+
+    if (m < 0.0)
+        m = 0.0;
+    i = (int64_t)m;
+    frac = (float)(m - (double)i);
+    a = d->amp_wide[(int)(i & mask)];
+    b = d->amp_wide[(int)((i + 1) & mask)];
+    return a + frac * (b - a);
+}
+
+static void obs_at(const eczas_demod_t *d, double m, float *i_out, float *q_out)
+{
+    int64_t k;
+    float frac;
+    float ai, bi, aq, bq;
+    const int mask = ECZAS_DEMOD_PHASE_RING - 1;
+
+    if (m < 0.0)
+        m = 0.0;
+    k = (int64_t)m;
+    frac = (float)(m - (double)k);
+    ai = d->obs_i[(int)(k & mask)];
+    bi = d->obs_i[(int)((k + 1) & mask)];
+    aq = d->obs_q[(int)(k & mask)];
+    bq = d->obs_q[(int)((k + 1) & mask)];
+    *i_out = ai + frac * (bi - ai);
+    *q_out = aq + frac * (bq - aq);
 }
 
 static float phase_at(const eczas_demod_t *d, double m)
@@ -494,45 +543,509 @@ static int chase(uint8_t bits[ECZAS_FRAME_BITS], const float margin[ECZAS_FRAME_
     return REPAIR_NONE;
 }
 
-static void decide_coherent(eczas_demod_t *d, uint8_t bits[ECZAS_FRAME_BITS],
-                            float margin[ECZAS_FRAME_BITS])
+/* Complex CIC output of one ramp, at the same instants obs[] holds.
+ * Ideal exp(j*phi) at the input rate, four moving averages, then the
+ * sample whose centre is t0 + s ms. Unit-phase templates miss the smear
+ * of a 1 ms edge and a little of a 19 ms edge. */
+static void cic_branch(const eczas_demod_t *d, float p_from, float p_to,
+                       int ramp_ms, float *tc, float *ts)
+{
+    enum { LEAD_MS = 30, TAIL_MS = 8, OUT_MAX = LEAD_MS + ECZAS_BIT_MS + TAIL_MS + 2 };
+    eczas_ma_t mi[4], mq[4];
+    float oi[OUT_MAX], oq[OUT_MAX];
+    int R = d->R;
+    int n0 = LEAD_MS * R;
+    int n_in = (LEAD_MS + ECZAS_BIT_MS + TAIL_MS) * R;
+    int n_out = 0;
+    int n, st, s;
+    float inv = d->cic_inv_r;
+
+    memset(mi, 0, sizeof mi);
+    memset(mq, 0, sizeof mq);
+    for (n = 0; n < n_in; n++) {
+        double t_ms = ((double)n - (double)n0) / (double)R;
+        float ph, x, y;
+
+        if (t_ms < 0.0)
+            ph = p_from;
+        else if (t_ms < (double)ramp_ms && p_from != p_to)
+            ph = p_from + (p_to - p_from) * (float)(t_ms / (double)ramp_ms);
+        else
+            ph = p_to;
+        x = cosf(ph);
+        y = sinf(ph);
+        for (st = 0; st < 4; st++) {
+            x = ma_push(&mi[st], x, R) * inv;
+            y = ma_push(&mq[st], y, R) * inv;
+        }
+        if (((n + 1) % R) == 0 && n_out < OUT_MAX) {
+            oi[n_out] = x;
+            oq[n_out] = y;
+            n_out++;
+        }
+    }
+    for (s = 0; s < ECZAS_BIT_MS; s++) {
+        double mc = ((double)n0 + (double)s * (double)R + 1.0 + (double)d->gd_cic)
+            / (double)R - 1.0;
+        int i0 = (int)mc;
+        float frac = (float)(mc - (double)i0);
+        if (i0 < 0)
+            i0 = 0;
+        if (i0 >= n_out - 1)
+            i0 = n_out - 2;
+        tc[s] = oi[i0] + frac * (oi[i0 + 1] - oi[i0]);
+        ts[s] = oq[i0] + frac * (oq[i0 + 1] - oq[i0]);
+    }
+}
+
+/* tc/ts are the branch waveform. Index is prev*2+curr.
+ * Depth is the nominal ±36° with the sign already measured: the 40 Hz
+ * eye is smaller than the wideband swing, and a template built from that
+ * collapsed depth loses the trajectory. */
+static void build_branches(const eczas_demod_t *d, float tc[4][ECZAS_BIT_MS],
+                           float ts[4][ECZAS_BIT_MS])
+{
+    float depth = (d->frame_D < 0.0f) ? -0.62832f : 0.62832f;
+    int ramp = d->frame_ramp_ms;
+    int prev, curr;
+
+    if (ramp != 1 && ramp != 10 && ramp != 19)
+        ramp = 19;
+    for (prev = 0; prev < 2; prev++) {
+        for (curr = 0; curr < 2; curr++) {
+            float p0 = prev ? 0.0f : depth;
+            float p1 = curr ? 0.0f : depth;
+            int idx = prev * 2 + curr;
+
+            cic_branch(d, p0, p1, ramp, tc[idx], ts[idx]);
+        }
+    }
+}
+
+static double frame_scale(const eczas_demod_t *d)
+{
+    if (d->dec_n >= 2 && d->dec_period > 1.0)
+        return d->dec_period / 3000.0;
+    return 1.0;
+}
+
+/* Re and Im of sum x * exp(-j*phi_ref) * exp(-j*phi_branch) over one bit.
+ * x is the complex 1 kHz CIC baseband, the wide path before the 40 Hz eye. */
+static void bit_corr(const eczas_demod_t *d, int k, double scale, float phi_ref,
+                     const float *tc, const float *ts, float *re, float *im)
+{
+    float cr = cosf(phi_ref);
+    float sr = sinf(phi_ref);
+    float r = 0.0f;
+    float iq = 0.0f;
+    int s;
+
+    for (s = 0; s < ECZAS_BIT_MS; s++) {
+        double m = d->frame_m0 + ((double)k * (double)ECZAS_BIT_MS + (double)s) * scale;
+        float oi, oq, ir, qr;
+
+        obs_at(d, m, &oi, &oq);
+        /* (I+jQ) * exp(-j*phi_ref) */
+        ir = oi * cr + oq * sr;
+        qr = oq * cr - oi * sr;
+        r += ir * tc[s] + qr * ts[s];
+        iq += qr * tc[s] - ir * ts[s];
+    }
+    *re = r;
+    *im = iq;
+}
+
+/* Second-order decision-directed loop. freq holds a residual hertz so the
+ * phase does not lag a constant offset; a large angle (wrong template)
+ * does not walk the frequency. Shift stays inside ±1.5 rad of the
+ * preamble reference. When decide is set, payload bits are the causal
+ * branch choice; otherwise bits[] is already filled. Known bits stay
+ * forced either way. */
+static float track_phi(const eczas_demod_t *d, double scale,
+                       const float tc[4][ECZAS_BIT_MS], const float ts[4][ECZAS_BIT_MS],
+                       uint8_t bits[ECZAS_FRAME_BITS], float phi_out[ECZAS_FRAME_BITS],
+                       int decide)
 {
     float pref0 = d->frame_phi_ref;
-    float phi_ref = pref0;
     float shift = 0.0f;
-    float integ = 0.0f;
-    float D = d->frame_D;
+    float freq = 0.0f;
+    int prev;
     int k;
 
-    for (k = 0; k < ECZAS_FRAME_BITS; k++) {
-        float ph = phase_at(d, d->frame_m0 + 20.0 * (double)k + bit_phase_ms(d));
-        float rel = wrapf(ph - phi_ref);
-        float d1 = fabsf(rel);
-        float d0 = fabsf(wrapf(rel - D));
-        int bit = (d1 <= d0) ? 1 : 0;
-        float expect;
-        float e;
+    {
+        float re0, re1, im;
+        int b0 = preamble_bit(0);
 
-        margin[k] = fabsf(d1 - d0);
-        if (k < ECZAS_PREAMBLE_BITS) {
-            bit = preamble_bit(k);
-            margin[k] = 10.0f;
+        bit_corr(d, 0, scale, pref0, tc[b0], ts[b0], &re0, &im);
+        bit_corr(d, 0, scale, pref0, tc[2 + b0], ts[2 + b0], &re1, &im);
+        prev = (re1 >= re0) ? 1 : 0;
+    }
+    for (k = 0; k < ECZAS_FRAME_BITS; k++) {
+        float phi = wrapf(pref0 + shift);
+        float re, im, err;
+        int bit;
+        int idx;
+
+        phi_out[k] = phi;
+        {
+            int kb = known_bit(k);
+            if (kb >= 0 || !decide)
+                bit = (kb >= 0) ? kb : (int)bits[k];
+            else {
+                float r0, r1, i0;
+
+                bit_corr(d, k, scale, phi, tc[prev * 2], ts[prev * 2], &r0, &i0);
+                bit_corr(d, k, scale, phi, tc[prev * 2 + 1], ts[prev * 2 + 1], &r1, &i0);
+                bit = (r1 >= r0) ? 1 : 0;
+            }
         }
         bits[k] = (uint8_t)bit;
-        expect = bit ? 0.0f : D;
-        e = wrapf(rel - expect);
-        /* 0.1 Hz/s of carrier drift walks the phase by about 1.2 rad
-         * over the frame. The clamp stops a cycle slip, which otherwise
-         * turns the rest of the frame into random bits. */
-        shift += 0.10f * e;
+        idx = prev * 2 + bit;
+        bit_corr(d, k, scale, phi, tc[idx], ts[idx], &re, &im);
+        if (re * re + im * im > 1.0e-20f)
+            err = atan2f(im, re);
+        else
+            err = 0.0f;
+        if (err > 1.2f)
+            err = 1.2f;
+        if (err < -1.2f)
+            err = -1.2f;
+        if (fabsf(err) < 0.45f)
+            freq += 0.01f * err;
+        if (freq > 0.08f)
+            freq = 0.08f;
+        if (freq < -0.08f)
+            freq = -0.08f;
+        shift += freq + 0.20f * err;
         if (shift > 1.5f)
             shift = 1.5f;
         if (shift < -1.5f)
             shift = -1.5f;
-        phi_ref = wrapf(pref0 + shift);
-        (void)integ;
+        prev = bit;
     }
-    d->frame_dd_integ = integ;
+    return shift;
+}
+
+/* Forward Viterbi. Each state keeps its own decision-directed phase, so a
+ * rejected branch cannot walk the reference used by the survivor. */
+static void viterbi_psp(const eczas_demod_t *d, double scale,
+                        const float tc[4][ECZAS_BIT_MS], const float ts[4][ECZAS_BIT_MS],
+                        uint8_t bits[ECZAS_FRAME_BITS])
+{
+    const float neg = -1.0e30f;
+    float metric[2];
+    float shift[2];
+    float freq[2];
+    float metric_n[2];
+    float shift_n[2];
+    float freq_n[2];
+    uint8_t path[2][ECZAS_FRAME_BITS];
+    uint8_t path_n[2][ECZAS_FRAME_BITS];
+    float pref0 = d->frame_phi_ref;
+    int k, prev, curr;
+
+    metric[0] = 0.0f;
+    metric[1] = 0.0f;
+    shift[0] = 0.0f;
+    shift[1] = 0.0f;
+    freq[0] = 0.0f;
+    freq[1] = 0.0f;
+    for (k = 0; k < ECZAS_FRAME_BITS; k++) {
+        int forced = known_bit(k);
+
+        for (curr = 0; curr < 2; curr++) {
+            float best = neg;
+            int best_prev = 0;
+            float best_shift = 0.0f;
+            float best_freq = 0.0f;
+
+            metric_n[curr] = neg;
+            shift_n[curr] = 0.0f;
+            freq_n[curr] = 0.0f;
+            if (forced >= 0 && curr != forced)
+                continue;
+            for (prev = 0; prev < 2; prev++) {
+                float phi = wrapf(pref0 + shift[prev]);
+                float re, im, err, ns, nf, cand;
+                int idx = prev * 2 + curr;
+
+                if (metric[prev] <= neg * 0.5f)
+                    continue;
+                bit_corr(d, k, scale, phi, tc[idx], ts[idx], &re, &im);
+                cand = metric[prev] + re;
+                if (!(cand > best))
+                    continue;
+                best = cand;
+                best_prev = prev;
+                if (re * re + im * im > 1.0e-20f)
+                    err = atan2f(im, re);
+                else
+                    err = 0.0f;
+                if (err > 1.2f)
+                    err = 1.2f;
+                if (err < -1.2f)
+                    err = -1.2f;
+                nf = freq[prev];
+                if (fabsf(err) < 0.45f)
+                    nf += 0.01f * err;
+                if (nf > 0.08f)
+                    nf = 0.08f;
+                if (nf < -0.08f)
+                    nf = -0.08f;
+                ns = shift[prev] + nf + 0.20f * err;
+                if (ns > 1.5f)
+                    ns = 1.5f;
+                if (ns < -1.5f)
+                    ns = -1.5f;
+                best_shift = ns;
+                best_freq = nf;
+            }
+            if (!(best > neg * 0.5f))
+                continue;
+            metric_n[curr] = best;
+            shift_n[curr] = best_shift;
+            freq_n[curr] = best_freq;
+            if (k > 0)
+                memcpy(path_n[curr], path[best_prev], (size_t)k);
+            path_n[curr][k] = (uint8_t)curr;
+        }
+        memcpy(metric, metric_n, sizeof metric);
+        memcpy(shift, shift_n, sizeof shift);
+        memcpy(freq, freq_n, sizeof freq);
+        memcpy(path, path_n, sizeof path);
+    }
+    {
+        int win = (metric[1] >= metric[0]) ? 1 : 0;
+
+        memcpy(bits, path[win], ECZAS_FRAME_BITS);
+    }
+    for (k = 0; k < ECZAS_FRAME_BITS; k++) {
+        int kb = known_bit(k);
+        if (kb >= 0)
+            bits[k] = (uint8_t)kb;
+    }
+}
+
+/* max-log-MAP. gamma is the branch correlation. Preamble bits are forced.
+ * llr > 0 votes for bit 1. */
+static void map_bits(const eczas_demod_t *d, double scale,
+                     const float tc[4][ECZAS_BIT_MS], const float ts[4][ECZAS_BIT_MS],
+                     const float phi_ref[ECZAS_FRAME_BITS],
+                     uint8_t bits[ECZAS_FRAME_BITS], float llr[ECZAS_FRAME_BITS])
+{
+    const float neg = -1.0e30f;
+    float alpha[ECZAS_FRAME_BITS + 1][2];
+    float beta[ECZAS_FRAME_BITS + 1][2];
+    float gamma[ECZAS_FRAME_BITS][2][2];
+    int k, prev, curr;
+
+    alpha[0][0] = 0.0f;
+    alpha[0][1] = 0.0f;
+    for (k = 0; k < ECZAS_FRAME_BITS; k++) {
+        int forced = known_bit(k);
+
+        for (prev = 0; prev < 2; prev++) {
+            for (curr = 0; curr < 2; curr++) {
+                float re, im;
+
+                if (forced >= 0 && curr != forced) {
+                    gamma[k][prev][curr] = neg;
+                } else {
+                    bit_corr(d, k, scale, phi_ref[k], tc[prev * 2 + curr],
+                             ts[prev * 2 + curr], &re, &im);
+                    gamma[k][prev][curr] = re;
+                }
+            }
+        }
+        for (curr = 0; curr < 2; curr++) {
+            float best = neg;
+
+            for (prev = 0; prev < 2; prev++) {
+                float c = alpha[k][prev] + gamma[k][prev][curr];
+                if (c > best)
+                    best = c;
+            }
+            alpha[k + 1][curr] = best;
+        }
+    }
+    beta[ECZAS_FRAME_BITS][0] = 0.0f;
+    beta[ECZAS_FRAME_BITS][1] = 0.0f;
+    for (k = ECZAS_FRAME_BITS - 1; k >= 0; k--) {
+        for (prev = 0; prev < 2; prev++) {
+            float best = neg;
+
+            for (curr = 0; curr < 2; curr++) {
+                float c = gamma[k][prev][curr] + beta[k + 1][curr];
+                if (c > best)
+                    best = c;
+            }
+            beta[k][prev] = best;
+        }
+    }
+    for (k = 0; k < ECZAS_FRAME_BITS; k++) {
+        float m1 = neg;
+        float m0 = neg;
+
+        for (prev = 0; prev < 2; prev++) {
+            float c1 = alpha[k][prev] + gamma[k][prev][1] + beta[k + 1][1];
+            float c0 = alpha[k][prev] + gamma[k][prev][0] + beta[k + 1][0];
+
+            if (c1 > m1)
+                m1 = c1;
+            if (c0 > m0)
+                m0 = c0;
+        }
+        llr[k] = m1 - m0;
+        {
+            int kb = known_bit(k);
+            if (kb >= 0)
+                bits[k] = (uint8_t)kb;
+            else
+                bits[k] = (uint8_t)(m1 >= m0);
+        }
+    }
+}
+
+/* |LLR| in the units the Z06 chase already uses. full is the noiseless
+ * single-bit gap at this frame's amplitude, mapped onto |D| so a clean
+ * bit sits near the old radian margin and 0.70*|D| is still 70% of an eye. */
+static void llr_to_margin(const eczas_demod_t *d, double scale,
+                          const float tc[4][ECZAS_BIT_MS], const float ts[4][ECZAS_BIT_MS],
+                          const float llr[ECZAS_FRAME_BITS], float margin[ECZAS_FRAME_BITS])
+{
+    float gap_sum = 0.0f;
+    float amp_sum = 0.0f;
+    float full, depth;
+    int prev, curr, s, k, namp;
+
+    for (prev = 0; prev < 2; prev++) {
+        for (curr = 0; curr < 2; curr++) {
+            int a = prev * 2 + curr;
+            int b = prev * 2 + (1 - curr);
+            float dot = 0.0f;
+            float ea = 0.0f;
+
+            for (s = 0; s < ECZAS_BIT_MS; s++) {
+                ea += tc[a][s] * tc[a][s] + ts[a][s] * ts[a][s];
+                dot += tc[a][s] * tc[b][s] + ts[a][s] * ts[b][s];
+            }
+            gap_sum += ea - dot;
+        }
+    }
+    namp = ECZAS_FRAME_BITS * ECZAS_BIT_MS;
+    for (s = 0; s < namp; s++)
+        amp_sum += amp_wide_at(d, d->frame_m0 + (double)s * scale);
+    /* An isolated flip moves two branches, so a clean |LLR| is about twice
+     * one branch gap. Mapping that onto |D| puts a clean bit on the old
+     * radian margin and leaves 0.70*|D| as 70% of an eye. */
+    full = 2.0f * (gap_sum / 4.0f) * (amp_sum / (float)namp);
+    if (!(full > 1.0e-8f))
+        full = 1.0e-8f;
+    depth = fabsf(d->frame_D);
+    if (depth < 0.20f)
+        depth = 0.20f;
+    for (k = 0; k < ECZAS_FRAME_BITS; k++) {
+        if (known_bit(k) >= 0)
+            margin[k] = 10.0f;
+        else
+            margin[k] = fabsf(llr[k]) / full * depth;
+    }
+}
+
+/* Replace per-bit phase with a weighted line a + b*k. The slope is the
+ * residual frequency; averaging the whole frame is what pulls the
+ * reference inside the noise of a single bit. Preamble bits are known,
+ * so they always vote. Payload bits vote only when their branch gap is
+ * positive. */
+static void refine_phi_line(const eczas_demod_t *d, double scale,
+                            const float tc[4][ECZAS_BIT_MS],
+                            const float ts[4][ECZAS_BIT_MS],
+                            const uint8_t bits[ECZAS_FRAME_BITS],
+                            float phi[ECZAS_FRAME_BITS], int use_payload)
+{
+    float meas[ECZAS_FRAME_BITS];
+    float wgt[ECZAS_FRAME_BITS];
+    int k;
+    int prev = 1;
+    const int W = 24;
+
+    for (k = 0; k < ECZAS_FRAME_BITS; k++) {
+        int kb = known_bit(k);
+        int bit = (kb >= 0) ? kb : (int)bits[k];
+        int idx = prev * 2 + bit;
+        float re, im, other, i2, ang, gap;
+
+        if (k == 0) {
+            float re0, re1;
+            bit_corr(d, 0, scale, phi[0], tc[bit], ts[bit], &re0, &im);
+            bit_corr(d, 0, scale, phi[0], tc[2 + bit], ts[2 + bit], &re1, &im);
+            prev = (re1 >= re0) ? 1 : 0;
+            idx = prev * 2 + bit;
+        }
+        bit_corr(d, k, scale, phi[k], tc[idx], ts[idx], &re, &im);
+        bit_corr(d, k, scale, phi[k], tc[prev * 2 + (1 - bit)],
+                 ts[prev * 2 + (1 - bit)], &other, &i2);
+        ang = (re * re + im * im > 1.0e-20f) ? atan2f(im, re) : 0.0f;
+        gap = re - other;
+        meas[k] = phi[k] + ang;
+        if (k >= 1)
+            meas[k] = meas[k - 1] + wrapf(meas[k] - meas[k - 1]);
+        /* Known bits (preamble and the 101 entry) anchor the average.
+         * Doubling their weight is what keeps the marker bits from
+         * walking the phase between those two fixed runs. */
+        if (known_bit(k) >= 0)
+            wgt[k] = ((gap > 0.02f) ? gap : 0.02f) * 2.0f;
+        else if (use_payload && gap > 0.0f)
+            wgt[k] = gap;
+        else
+            wgt[k] = 0.0f;
+        prev = bit;
+    }
+    /* Centered average, not a single line: the frozen NCO still slews a
+     * few tenths of a hertz over the frame, and a line leaves that
+     * curvature in the metric. A ramp has no lag through a centered
+     * window. */
+    for (k = 0; k < ECZAS_FRAME_BITS; k++) {
+        int j;
+        double wsum = 0.0;
+        double acc = 0.0;
+        for (j = k - W; j <= k + W; j++) {
+            double w;
+            if (j < 0 || j >= ECZAS_FRAME_BITS)
+                continue;
+            w = (double)wgt[j];
+            if (!(w > 0.0))
+                continue;
+            wsum += w;
+            acc += w * (double)meas[j];
+        }
+        if (wsum > 0.0)
+            phi[k] = wrapf((float)(acc / wsum));
+    }
+}
+
+static void decide_coherent(eczas_demod_t *d, uint8_t bits[ECZAS_FRAME_BITS],
+                            float margin[ECZAS_FRAME_BITS])
+{
+    float tc[4][ECZAS_BIT_MS];
+    float ts[4][ECZAS_BIT_MS];
+    float phi_ref[ECZAS_FRAME_BITS];
+    float llr[ECZAS_FRAME_BITS];
+    double scale = frame_scale(d);
+    int iter;
+
+    build_branches(d, tc, ts);
+    /* Bits from the per-survivor loop, then a phase track along those
+     * bits. One bit's angle is too noisy to steer the metric; two passes
+     * of a centered average throw that jitter away and keep the residual
+     * frequency. */
+    viterbi_psp(d, scale, tc, ts, bits);
+    d->frame_dd_integ = track_phi(d, scale, tc, ts, bits, phi_ref, 0);
+    for (iter = 0; iter < 2; iter++) {
+        refine_phi_line(d, scale, tc, ts, bits, phi_ref, 1);
+        map_bits(d, scale, tc, ts, phi_ref, bits, llr);
+    }
+    llr_to_margin(d, scale, tc, ts, llr, margin);
 }
 
 static int marker_at(const eczas_demod_t *d, double m0)
@@ -934,7 +1447,6 @@ static int diff_repair(const eczas_demod_t *d, uint8_t bits[ECZAS_FRAME_BITS],
     float mv[SLIP_WEAK_MAX];
     int nweak = 0;
     int i, j, k;
-    float half = fabsf(d->frame_D) * 0.5f;
     float thresh;
 
     *n_slip = 0;
@@ -952,7 +1464,7 @@ static int diff_repair(const eczas_demod_t *d, uint8_t bits[ECZAS_FRAME_BITS],
         float pp = phase_at(d, d->frame_m0 + 20.0 * (double)(k - 1) + bit_phase_ms(d));
         float ad = fabsf(wrapf(p - pp));
 
-        sm[k] = fabsf(ad - half);
+        sm[k] = fabsf(ad - fabsf(d->frame_D) * 0.5f);
     }
     thresh = candidate_thresh(sm, ECZAS_PREAMBLE_BITS, ECZAS_FRAME_BITS, 0.22f * depth, 0.50f);
     for (k = ECZAS_PREAMBLE_BITS; k < ECZAS_FRAME_BITS; k++)
@@ -1119,7 +1631,15 @@ static void emit_frame(eczas_demod_t *d)
         memcpy(coh_raw, coh_bits, sizeof coh_raw);
     }
     bits_to_bytes(coh_raw, bytes);
-    if (is_foreign(bytes) || time_within_budget(bytes, 0))
+    /* Differential mode reaches here without having tried the coherent
+     * bytes. When those bytes are already a time inside the budget, they
+     * are the frame: dropping them is how a 0x60 under AM and the image
+     * disappeared even though the trajectory detector had it. */
+    if (time_within_budget(bytes, 0)) {
+        finish_frame(d, bytes, ECZAS_DET_COHERENT, 0, 0, 0);
+        return;
+    }
+    if (is_foreign(bytes))
         return;
     emit_failed_time(d, bytes);
 }
@@ -1931,6 +2451,20 @@ static void bb_step(eczas_demod_t *d, float I, float Q, float Iw, float Qw)
 
     d->phase_ring[(int)(m & mask)] = ph;
     d->phase_wide[(int)(m & mask)] = atan2f(Qw, Iw);
+    /* CIC sample the wide FIR is centered on. frame_m0 is in that FIR
+     * time base, so the metric lines up with t0 without a second delay. */
+    {
+        int nt = ECZAS_LPF_TAPS;
+        int center = d->fir_pos_w - 1 - (int)d->gd_fir;
+        float ci, cq;
+        while (center < 0)
+            center += nt;
+        ci = d->fir_zw[0][center];
+        cq = d->fir_zw[1][center];
+        d->obs_i[(int)(m & mask)] = ci;
+        d->obs_q[(int)(m & mask)] = cq;
+        d->amp_wide[(int)(m & mask)] = sqrtf(ci * ci + cq * cq);
+    }
     d->bb_count = m + 1;
 
     if (m > 60)
@@ -1944,11 +2478,13 @@ static void bb_step(eczas_demod_t *d, float I, float Q, float Iw, float Qw)
          * The fitted slope is applied as well; together they keep the
          * phase inside the decision-directed loop's pull-in. */
         {
-            float trim = 0.0008f * d->f_avg;
-            if (trim > 0.0004f)
-                trim = 0.0004f;
-            if (trim < -0.0004f)
-                trim = -0.0004f;
+            const float g = 0.0008f;
+            float trim = g * d->f_avg;
+            float cap = 0.5f * g;
+            if (trim > cap)
+                trim = cap;
+            if (trim < -cap)
+                trim = -cap;
             d->frame_f_freeze += trim;
         }
         {

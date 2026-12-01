@@ -41,8 +41,8 @@ build_one() {
     echo "== build $dir =="
     cmake --build "$dir"
     echo "== ctest $dir =="
-    # demod_snr and demod_offsets are known red. Do not skip them; record
-    # the failure and keep going so selftest still runs.
+    # demod_snr and demod_offsets are part of the bar. A failure here fails
+    # the script; selftest still runs so both results are on the log.
     if ! ctest --test-dir "$dir" --output-on-failure --verbose; then
         ctest_rc=1
     fi
@@ -50,9 +50,9 @@ build_one() {
 
 rm -rf "$ROOT/build/release" "$ROOT/build/asan" "$ROOT/build/clang"
 
-# Compile with clang before ctest. demod_snr and demod_offsets stay red
-# and must not hide a clang -Werror failure. This tree has no ASan runtime
-# for clang, so the sanitizer build stays on gcc below.
+# Compile with clang before ctest. This tree has no ASan runtime for
+# clang, so the sanitizer build stays on gcc below. A clang -Werror
+# failure stops the script before ctest.
 if command -v clang >/dev/null 2>&1; then
     echo "== configure build/clang =="
     CC=clang cmake -S "$ROOT" -B "$ROOT/build/clang" -G Ninja \
@@ -77,12 +77,12 @@ set +e
 self_rc=$?
 set -e
 echo "selftest --quick exit $self_rc"
-if [ "$self_rc" -ne 0 ] && [ "$self_rc" -ne 2 ]; then
-    echo "ERROR: selftest --quick exit $self_rc (want 0 or 2)" >&2
+if [ "$self_rc" -ne 0 ]; then
+    echo "ERROR: selftest --quick exit $self_rc (want 0)" >&2
     exit 1
 fi
 if [ "$ctest_rc" -ne 0 ]; then
-    echo "ci_host: ctest failed. demod_snr and demod_offsets are the known T03 gaps and are not skipped. selftest exit $self_rc." >&2
+    echo "ci_host: ctest failed. selftest exit $self_rc." >&2
     exit 1
 fi
 echo "ci_host: ok"

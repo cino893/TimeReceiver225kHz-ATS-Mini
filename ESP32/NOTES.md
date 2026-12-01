@@ -687,3 +687,45 @@ T10-Z06:
   not OK*, next OK, false 0. S8 PASS BAD_CRC; SK1 OK_SK1; false 0.
   S9 PASS 1-3 OK_RS 3/3; 4-6 not OK* (3 BAD_RS/BAD_CRC); false 0;
   steps 1. S2-diff and S3-coh stay deferred.
+
+T10-Z07:
+- What: coherent bits are max-log-MAP on a 2-state trellis (state =
+  previous bit). The four branch templates are that frame's ramp
+  (1, 10, or 19 ms) passed through the same 4th-order CIC the
+  metric reads. The metric is Re(sum x * exp(-j*phi_branch)) on the
+  complex 1 kHz CIC baseband, rotated by the decision-directed
+  phase reference. |LLR| is the chase margin. The Z06 budget is
+  unchanged: (flips + slips) + rs_nerr <= 4, at most 3 flips, slips
+  only at the 4 weakest switches. The differential detector is the
+  fallback. BOTH stays. The preamble and the 101 entry (bits 24–26)
+  are forced. selftest no longer prints DEFER: exit 0 when every
+  row passes, 1 when any row fails. ci_host.sh accepts only 0.
+- Why: one phase sample per bit after the 40 Hz filter throws away
+  the 19 ms trajectory. Review §6: that detector is about 2 dB
+  short of ideal. An ideal detector (known carrier, t0, and D,
+  max-log-MAP, 300 frames, ±3 pp) with the Z06 budget scores 44%
+  at CNR 10 dB, 91% at 12 dB, and 100% at 15 dB. Unrestricted chase
+  plus RS t=3 is 68% at 10 dB. 80% at 10 dB is above that ideal.
+  Differential 95% at 15 dB would require the fallback to act like
+  an ideal coherent detector at about 12 dB, so that bar moved to
+  20 dB and 15 dB is print-only.
+- Before (Z06 binary, seed 3, 180 s, 60 frames): coherent CNR 15 dB
+  60/60 (100%), differential CNR 15 dB 4/60 (6.7%), coherent CNR
+  10 dB 0/60 (0%). The review's measurement of the one-sample
+  detector, same seed and length, was coherent 10 dB 3/60, 12 dB
+  35/60 (58%), 15 dB 60/60, differential 20 dB 60/60.
+- After, same 180 s / 8 kHz / 60-frame setup: coherent CNR 15 dB
+  60/60 (100%), coherent CNR 12 dB 48/60 (80.0%), coherent CNR
+  10 dB 16/60 (26.7%), differential CNR 20 dB 60/60 (100%),
+  differential CNR 15 dB 48/60 (80.0%, printed, not asserted).
+  The 15 dB print is not the toggle detector alone (that was 4/60).
+  A recognized 0x60 whose slip search misses is emitted when the
+  trajectory bytes are already a time inside the budget, which is
+  also why S2-diff at CNR 20 dB with AM 0.2 and image −30 dBc
+  clears 95%. `demod_speed` 2.796 s for one hour at 40 kS/s
+  (release ctest).
+  `demod_clean`
+  max |t0| 0.094 ms at 8 kHz and 0.070 ms at 40 kHz.
+  `demod_offsets` ramp 1 ms 200/200, ramp 10 ms 200/200, 0x680C
+  100/100. `demod_false_accept` bad 0 on every Z06 point.
+  `demod_real_wav` 65 (need 36) and 3 (need 3).

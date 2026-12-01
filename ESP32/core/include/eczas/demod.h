@@ -22,14 +22,22 @@
  * baseband phase with the 16-bit 0x5555 triangle at a 19 ms ramp and does
  * not assume the sign of D. After a candidate, the frame start is the
  * larger of 0x5555|0x60 and 0x5555|0x1F, and a 1/10/19 ms ramp bank is what
- * refine_t0 models. t0 stays the start of that ramp. Coherent decisions are
- * decision-directed. A frame is repaired only inside a budget of four
- * (chase flips + differential slips + RS symbols): at most three flips of
- * the weakest low-margin bits, and slips only at the weakest toggle
- * decisions. A flip or a slip is not stacked on three RS symbols.
+ * refine_t0 models. t0 stays the start of that ramp. Coherent bits are
+ * max-log-MAP on a 2-state trellis (state = previous bit). The four branch
+ * templates are that frame's ramp, passed through the same CIC as the
+ * wide 1 kHz baseband the metric reads. The metric is
+ * Re(sum x * exp(-j*phi_branch)) on that complex baseband, rotated by the
+ * decision-directed phase reference. The 40 Hz eye is not the metric.
+ * |LLR| is the chase margin. A frame is repaired only inside a budget of
+ * four (chase flips + differential slips + RS symbols): at most three
+ * flips of the weakest low-margin bits, and slips only at the weakest
+ * toggle decisions. A flip or a slip is not stacked on three RS symbols.
  * Differential decisions are the fallback. Mode "both" emits
- * the coherent frame when it validates. A 0x60 frame that still fails is
- * emitted unrepaired so the app can print BAD_*.
+ * the coherent frame when it validates. Differential mode does the
+ * same when the toggle search misses and the trajectory bytes are
+ * already a time inside the budget, instead of dropping that frame.
+ * A 0x60 frame that still fails is emitted unrepaired so the app can
+ * print BAD_*.
  */
 
 enum {
@@ -127,6 +135,9 @@ typedef struct eczas_demod {
     float fir_zw[2][ECZAS_LPF_TAPS];
     int fir_pos_w;
     float phase_wide[ECZAS_DEMOD_PHASE_RING];
+    float amp_wide[ECZAS_DEMOD_PHASE_RING]; /* modulus, same index as the metric */
+    float obs_i[ECZAS_DEMOD_PHASE_RING];    /* complex baseband used by the trellis */
+    float obs_q[ECZAS_DEMOD_PHASE_RING];
 
     float tmpl[ECZAS_DEMOD_TMPL];
     float tmpl_energy;

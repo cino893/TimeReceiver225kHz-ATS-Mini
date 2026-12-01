@@ -49,10 +49,8 @@ cd ESP32 && tools/ci_host.sh
 
 That script builds `build/clang` when clang is available, then
 `build/release` and `build/asan`, runs ctest in the gcc trees, then
-`build/release/eczas-host selftest --quick`. ctest stays red on
-`demod_snr` and `demod_offsets`. The script does not skip them, so its
-exit status stays non-zero while those two fail. `selftest --quick` is
-accepted when it exits 0 or 2.
+`build/release/eczas-host selftest --quick`. ctest and that selftest
+both have to exit 0. `demod_snr` and `demod_offsets` are in that bar.
 
 By hand:
 
@@ -138,17 +136,16 @@ one object per line.
 ### selftest
 
 `eczas-host selftest` prints the S1–S15 table from plan §7.
-`--quick` is the short run (under 30 s) and uses the same exit rule:
+`--quick` is the short run and uses the same exit rule:
 
 - 0 when every row is PASS or SKIP
-- 2 when the only non-PASS rows are the known DEFER rows
-- 1 when any other row fails
+- 1 when any row fails
 
-DEFER means a measured miss against the plan's threshold. The threshold
-is not lowered. The deferred rows are differential CNR 15 dB (S2),
-coherent CNR 10 dB (S3), the 1 ms and 10 ms ramps (S10), and preamble
-`0x680C` (S11). S15 is SKIP when both wav files are absent and PASS
-when `tools/fetch_samples.sh` has installed them.
+S2-diff is differential CNR 20 dB (AM 0.2, image −30 dBc) at 95%.
+S3-coh is coherent CNR 12 dB at 80%, and S3-10dB is coherent CNR 10 dB
+at 20%. S3-false stays at CNR 10 dB and requires no accepted wrong time.
+S15 is SKIP when both wav files are absent and PASS when
+`tools/fetch_samples.sh` has installed them.
 
 ### board
 
@@ -214,7 +211,7 @@ the host. For a board-only residual, assign `cfg.t0_offset_us` in
 - **DSB image.** The 74HC4053 mixer does not reject the other sideband. Programme audio near 2 kHz folds into the phase detector. The plan estimates 1–7° of extra phase noise. There is no SSB filter in variant A.
 - **No AGC.** Level is the RV1 trim. Phase decisions do not use amplitude, but the ADC still has to stay inside the 12 dB window (about 150–2450 mV). The target at the ADC is 0.8 V peak-to-peak.
 - **ADC sample rate.** The continuous ADC is asked for 40 kHz. The real rate is not known without a board. The firmware fits sample index to the 1 MHz GPTimer and prints one `EVT,adc fs` line after a 2 s span. More than about 100 ppm is absorbed by that HAL fit from sample index to microseconds, not by rewriting `fs_in`. The demodulator's 3 s grid is a separate fit and does not use that map.
-- **Deferred demodulator bars.** These stay at the plan's thresholds and currently miss them: differential decode at CNR 15 dB (95%), coherent decode at CNR 10 dB (80%), ramps of 1 ms and 10 ms at CNR 20 dB (99%), and preamble `0x680C` (same bar as a clean frame). Coherent CNR 15 dB, IF offset, drift, both phase depths, the 19 ms ramp, inverted phase, and AM with carrier control are inside the plan's bars. Numbers are in `NOTES.md` under T03, T05, and T09.
+- **Demodulator bars.** Coherent decode is ≥ 99% at CNR 15 dB, ≥ 80% at 12 dB, and ≥ 20% at 10 dB. Differential decode is ≥ 95% at CNR 20 dB; the 15 dB row is printed and is not a bar. The old plan bars (80% coherent at 10 dB, 95% differential at 15 dB) are above an ideal detector with the Z06 repair budget, so they are not the tests. Ramps of 1 ms and 10 ms, and preamble `0x680C`, are inside the 99% bar at CNR 20 dB. Counts and the ideal-detector numbers are in `NOTES.md` under T10-Z07.
 - **LO reading.** A good boot is divider `0xB100` (177.0, fraction 0), tick 1, and no `EVT,LO`. The info log may still show `get_freq` 225989, because ESP-IDF 5.5.3 rounds 225988.70 Hz; that number is not a failure. See `NOTES.md` T10-Z04.
 - **Absolute time.** The GPS comparison above is still open (plan §8 R1). Nothing in this environment has a 1PPS reference.
 - **Selftest softness.** S6 runs 30 minutes of ±50 ppm audio through the demodulator, then one hour with the transmitter off. S7 checks one slip position. S8 can print `OK_RS` where the plan names `BAD_CRC`. S9 repairs 4–6 RS-symbol errors instead of dropping them. The pass conditions for S7–S9 are the ones in `NOTES.md` T05. Thresholds were not loosened. T10 reviews them.

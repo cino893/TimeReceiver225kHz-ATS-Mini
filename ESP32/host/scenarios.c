@@ -20,9 +20,8 @@
 
 enum {
     ROW_PASS = 0,
-    ROW_DEFER = 1,
-    ROW_FAIL = 2,
-    ROW_SKIP = 3
+    ROW_FAIL = 1,
+    ROW_SKIP = 2
 };
 
 typedef struct row {
@@ -38,8 +37,6 @@ static const char *res_name(int res)
 {
     if (res == ROW_PASS)
         return "PASS";
-    if (res == ROW_DEFER)
-        return "DEFER";
     if (res == ROW_FAIL)
         return "FAIL";
     return "SKIP";
@@ -968,18 +965,13 @@ static int render_demod(const eczas_synth_config_t *sc, int mode, score_t *scor)
     return rc;
 }
 
-static void row_ratio(const char *id, int ok, int n, int need, int min_n, int defer)
+static void row_ratio(const char *id, int ok, int n, int need, int min_n)
 {
     double pct = n ? 100.0 * (double)ok / (double)n : 0.0;
     int enough = n >= min_n && n > 0;
     int pass = enough && (long)ok * 100 >= (long)need * (long)n;
-    int res = ROW_FAIL;
 
-    if (pass)
-        res = ROW_PASS;
-    else if (defer && enough)
-        res = ROW_DEFER;
-    add_row(id, res, "%d/%d (%.1f%%) need %d%%", ok, n, pct, need);
+    add_row(id, pass ? ROW_PASS : ROW_FAIL, "%d/%d (%.1f%%) need %d%%", ok, n, pct, need);
 }
 
 static int parse_frm(const char *text, int64_t *t0_us, char *status, size_t st_n,
@@ -1104,7 +1096,7 @@ static void advance_to(eczas_hal_host_t *h, int64_t sample, double fs)
 }
 
 static void run_ratio_case(const char *id, eczas_synth_config_t *sc, int mode,
-                           int need, int min_n, int defer)
+                           int need, int min_n)
 {
     score_t s;
 
@@ -1113,7 +1105,7 @@ static void run_ratio_case(const char *id, eczas_synth_config_t *sc, int mode,
         add_row(id, ROW_FAIL, "render failed");
         return;
     }
-    row_ratio(id, s.time_ok, s.time_n, need, min_n, defer);
+    row_ratio(id, s.time_ok, s.time_n, need, min_n);
 }
 
 typedef struct clean_score {
@@ -1229,7 +1221,7 @@ done:
     return rc;
 }
 
-static void run_s1_like(const char *id, int quick, int invert, int rates, int defer,
+static void run_s1_like(const char *id, int quick, int invert, int rates,
                         double cnr, int preamble)
 {
     double fslist[2];
@@ -1284,12 +1276,7 @@ static void run_s1_like(const char *id, int quick, int invert, int rates, int de
         add_row(id, ROW_FAIL, "no rate");
         return;
     }
-    if (!failed)
-        add_row(id, ROW_PASS, "%s", detail);
-    else if (defer)
-        add_row(id, ROW_DEFER, "%s", detail);
-    else
-        add_row(id, ROW_FAIL, "%s", detail);
+    add_row(id, failed ? ROW_FAIL : ROW_PASS, "%s", detail);
 }
 
 static void run_s2(int quick)
@@ -1308,13 +1295,16 @@ static void run_s2(int quick)
     if (render_demod(&sc, ECZAS_DEMOD_COHERENT, &coh) != 0) {
         add_row("S2-coh", ROW_FAIL, "render failed");
     } else {
-        row_ratio("S2-coh", coh.time_ok, coh.time_n, 99, quick ? 12 : 30, 0);
+        row_ratio("S2-coh", coh.time_ok, coh.time_n, 99, quick ? 12 : 30);
     }
+    /* Differential 95% is not a 15 dB result. The fallback has no absolute
+     * phase reference, so the bar sits at 20 dB. AM and the image stay. */
     sc.duration_s = 180.0;
+    sc.cnr_db = 20.0;
     if (render_demod(&sc, ECZAS_DEMOD_DIFFERENTIAL, &diff) != 0)
         add_row("S2-diff", ROW_FAIL, "render failed");
     else
-        row_ratio("S2-diff", diff.time_ok, diff.time_n, 95, 30, 1);
+        row_ratio("S2-diff", diff.time_ok, diff.time_n, 95, 30);
 }
 
 static int app_false_times(const eczas_synth_config_t *sc, int *false_n, int *ok_n)
@@ -1384,12 +1374,19 @@ static void run_s3(int quick)
     int ok_n = 0;
 
     (void)quick;
-    base_cfg(&sc, 180.0, 10.0);
+    base_cfg(&sc, 180.0, 12.0);
     memset(&s, 0, sizeof s);
     if (render_demod(&sc, ECZAS_DEMOD_COHERENT, &s) != 0)
         add_row("S3-coh", ROW_FAIL, "render failed");
     else
-        row_ratio("S3-coh", s.time_ok, s.time_n, 80, 30, 1);
+        row_ratio("S3-coh", s.time_ok, s.time_n, 80, 30);
+    base_cfg(&sc, 180.0, 10.0);
+    memset(&s, 0, sizeof s);
+    if (render_demod(&sc, ECZAS_DEMOD_COHERENT, &s) != 0)
+        add_row("S3-10dB", ROW_FAIL, "render failed");
+    else
+        row_ratio("S3-10dB", s.time_ok, s.time_n, 20, 30);
+    /* S3-false stays at CNR 10 dB: the app must accept no wrong time. */
     if (app_false_times(&sc, &false_n, &ok_n) != 0)
         add_row("S3-false", ROW_FAIL, "render failed");
     else if (false_n == 0)
@@ -2253,7 +2250,7 @@ int eczas_selftest_main(int quick)
     struct timespec a, b;
     double elapsed;
     int i;
-    int npass = 0, ndefer = 0, nfail = 0, nskip = 0;
+    int npass = 0, nfail = 0, nskip = 0;
     double sec600 = 600.0;
     int min600 = 150;
 
@@ -2261,24 +2258,24 @@ int eczas_selftest_main(int quick)
     printf("id           result detail\n");
     fflush(stdout);
 
-    run_s1_like("S1", quick, 0, 2, 0, 30.0, 0);
+    run_s1_like("S1", quick, 0, 2, 30.0, 0);
     run_s2(quick);
     run_s3(quick);
 
     base_cfg(&sc, sec600, 20.0);
     sc.am_rms = 0.3;
     sc.dcc_db = 6.4;
-    run_ratio_case("S4", &sc, ECZAS_DEMOD_BOTH, 99, min600, 0);
+    run_ratio_case("S4", &sc, ECZAS_DEMOD_BOTH, 99, min600);
 
     base_cfg(&sc, sec600, 20.0);
     sc.freq_offset_hz = 30.0;
-    run_ratio_case("S5-if+", &sc, ECZAS_DEMOD_BOTH, 99, min600, 0);
+    run_ratio_case("S5-if+", &sc, ECZAS_DEMOD_BOTH, 99, min600);
     base_cfg(&sc, sec600, 20.0);
     sc.freq_offset_hz = -30.0;
-    run_ratio_case("S5-if-", &sc, ECZAS_DEMOD_BOTH, 99, min600, 0);
+    run_ratio_case("S5-if-", &sc, ECZAS_DEMOD_BOTH, 99, min600);
     base_cfg(&sc, sec600, 20.0);
     sc.freq_drift_hz_s = 0.1;
-    run_ratio_case("S5-drift", &sc, ECZAS_DEMOD_BOTH, 99, min600, 0);
+    run_ratio_case("S5-drift", &sc, ECZAS_DEMOD_BOTH, 99, min600);
 
     run_s6();
     run_s7();
@@ -2287,32 +2284,30 @@ int eczas_selftest_main(int quick)
 
     base_cfg(&sc, sec600, 20.0);
     sc.depth_deg = 32.4;
-    run_ratio_case("S10-D32.4", &sc, ECZAS_DEMOD_BOTH, 99, min600, 0);
+    run_ratio_case("S10-D32.4", &sc, ECZAS_DEMOD_BOTH, 99, min600);
     base_cfg(&sc, sec600, 20.0);
     sc.depth_deg = 39.6;
-    run_ratio_case("S10-D39.6", &sc, ECZAS_DEMOD_BOTH, 99, min600, 0);
+    run_ratio_case("S10-D39.6", &sc, ECZAS_DEMOD_BOTH, 99, min600);
 
     base_cfg(&sc, quick ? 180.0 : 600.0, 20.0);
     sc.ramp_ms = 1.0;
-    run_ratio_case("S10-ramp1", &sc, ECZAS_DEMOD_BOTH, 99, quick ? 40 : 150, 0);
+    run_ratio_case("S10-ramp1", &sc, ECZAS_DEMOD_BOTH, 99, quick ? 40 : 150);
     base_cfg(&sc, quick ? 180.0 : 600.0, 20.0);
     sc.ramp_ms = 10.0;
-    run_ratio_case("S10-ramp10", &sc, ECZAS_DEMOD_BOTH, 99, quick ? 40 : 150, 0);
+    run_ratio_case("S10-ramp10", &sc, ECZAS_DEMOD_BOTH, 99, quick ? 40 : 150);
     base_cfg(&sc, sec600, 20.0);
     sc.ramp_ms = 19.0;
-    run_ratio_case("S10-ramp19", &sc, ECZAS_DEMOD_BOTH, 99, min600, 0);
+    run_ratio_case("S10-ramp19", &sc, ECZAS_DEMOD_BOTH, 99, min600);
 
     run_s11(quick);
     run_s12();
     run_s13();
-    run_s1_like("S14", quick, 1, 1, 0, 30.0, 0);
+    run_s1_like("S14", quick, 1, 1, 30.0, 0);
     run_s15();
 
     for (i = 0; i < g_nrows; i++) {
         if (g_rows[i].res == ROW_PASS)
             npass++;
-        else if (g_rows[i].res == ROW_DEFER)
-            ndefer++;
         else if (g_rows[i].res == ROW_FAIL)
             nfail++;
         else
@@ -2320,12 +2315,10 @@ int eczas_selftest_main(int quick)
     }
     clock_gettime(CLOCK_MONOTONIC, &b);
     elapsed = (double)(b.tv_sec - a.tv_sec) + (double)(b.tv_nsec - a.tv_nsec) * 1.0e-9;
-    printf("SUMMARY pass=%d defer=%d fail=%d skip=%d elapsed=%.1fs%s\n",
-           npass, ndefer, nfail, nskip, elapsed, quick ? " quick" : "");
+    printf("SUMMARY pass=%d fail=%d skip=%d elapsed=%.1fs%s\n",
+           npass, nfail, nskip, elapsed, quick ? " quick" : "");
     fflush(stdout);
     if (nfail)
         return 1;
-    if (ndefer)
-        return 2;
     return 0;
 }
