@@ -3,6 +3,7 @@ import {
   buildDemoFrameHex,
   parseSsbPatchFile,
   buildSsbPatchCommands,
+  buildUsbAudioToggleCommands,
 } from './parser.js';
 import { createAudioMonitor } from './audio_denoiser.js';
 
@@ -437,6 +438,7 @@ function applyBoardSelection(reloadVersion = true) {
   if (reloadVersion) {
     loadManifestVersion();
   }
+  updateRadioControlsUi();
 }
 
 function initMinuteSlots() {
@@ -657,6 +659,7 @@ function handleParsedLine(parsed) {
   if (parsed.type === 'ATS') {
     state.ats = parsed;
     updateAtsUi();
+    updateRadioControlsUi();
     return;
   }
 
@@ -969,9 +972,14 @@ function updateWifiUi() {
   }
 }
 
+function isAtsMiniBoard() {
+  return state.board === 'ats-mini' || Boolean(state.ats);
+}
+
 function updateRadioControlsUi() {
   const connected = Boolean(state.serialPort);
   const cfg = state.rxConfig;
+  const atsBoard = isAtsMiniBoard();
 
   const btnTime = $('btn-mode-time');
   const btnRadio = $('btn-mode-radio');
@@ -983,11 +991,13 @@ function updateRadioControlsUi() {
 
   if (btnTime) {
     btnTime.disabled = !connected;
-    btnTime.classList.toggle('active', cfg.mode === 'time');
+    btnTime.classList.toggle('active', atsBoard || cfg.mode === 'time');
   }
   if (btnRadio) {
-    btnRadio.disabled = !connected;
-    btnRadio.classList.toggle('active', cfg.mode === 'radio');
+    /* H1: Wideband MODE RADIO is XIAO-only; ATS-Mini uses SI4732 hardware AM/SSB modes */
+    btnRadio.classList.toggle('hidden', atsBoard);
+    btnRadio.disabled = !connected || atsBoard;
+    btnRadio.classList.toggle('active', !atsBoard && cfg.mode === 'radio');
   }
   if (swUsb) {
     swUsb.disabled = !connected;
@@ -1160,7 +1170,7 @@ function startDemo() {
       const rssi = Math.round(42 + Math.sin(state.demoTick * 0.25) * 3);
       const snr = Math.round(19 + Math.cos(state.demoTick * 0.3) * 2);
       handleParsedLine(parseSerialLine(
-        `ATS mode=eczas freq=224 bfo=11 rssi=${rssi} snr=${snr} vol=42 spk=1 vbat=4080 pct=89 patch=1 panel=ST7789 adc=34 wifi_pause=0`
+        `ATS mode=eczas freq=224 bfo=-11 rssi=${rssi} snr=${snr} vol=42 spk=0 vbat=4080 pct=89 patch=1 panel=ST7789 adc=34 wifi_pause=0`
       ));
     }
 
@@ -1374,6 +1384,7 @@ function initEvents() {
   });
 
   $('btn-mode-radio').addEventListener('click', async () => {
+    if (isAtsMiniBoard()) return;
     state.rxConfig.mode = 'radio';
     updateRadioControlsUi();
     await sendSerialCommand('MODE RADIO');
@@ -1382,7 +1393,12 @@ function initEvents() {
   if (swUsb) {
     swUsb.addEventListener('change', async () => {
       const on = swUsb.checked;
+      const atsBoard = isAtsMiniBoard();
+      const cmds = buildUsbAudioToggleCommands(atsBoard, on, state.rxConfig.mode);
       state.rxConfig.audioUsb = on;
+      if (cmds.includes('MODE RADIO')) {
+        state.rxConfig.mode = 'radio';
+      }
       updateRadioControlsUi();
       if (on) {
         try {
@@ -1390,14 +1406,13 @@ function initEvents() {
         } catch (err) {
           appendLog({ type: 'EVT', kind: 'warn', raw: `EVT,WebAudio: ${err.message || err}` });
         }
-        if (state.rxConfig.mode !== 'radio') {
-          state.rxConfig.mode = 'radio';
-          updateRadioControlsUi();
-          await sendSerialCommand('MODE RADIO');
+        for (const cmd of cmds) {
+          await sendSerialCommand(cmd);
         }
-        await sendSerialCommand('AUDIO USB ON');
       } else {
-        await sendSerialCommand('AUDIO USB OFF');
+        for (const cmd of cmds) {
+          await sendSerialCommand(cmd);
+        }
         await audioMonitor.stopLive().catch(() => {});
       }
     });

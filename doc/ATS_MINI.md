@@ -76,10 +76,13 @@ Dla osób z cienkim grotem lutownicy — zaledwie **jeden rezystor i jeden przew
 
 - Połącz **`SI4732-A10` Pin 1 (`LOUT / DFS`, tuż przy kropce oznaczającej Pin 1 — przed kondensatorem sprzęgającym)** przez szeregowy rezystor **`R4 = 1 kΩ`** prosto do **ESP32-S3 Pin 19 (`IO11`)**.
 - Wyjście `LOUT` ma już wewnętrzną polaryzację stałoprądową ~`1,2–1,6 V DC`, więc nie potrzebuje dodatkowego dzielnika! Dodatkowo dźwięk trafia do ADC nawet wtedy, gdy wyciszysz wbudowany głośnik (`SPK OFF`, `IO10 = 0`).
+- **Przed lutowaniem Wariantu B zmierz multimetrem napięcie DC na Pin 1 (`LOUT`) względem masy** przy włączonym radiu — powinno wynosić ~`1,2–1,6 V DC`. Jeśli w danej rewizji płytki na wybranym padzie napięcie DC wynosi `0 V` (punkt jest już za kondensatorem sprzęgającym), zastosuj **Wariant A** z dzielnikiem `R1/R2`.
 
-> ⚠️ **WAŻNE OSTRZEŻENIE DOTYCZĄCE PINU SI4732-A10 (SOIC-16):**
-> Wyjście audio `LOUT` znajduje się na **Pinie 1** (`ROUT` na **Pinie 2**).
-> **Pin 13** układu `SI4732-A10` to wejście zegara referencyjnego **`RCLK` (32,768 kHz)** — **NIE lutuj tam przewodu audio!**
+> ⚠️ **KRYTYCZNE OSTRZEŻENIE DOTYCZĄCE PINÓW SI4732-A10 (SOIC-16):**
+> - **Pin 1** = **`LOUT`** (lewy kanał audio — prawidłowy punkt dla Wariantu B).
+> - **Pin 16** = **`ROUT`** (prawy kanał audio, po przeciwnej stronie kropki Pin 1).
+> - **Pin 2** = **`GPO3 / DCLK` (wyprowadzenie rezonatora kwarcowego 32,768 kHz!)** — **NIE WOLNO łączyć ani przypadkowo zewrzeć Pin 1 (`LOUT`) z Pin 2 (`GPO3/DCLK`), ponieważ zatrzyma to generator kwarcowy 32,768 kHz i całkowicie unieruchomi układ SI4732!**
+> - **Pin 13** = wejście zegara referencyjnego **`RCLK` (32,768 kHz)** — **NIE lutuj tam przewodu audio!**
 
 ---
 
@@ -90,11 +93,24 @@ Dołączona do radia teleskopowa antena VHF/FM ma słabą skuteczność na falac
 - **Rdzeń:** pręt ferrytowy do fal długich/średnich (np. `Ø 10 × 140 mm` lub gotowa cewka ferrytowa LW ze starego radia / modułu DCF77).
 - **Uzwojenie:** ok. **100 zwojów** drutu nawojowego `0,2–0,3 mm` (indukcyjność `L_ANT ≈ 330–500 µH`) — lub gotowa cewka `~470 µH` / `1,5 mH`.
 - **Kondensator rezonansowy `C_TUNE` (równolegle z cewką, dielektryk C0G/NP0 lub foliowy MKP):**
-  - dla `L ≈ 330 µH` → `C_TUNE ≈ 1,5 nF` (+ trymer `50–100 pF`),
-  - dla `L ≈ 470 µH` → `C_TUNE ≈ 1,0 nF` (+ trymer `50–100 pF`),
-  - dla `L ≈ 1,5 mH` (np. cewka DCF77 bez fabrycznego kondensatora 77,5 kHz) → `C_TUNE ≈ 330 pF`.
+  - dla `L ≈ 330 µH` → `C_TUNE ≈ 1,3–1,5 nF`,
+  - dla `L ≈ 470 µH` → `C_TUNE ≈ 820 pF – 1,0 nF`,
+  - dla `L ≈ 1,5 mH` (np. cewka DCF77 bez fabrycznego kondensatora 77,5 kHz) → `C_TUNE ≈ 270–330 pF`.
+  - *Wskazówka strojenia z `ANTCAP`:* nastrój własny rezonans samego obwodu LC **nieco powyżej 225 kHz (ok. 235–250 kHz)**, aby wbudowany w `SI4732` automatyczny kondensator dostrojczy **`ANTCAP`** (dodający pojemność równoległą) mógł czysto dociągnąć rezonans dokładnie do `225,0 kHz`!
 - Podłącz końcówki obwodu równoległego do wtyku **SMA Male** i wkręć w gniazdo antenowe ATS-Mini V4.
 - **Ustawienie:** połóż pręt ferrytowy **prostopadle** (bokiem) do kierunku na **Solec Kujawski** i z dala od zasilaczy impulsowych / monitora.
+
+---
+
+## 4b. Ograniczenia sprzętowe ATS-Mini V4 (uczciwe podsumowanie)
+
+Aby uniknąć niespodzianek podczas pracy z fizycznym radiem ATS-Mini V4:
+
+1. **Współdzielenie `ADC2 (IO11)` z radiem Wi-Fi:** w `ESP32-S3` wszystkie piny `ADC1` na płytce ATS-Mini V4 są już zajęte (enkoder, LCD, pomiar baterii `IO4`), więc modyfikacja audio korzysta z `IO11 (ADC2_CH0)` próbkowanego sprzętowym timerem **RTC oneshot ISR @ 8 kS/s** (co omija brak obsługi DMA dla ADC2 w ESP-IDF 5.5 oraz erratę `ADC-183`). Po włączeniu **Wi-Fi** dekoder `ADC2` jest automatycznie wstrzymywany (a po `WIFI OFF` wznawiany z pełnym resetem bazy czasu i demodulatora). Podczas pracy Wi-Fi serwer **NTP** działa na podtrzymaniu kwarcowym z uczciwą dyspersją RFC 5905 (`5 ms + 20 ppm × wiek`), a po 1 godzinie bez świeżej ramki przechodzi w `Stratum 16 / LI=3`. Strumień `/radio.wav` zwraca na ATS-Mini V4 uczciwy status **HTTP 503** (słuchaj radia przez głośnik/słuchawki SI4732 albo przez USB Audio przy wyłączonym Wi-Fi).
+2. **Brak wyprowadzeń 1PPS / NMEA UART1:** kieszonkowa obudowa ATS-Mini V4 nie ma wolnych pinów na sprzętowe wyjście `1PPS` i `UART1 NMEA` (te funkcje są dostępne na autorskiej płytce **XIAO ESP32-S3**).
+3. **Wyciszony głośnik i stały poziom `RX_VOLUME` w trybie e-CzasPL:** w trybie **`e-CzasPL 225` (SSB)** firmware automatycznie utrzymuje stały, skalibrowany poziom wyjściowy SI4732 **`RX_VOLUME = 58/63`** (dzięki czemu ściszanie radia nie głodzi wejścia `IO11` ADC!) oraz domyślnie **wyłącza wbudowany głośnik (`AMP_EN = IO10 = 0`)**, aby uniknąć zakłóceń zasilania i RF podczas dekodowania fazy. W każdej chwili możesz ponownie włączyć głośnik w menu (`Głośnik wewnętrzny`) lub komendą `SPK ON`.
+4. **Ciche podświetlenie LCD (`31,25 kHz`):** częstotliwość PWM podświetlenia LCD została ustawiona na **`31,25 kHz`** (najbliższe harmoniczne to `218,75 kHz` i `250,00 kHz` — ponad `6 kHz` od nośnej `225,000 kHz`), eliminując zakłócenia współkanałowe od przetwornicy/PWM.
+5. **Filtr szumów `DNR` działa w torze cyfrowym (USB/PCM):** włączenie opcji **`Filtr szumów USB` / `Odszumianie (USB/PCM)`** filtruje impulsowe trzaski w strumieniu cyfrowym `USB Audio (AUD)` (nie zmienia analogowego toru głośnika wewnętrznego SI4732).
 
 ---
 
@@ -116,20 +132,20 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
    - Pozycja nr 1 w menu to **`Zakładka e-CzasPL →`** — otwiera dedykowany panel projektu łączący:
      - **Kompaktowy podgląd na żywo e-CzasPL** (czas/synchronizacja, `CNR dB`, poziom `IO11 ADC %` oraz adres `HTTP / AP`),
      - **Graficzne checkboxy `[✓]` / `[ ]` przełączane 1 kliknięciem enkodera** (wszystkie opcje sieciowe i DSP są **domyślnie WYŁĄCZONE `[ ]`** przy starcie!):
-       - `[ ]` **`Serwer HTTP + Wi-Fi`** — jednym kliknięciem włącza/wyłącza Wi-Fi + panel WWW (`/`) + Web Radio (`/radio.wav`) + serwer czasu NTP Stratum 1 (`UDP:123`), bezpiecznie wstrzymując i wznawiając `ADC2`!
-       - `[ ]` **`Wycinanie szumów (DNR)`** — włącza/wyłącza filtr redukcji szumów impulsowych w DSP,
-       - `[ ]` **`Audio przez USB`** — włącza/wyłącza strumień audio `AUD` przez USB-C do Web Monitora,
-       - `[✓]` **`Głośnik wewnętrzny`** — włącza/wyłącza wzmacniacz `AMP_EN (IO10)`,
+       - `[ ]` **`Serwer HTTP + Wi-Fi`** — jednym kliknięciem włącza/wyłącza Wi-Fi + panel WWW (`/`) + serwer czasu NTP (`UDP:123`), bezpiecznie wstrzymując i wznawiając `ADC2`!
+       - `[ ]` **`Odszumianie (USB/PCM)`** — włącza/wyłącza filtr redukcji szumów impulsowych w strumieniu cyfrowym USB/PCM,
+       - `[ ]` **`Audio przez USB`** — włącza/wyłącza strumień audio `AUD` (8 kS/s) przez USB-C do Web Monitora,
+       - `[✓]` **`Głośnik wewnętrzny`** — włącza/wyłącza wzmacniacz `AMP_EN (IO10)` *(w trybie `e-CzasPL` domyślnie WYŁ dla najniższych zakłóceń RF)*,
      - Szybkie skróty: **`Widok Zegara Atomowego`**, **`Strojenie Anteny 225 kHz`** i **`← Powrót do Menu`**.
-   - Pozostałe pozycje w **`MENU PROJEKTU`**: `Tryb pracy` (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), te same checkboxy (`Serwer HTTP + Wi-Fi`, `Głośnik wewnętrzny`, `Wycinanie szumów`, `Audio przez USB`), parametry liczbowe (`Głośność 0..63`, `Strojenie BFO -500..+500 Hz`, `Częstotliwość LW 153..279 kHz`, `Jasność ekranu 10..100%`), **`Obrót ekranu`** (`0°` / `180°` na żywo dla ST7789 i GC9307) oraz `Powrót`.
-   - **Automatyczny zapis ustawień w NVS (`ats_cfg`):** zmiany trybu, częstotliwości LW, BFO, głośności, głośnika, jasności i obrotu ekranu są automatycznie zapisywane w pamięci flash po **3 sekundach** od ostatniej zmiany (z ochroną flasha przed zużyciem i kontrolą CRC-32). Opcjonalne przełączniki **`Serwer HTTP + Wi-Fi`**, **`DNR`** oraz **`Audio przez USB`** celowo **NIE** są zapamiętywane — przy każdym uruchomieniu radia startują bezpiecznie jako **WYŁ** (`[ ]`).
+   - Pozostałe pozycje w **`MENU PROJEKTU`**: `Tryb pracy` (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), te same checkboxy (`Serwer HTTP + Wi-Fi`, `Filtr szumów USB`, `Audio przez USB`, `Głośnik wewnętrzny`), parametry liczbowe (`Głośność 0..63`, `Strojenie BFO -200..+200 Hz` krok `5 Hz`, `Częstotliwość LW 153..279 kHz`, `Jasność ekranu 10..100%`), **`Obrót ekranu`** (`0°` / `180°`), **`Enkoder`** (`Pełny` / `Półkrok` dla różnych rewizji enkoderów ATS-Mini) oraz `Powrót`.
+   - **Automatyczny zapis ustawień w NVS (`ats_cfg` v2):** zmiany trybu, częstotliwości LW, BFO, głośności, głośnika, jasności, obrotu ekranu i trybu enkodera są automatycznie zapisywane w pamięci flash po **3 sekundach** od ostatniej zmiany (z ochroną flasha przed zużyciem i kontrolą CRC-32). Opcjonalne przełączniki **`Serwer HTTP + Wi-Fi`**, **`Filtr szumów USB (DNR)`** oraz **`Audio przez USB`** celowo **NIE** są zapamiętywane — przy każdym uruchomieniu radia startują bezpiecznie jako **WYŁ** (`[ ]`).
 
-### Sterowanie enkoderem obrotowym (`IO1 / IO2 / IO21`)
+### Sterowanie enkoderem obrotowym (`IO1 / IO2 / IO21` — sprzętowe przerwania GPIO)
 
 | Gdzie jesteś | Obrót pokrętłem | Krótkie kliknięcie (`< 650 ms`) | Długie przytrzymanie (`>= 650 ms`) |
 | --- | --- | --- | --- |
 | **Ekrany 1–2** (`Zegar`, `PR Jedynka`) | Szybka regulacja **Głośności** (`0..63`) | Otwiera **`MENU PROJEKTU`** | Przełącza ekran (`Zegar → Jedynka → Antena → Zegar`) |
-| **Ekran 3** (`Strojenie Anteny`) | Szybkie **BFO `±10 Hz`** *(lub `LW ±1 kHz` w trybie LW)* | Otwiera **`MENU PROJEKTU`** | Przełącza ekran (`Antena → Zegar`) |
+| **Ekran 3** (`Strojenie Anteny`) | Szybkie **BFO `±5 Hz` (zakres `±100 Hz`)** *(lub `LW ±1 kHz` w trybie LW)* | Otwiera **`MENU PROJEKTU`** | Przełącza ekran (`Antena → Zegar`) |
 | **`MENU PROJEKTU`** | Przewija listę *(lub zmienia wartość w trybie edycji)* | Otwiera **`Zakładkę e-CzasPL`**, przełącza checkbox `[✓]`/`[ ]` lub wchodzi w edycję liczby | Natychmiast wraca na poprzedni ekran |
 | **`ZAKŁADKA e-CzasPL`** | Przewija checkboxy i skróty widoków | Natychmiast zaznacza/odznacza checkbox `[✓]`/`[ ]` lub przechodzi do widoku | Wraca do **`MENU PROJEKTU`** |
 
@@ -161,7 +177,7 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
 | `RADIO AM` | Tryb Polskie Radio Jedynka `225 kHz AM` (działa bez patcha SSB) |
 | `RADIO ECZAS` | Tryb zegara atomowego e-CzasPL `224 kHz USB` (wymaga patcha SSB w NVS) |
 | `RADIO LW [kHz]` | Ręczne strojenie fal długich (`153..279 kHz`) |
-| `BFO <Hz>` | Ustawienie odstrojenia BFO (`-2000..+2000 Hz`, domyślnie `+11 Hz`) |
+| `BFO <Hz>` | Ustawienie odstrojenia BFO (`-16000..+16000 Hz`, domyślnie **`-11 Hz`** → `989 Hz ≈ 988,70 Hz`) |
 | `VOL <0..63>` | Ustawienie głośności SI4732 |
 | `SPK ON\|OFF` | Włączenie / wyłączenie wbudowanego głośnika (`IO10`) |
 | `BL <10..100>` | Jasność podświetlenia LCD w procentach |
@@ -180,7 +196,7 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
   3. Jeśli używasz **Wariantu A** (gniazdo 3,5 mm), upewnij się, że masz podłączone wszystkie 3 elementy pasywne (`C1 100 nF`, `R1 10 kΩ` do `+3V3`, `R2 10 kΩ` do `GND`) i że `SPK` lub tor słuchawkowy nie jest wyciszony.
 - **Ekran jest odwrócony lub ma dziwne kolory:** firmware automatycznie odczytuje identyfikator sterownika (`RDDID 0x04`) przy starcie i dobiera tablicę inicjalizacyjną dla **GC9307 (`0x009307`)**, **ST7789-HG (`0x858552`)** lub standardowego **ST7789V**. Typ wykrytego panelu widać na ekranie diagnostycznym oraz w linii `ATS ... panel=...`.
 - **Dlaczego po włączeniu `WIFI ON` zatrzymuje się dekoder e-CzasPL?**
-  W układzie **ESP32-S3** przetwornik **`ADC2`** (`IO11 / ADC2_CH0`) nie może sprzętowo pracować równocześnie z radiem Wi-Fi (wszystkie piny `ADC1` na ATS-Mini V4 są już zajęte przez enkoder, LCD i baterię). Dlatego po wydaniu `WIFI ON` firmware bezpiecznie wstrzymuje `ADC2` (na LCD widać `Wi-Fi ON (ADC2 wstrz.)`), a po `WIFI OFF` automatycznie wznawia próbkowanie `40 kS/s` na `IO11`.
+  W układzie **ESP32-S3** przetwornik **`ADC2`** (`IO11 / ADC2_CH0`) nie może sprzętowo pracować równocześnie z radiem Wi-Fi (wszystkie piny `ADC1` na ATS-Mini V4 są już zajęte przez enkoder, LCD i baterię). Dlatego po wydaniu `WIFI ON` firmware bezpiecznie wstrzymuje `ADC2` (na LCD widać `Wi-Fi WŁ`), a po `WIFI OFF` automatycznie wznawia próbkowanie **`8 kS/s` (RTC oneshot ISR)** na `IO11` wraz z czystym resetem bazy czasu i demodulatora.
 - **Słaby odbiór 225 kHz (RSSI < 20 dBµV):** antena teleskopowa słabo odbiera fale długie — podłącz prostą antenę ferrytową na SMA (sekcja 4) i odsuń radio od zasilacza laptopa/monitora.
 
 ---

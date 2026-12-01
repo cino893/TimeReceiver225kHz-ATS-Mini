@@ -25,6 +25,7 @@ static const char *TAG = "eczas_srv";
 static httpd_handle_t s_httpd;
 static int s_ntp_active;
 static int s_wav_active;
+static int s_wav_fd = -1;
 static uint32_t s_ntp_requests;
 
 static esp_err_t http_root_handler(httpd_req_t *req)
@@ -50,6 +51,7 @@ static esp_err_t http_status_handler(httpd_req_t *req)
     return httpd_resp_send(req, json, n);
 }
 
+#ifndef BOARD_ATS_MINI_V4
 static void wav_stream_task(void *arg)
 {
     httpd_req_t *req = (httpd_req_t *)arg;
@@ -90,12 +92,24 @@ static void wav_stream_task(void *arg)
         (void)httpd_resp_send_chunk(req, NULL, 0);
 
     (void)httpd_req_async_handler_complete(req);
+    __atomic_store_n(&s_wav_fd, -1, __ATOMIC_RELEASE);
     __atomic_store_n(&s_wav_active, 0, __ATOMIC_RELEASE);
     vTaskDelete(NULL);
 }
+#endif
 
 static esp_err_t http_radio_wav_handler(httpd_req_t *req)
 {
+#ifdef BOARD_ATS_MINI_V4
+    /* H5: On ATS-Mini V4, ADC2 (IO11) is paused while Wi-Fi is active; return honest 503. */
+    static const char k_unavail[] =
+        "Strumień /radio.wav jest niedostępny na ATS-Mini V4 podczas pracy Wi-Fi "
+        "(ESP32-S3 dzieli ADC2 z radiem Wi-Fi). Słuchaj radia z głośnika lub przez USB Audio po wyłączeniu Wi-Fi.\n";
+    (void)httpd_resp_set_status(req, "503 Service Unavailable");
+    (void)httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    (void)httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, k_unavail, HTTPD_RESP_USE_STRLEN);
+#else
     httpd_req_t *async_req = NULL;
 
     if (__atomic_exchange_n(&s_wav_active, 1, __ATOMIC_ACQ_REL) != 0)
@@ -106,13 +120,17 @@ static esp_err_t http_radio_wav_handler(httpd_req_t *req)
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Async begin failed");
     }
 
+    __atomic_store_n(&s_wav_fd, httpd_req_to_sockfd(async_req), __ATOMIC_RELEASE);
+
     if (xTaskCreatePinnedToCore(wav_stream_task, "wav_srv", 4096,
                                 async_req, 4, NULL, 0) != pdPASS) {
+        __atomic_store_n(&s_wav_fd, -1, __ATOMIC_RELEASE);
         (void)httpd_req_async_handler_complete(async_req);
         __atomic_store_n(&s_wav_active, 0, __ATOMIC_RELEASE);
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Task create failed");
     }
     return ESP_OK;
+#endif
 }
 
 static void ntp_server_task(void *arg)
@@ -218,8 +236,16 @@ void wifi_services_start(void)
 void wifi_services_stop(void)
 {
     int wait_ms;
+    int fd = __atomic_load_n(&s_wav_fd, __ATOMIC_ACQUIRE);
 
-    for (wait_ms = 0; wait_ms < 600; wait_ms += 20) {
+    /* M8: Force-unblock any active /radio.wav client socket BEFORE waiting and httpd_stop() */
+    if (fd >= 0) {
+        if (s_httpd)
+            (void)httpd_sess_trigger_close(s_httpd, fd);
+        (void)shutdown(fd, SHUT_RDWR);
+    }
+
+    for (wait_ms = 0; wait_ms < 1000; wait_ms += 20) {
         if (!__atomic_load_n(&s_wav_active, __ATOMIC_ACQUIRE) &&
             !__atomic_load_n(&s_ntp_active, __ATOMIC_ACQUIRE))
             break;

@@ -203,8 +203,10 @@ static void backlight_init(void)
     timer.speed_mode = LEDC_LOW_SPEED_MODE;
     timer.duty_resolution = LEDC_TIMER_8_BIT;
     timer.timer_num = LEDC_TIMER_2;
-    timer.freq_hz = 5000u;
-    timer.clk_cfg = LEDC_AUTO_CLK;
+    /* H7: 31.25 kHz exact (80 MHz / (256 * 10)) keeps backlight PWM harmonics
+     * at 218.75 kHz / 250.00 kHz (>6 kHz away from 225.000 kHz carrier). */
+    timer.freq_hz = 31250u;
+    timer.clk_cfg = LEDC_USE_APB_CLK;
     if (ledc_timer_config(&timer) != ESP_OK) {
         return;
     }

@@ -13,8 +13,11 @@ extern "C" {
 #define ATS_LCD_H                170
 #define ATS_ENC_LONG_PRESS_MS    650u
 #define ATS_ENC_DEBOUNCE_MS      25u
-#define ATS_BFO_UI_MIN_HZ        (-500)
-#define ATS_BFO_UI_MAX_HZ        500
+#define ATS_BFO_UI_MIN_HZ        (-200)
+#define ATS_BFO_UI_MAX_HZ        200
+#define ATS_BFO_ANT_MIN_HZ       (-100)
+#define ATS_BFO_ANT_MAX_HZ       100
+#define ATS_BFO_UI_STEP_HZ       5
 #define ATS_MENU_VISIBLE_ROWS    5
 #define ATS_ECZAS_VISIBLE_ROWS   4
 
@@ -39,16 +42,17 @@ typedef enum {
     ATS_MENU_ECZAS_TAB = 0,  /* Zakładka e-CzasPL -> */
     ATS_MENU_MODE = 1,       /* Tryb pracy */
     ATS_MENU_WIFI = 2,       /* Serwer HTTP + Wi-Fi (checkbox) */
-    ATS_MENU_DNR = 3,        /* Wycinanie szumów DNR (checkbox) */
+    ATS_MENU_DNR = 3,        /* Filtr szumów USB (checkbox) */
     ATS_MENU_USB_AUDIO = 4,  /* Audio przez USB (checkbox) */
     ATS_MENU_SPEAKER = 5,    /* Głośnik wewnętrzny (checkbox) */
     ATS_MENU_VOLUME = 6,     /* Głośność (0..63) */
-    ATS_MENU_BFO = 7,        /* Strojenie BFO (-500..+500 Hz) */
+    ATS_MENU_BFO = 7,        /* Strojenie BFO (-200..+200 Hz, krok 5 Hz) */
     ATS_MENU_LW_FREQ = 8,    /* Częstotliwość LW (153..279 kHz) */
     ATS_MENU_BACKLIGHT = 9,  /* Jasność ekranu (10..100%) */
     ATS_MENU_ROTATION = 10,  /* Obrót ekranu (0° / 180°) */
-    ATS_MENU_BACK = 11,      /* Powrót */
-    ATS_MENU_COUNT = 12
+    ATS_MENU_ENCODER = 11,   /* Enkoder (Pełny / Półkrok) */
+    ATS_MENU_BACK = 12,      /* Powrót */
+    ATS_MENU_COUNT = 13
 } ats_menu_item_t;
 
 typedef enum {
@@ -85,12 +89,14 @@ typedef enum {
     ATS_ACT_USB_AUDIO_TOGGLE = (1u << 4),
     ATS_ACT_MODE_CHANGED     = (1u << 5),
     ATS_ACT_SPEAKER_TOGGLE   = (1u << 6),
-    ATS_ACT_ROTATION_APPLY   = (1u << 7)
+    ATS_ACT_ROTATION_APPLY   = (1u << 7),
+    ATS_ACT_ENCODER_APPLY    = (1u << 8)
 } ats_ui_action_t;
 
 typedef struct {
     uint8_t prev_ab;
     int8_t accum;
+    bool half_step;          /* false=full-step (±4), true=half-step (±2) */
     bool btn_raw_prev;
     bool btn_stable;
     uint32_t btn_debounce_ms;
@@ -108,13 +114,14 @@ typedef struct {
     uint8_t eczas_scroll;
     bool menu_editing;
     uint16_t lw_freq_khz;    /* 153..279 kHz when mode == ATS_MODE_LW_TUNE */
-    int16_t bfo_hz;          /* -500..+500 Hz in UI, default +11 Hz */
+    int16_t bfo_hz;          /* -200..+200 Hz in UI, default -11 Hz */
     uint8_t volume;          /* 0..63, default 45 */
-    bool speaker_on;         /* internal speaker amp (IO10); default true */
+    bool speaker_on;         /* internal speaker amp (IO10); default true in AM, false in e-CzasPL */
     uint8_t backlight_pct;   /* 10..100%, default 80 */
     bool rotate_180;         /* false = 0°, true = 180° LCD rotation */
+    bool enc_half_step;      /* false = full-step (±4), true = half-step (±2) */
     bool wifi_on;            /* opt-in Wi-Fi + HTTP/WebRadio/NTP; default false */
-    bool dnr_on;             /* opt-in DSP DNR; default false */
+    bool dnr_on;             /* opt-in DSP DNR (USB/PCM); default false */
     bool usb_audio_on;       /* opt-in USB AUD stream; default false */
     bool dirty_radio;        /* caller should push changes to SI4732/amp */
     bool dirty_backlight;    /* caller should update PWM backlight */
@@ -124,7 +131,7 @@ typedef struct {
 
 /* NVS persisted user radio/display preferences (opt-in Wi-Fi/DNR/USB are NEVER persisted!) */
 #define ATS_PREFS_MAGIC    0x41545331u /* "ATS1" */
-#define ATS_PREFS_VERSION  1u
+#define ATS_PREFS_VERSION  2u          /* v2: default BFO=-11 Hz + enc_half_step */
 
 typedef struct {
     uint32_t magic;
@@ -136,7 +143,7 @@ typedef struct {
     uint8_t  speaker_on;
     uint8_t  backlight_pct;
     uint8_t  rotate_180;
-    uint8_t  reserved;
+    uint8_t  enc_half_step;
     uint32_t crc32;
 } ats_mini_prefs_t;
 
@@ -152,6 +159,7 @@ typedef struct {
     bool fix_ok;             /* true=SYNCHR., false=ODBIÓR/SZUKAM */
     bool frame_sync;
     float cnr_db;
+    float f_if_hz;           /* Measured demodulator IF frequency (Hz), 0 if unavailable */
     uint8_t rssi_dbuv;
     uint8_t snr_db;
     uint8_t adc_rms_pct;     /* 0..100% live audio activity on IO11 */
@@ -209,6 +217,8 @@ typedef struct {
 
 void ats_audio_decim_init(ats_audio_decim_t *st);
 bool ats_audio_decim_push(ats_audio_decim_t *st, int16_t raw_adc, bool dnr_on, int16_t *pcm_out);
+/* Direct 1:1 8 kS/s audio conditioner (DC removal + optional impulse DNR) for ATS-Mini V4. */
+int16_t ats_audio_process_8k_sample(ats_audio_decim_t *st, int16_t raw_adc, bool dnr_on);
 
 /* Pure-C RGB565 strip renderer (zero heap, zero ESP-IDF dependencies) */
 void ats_ui_render_strip(const ats_ui_state_t *ui,

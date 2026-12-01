@@ -104,21 +104,25 @@ size_t si4732_build_ssb_bfo(uint8_t out[6], int16_t bfo_hz)
     return si4732_build_set_property(out, SI4732_PROP_SSB_BFO, (uint16_t)bfo_hz);
 }
 
-size_t si4732_build_ssb_mode(uint8_t out[6], uint8_t bw_idx, bool avc_en, bool disable_cutoff)
+size_t si4732_build_ssb_mode(uint8_t out[6], uint8_t bw_idx, bool avc_en, bool cutoff_en)
 {
-    /* SSB_MODE (0x0101):
-     * bits 3..0  = AUDIOBW (0=1.2k, 1=2.2k, 2=3.0k, 3=4.0k, 4=500Hz, 5=1.0k)
-     * bit  4     = SBCUTFLT (0=enabled, 1=disabled)
-     * bit  7     = AVC_DIVIDER / AVCEN (1=AVC enabled)
-     * bits 15..12 = DSP_AFCDIS (1=disable AFC for stable phase lock!) */
-    uint16_t val = (uint16_t)(bw_idx & 0x0Fu);
-    if (disable_cutoff) {
-        val |= (1u << 4);
+    /* Verified AN332 / pu2clr SSB_MODE (0x0101) bit layout:
+     *   bits 3:0  = AUDIOBW     (0=1.2k, 1=2.2k, 2=3.0k, 3=4.0k, 4=500Hz, 5=1.0k)
+     *   bits 7:4  = SBCUTFLT    (1 << 4 = low-pass cutoff enabled, 0 = disabled)
+     *   bits 11:8 = AVC_DIVIDER (0)
+     *   bit  12   = AVCEN       (1 << 12 = AVC enabled)
+     *   bit  13   = SMUTESEL    (0 = RSSI)
+     *   bit  15   = DSP_AFCDIS  (1 << 15 = 1 = SSB mode, AFC OFF)
+     * Default (bw=1, avc_en=true, cutoff_en=true)  => 0x9011
+     *         (bw=1, avc_en=false, cutoff_en=true) => 0x8011 */
+    uint16_t val = (uint16_t)(bw_idx & SI4732_SSB_MODE_AUDIOBW_MASK);
+    if (cutoff_en) {
+        val |= (uint16_t)(1u << SI4732_SSB_MODE_SBCUTFLT_SH);
     }
     if (avc_en) {
-        val |= (1u << 7);
+        val |= (uint16_t)SI4732_SSB_MODE_AVCEN;
     }
-    val |= (1u << 12); /* Disable AFC so carrier phase does not jump */
+    val |= (uint16_t)SI4732_SSB_MODE_DSP_AFCDIS;
     return si4732_build_set_property(out, SI4732_PROP_SSB_MODE, val);
 }
 

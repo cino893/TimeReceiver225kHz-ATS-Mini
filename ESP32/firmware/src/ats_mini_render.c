@@ -290,7 +290,10 @@ static void render_clock_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
         if (tel->wifi_paused_adc) {
             msg = "Wi-Fi WŁ — odbiór ADC2 (IO11) wstrzymany";
             msg_col = COL_PURPLE;
-        } else if (ui->mode == ATS_MODE_ECZAS_SSB && !tel->patch_loaded) {
+        } else if (ui->mode != ATS_MODE_ECZAS_SSB) {
+            msg = "Tryb AM — czas e-CzasPL wymaga patcha SSB";
+            msg_col = COL_AMBER;
+        } else if (!tel->patch_loaded) {
             msg = "Brak patcha SSB — wgraj w Web Monitorze";
             msg_col = COL_AMBER;
         }
@@ -319,13 +322,20 @@ static void render_clock_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
 
     fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
     fill_rect(ctx, 0, 144, ATS_LCD_W, 1, COL_BORDER);
-    if (ui->mode == ATS_MODE_LW_TUNE) {
+    if (ui->mode == ATS_MODE_ECZAS_SSB) {
+        snprintf(line, sizeof(line), "Poziom ADC stały (58) | Głośnik: %s",
+                 ui->speaker_on ? "WŁ" : "WYŁ");
+        draw_text(ctx, 8, 152, line, 1, COL_TEXT);
+        draw_text_right(ctx, 314, 152, "Klik:Menu", 1, COL_CYAN);
+    } else if (ui->mode == ATS_MODE_LW_TUNE) {
         snprintf(line, sizeof(line), "Głośn: %2u | %u kHz", (unsigned)ui->volume, (unsigned)ui->lw_freq_khz);
+        draw_text(ctx, 8, 152, line, 1, COL_TEXT);
+        draw_text_right(ctx, 314, 152, "Klik:Menu | Długi:Ekran", 1, COL_CYAN);
     } else {
         snprintf(line, sizeof(line), "Głośn: %2u | BFO: %+d Hz", (unsigned)ui->volume, (int)ui->bfo_hz);
+        draw_text(ctx, 8, 152, line, 1, COL_TEXT);
+        draw_text_right(ctx, 314, 152, "Klik:Menu | Długi:Ekran", 1, COL_CYAN);
     }
-    draw_text(ctx, 8, 152, line, 1, COL_TEXT);
-    draw_text_right(ctx, 314, 152, "Klik:Menu | Długi:Ekran", 1, COL_CYAN);
 }
 
 static void render_radio_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
@@ -357,8 +367,8 @@ static void render_radio_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
 
     fill_rect(ctx, 163, 85, 151, 26, COL_CARD);
     draw_rect_frame(ctx, 163, 85, 151, 26, ui->dnr_on ? COL_GREEN : COL_BORDER);
-    draw_text(ctx, 169, 87, "Wycinanie szumów", 1, COL_MUTED);
-    draw_text(ctx, 169, 99, ui->dnr_on ? "DNR: Włączony" : "DNR: Wyłączony", 1,
+    draw_text(ctx, 169, 87, "Filtr szumów USB", 1, COL_MUTED);
+    draw_text(ctx, 169, 99, ui->dnr_on ? "DNR (USB): WŁ" : "DNR (USB): WYŁ", 1,
               ui->dnr_on ? COL_GREEN : COL_TEXT);
 
     fill_rect(ctx, 6, 114, 151, 26, COL_CARD);
@@ -370,11 +380,11 @@ static void render_radio_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
     bool srv_on = (tel->wifi_state == ATS_WIFI_CONNECTED || tel->wifi_state == ATS_WIFI_AP);
     fill_rect(ctx, 163, 114, 151, 26, COL_CARD);
     draw_rect_frame(ctx, 163, 114, 151, 26, srv_on ? COL_PURPLE : COL_BORDER);
-    draw_text(ctx, 169, 116, srv_on ? "Serwer HTTP: WŁ" : "Serwer HTTP/Radio", 1,
+    draw_text(ctx, 169, 116, srv_on ? "Serwer HTTP/NTP: WŁ" : "Serwer HTTP/NTP", 1,
               srv_on ? COL_PURPLE : COL_MUTED);
     if (srv_on) {
         const char *ip = tel->wifi_ip[0] ? tel->wifi_ip : "192.168.4.1";
-        snprintf(line, sizeof(line), "%s/radio.wav", ip);
+        snprintf(line, sizeof(line), "http://%s", ip);
         draw_text(ctx, 169, 128, line, 1, COL_GREEN);
     } else if (ui->wifi_on) {
         draw_text(ctx, 169, 128, "Uruchamianie Wi-Fi...", 1, COL_AMBER);
@@ -432,8 +442,13 @@ static void render_antenna_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, co
 
     fill_rect(ctx, 6, 110, 308, 30, COL_CARD);
     draw_rect_frame(ctx, 6, 110, 308, 30, COL_BORDER);
-    snprintf(line, sizeof(line), "BFO: %+d Hz  |  SI4732: %s",
-             (int)ui->bfo_hz, tel->si4732_ok ? "OK" : "BŁĄD");
+    if (tel->f_if_hz > 100.0f) {
+        snprintf(line, sizeof(line), "BFO: %+d Hz | IF: %.1f Hz",
+                 (int)ui->bfo_hz, (double)tel->f_if_hz);
+    } else {
+        snprintf(line, sizeof(line), "BFO: %+d Hz  |  SI4732: %s",
+                 (int)ui->bfo_hz, tel->si4732_ok ? "OK" : "BŁĄD");
+    }
     draw_text(ctx, 12, 113, line, 1, COL_TEXT);
     draw_text(ctx, 12, 126,
               tel->patch_loaded ? "Patch SSB: WGRANY (NVS)"
@@ -445,7 +460,7 @@ static void render_antenna_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, co
     if (ui->mode == ATS_MODE_LW_TUNE) {
         snprintf(line, sizeof(line), "Obrót: %u kHz (±1)", (unsigned)ui->lw_freq_khz);
     } else {
-        snprintf(line, sizeof(line), "Obrót: BFO %+d Hz", (int)ui->bfo_hz);
+        snprintf(line, sizeof(line), "Obrót: BFO %+d Hz (±%d)", (int)ui->bfo_hz, ATS_BFO_UI_STEP_HZ);
     }
     draw_text(ctx, 8, 152, line, 1, COL_AMBER);
     draw_text_right(ctx, 314, 152, "Klik:Menu | Długi:Ekran", 1, COL_CYAN);
@@ -574,10 +589,17 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
             if (item == ATS_MENU_ECZAS_TAB) {
                 draw_text_right(ctx, 304, ry + 6, "OTWÓRZ →", 1, COL_CYAN);
             } else if (item == ATS_MENU_MODE) {
-                draw_text_right(ctx, 304, ry + 6, ats_mode_label_pl(ui->mode), 1,
-                                ui->mode == ATS_MODE_ECZAS_SSB ? COL_CYAN : COL_AMBER);
+                const char *mlbl = (ui->mode == ATS_MODE_ECZAS_SSB && !tel->patch_loaded)
+                                       ? "e-CzasPL (brak patcha)"
+                                       : ats_mode_label_pl(ui->mode);
+                uint16_t mcol = (ui->mode == ATS_MODE_ECZAS_SSB && tel->patch_loaded)
+                                    ? COL_CYAN : COL_AMBER;
+                draw_text_right(ctx, 304, ry + 6, mlbl, 1, mcol);
             } else if (item == ATS_MENU_ROTATION) {
                 draw_text_right(ctx, 304, ry + 6, ui->rotate_180 ? "180°" : "0°", 1,
+                                sel ? COL_AMBER : COL_TEXT);
+            } else if (item == ATS_MENU_ENCODER) {
+                draw_text_right(ctx, 304, ry + 6, ui->enc_half_step ? "Półkrok" : "Pełny", 1,
                                 sel ? COL_AMBER : COL_TEXT);
             } else if (item == ATS_MENU_BACK) {
                 draw_text_right(ctx, 304, ry + 6, "←", 1, sel ? COL_CYAN : COL_MUTED);

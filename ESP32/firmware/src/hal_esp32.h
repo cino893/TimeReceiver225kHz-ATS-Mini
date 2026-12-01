@@ -7,8 +7,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* DMA frame handed to eczas_demod_process. 400 samples at 40 kHz is 10 ms. */
+/* ADC cadence handed to eczas_demod_process (10 ms per frame on both boards):
+ *   - ATS-Mini V4: 8 kS/s RTC oneshot timer -> 80 samples / 10 ms frame
+ *   - XIAO ESP32-S3: 40 kS/s ADC1 DMA       -> 400 samples / 10 ms frame */
+#ifdef BOARD_ATS_MINI_V4
+#define ECZAS_ADC_FS_HZ 8000
+#define ECZAS_ADC_FRAME 80
+#else
+#define ECZAS_ADC_FS_HZ 40000
 #define ECZAS_ADC_FRAME 400
+#endif
 
 /* GPTimer, GPIO, UART, LO, audio PWM. 0 when the microsecond clock is running.
  * ADC, LO and UART failures are reported and do not fail bringup. */
@@ -27,9 +35,22 @@ void eczas_hal_bind_dsp_task(void *task);
  * starts conversions. The sample ring itself is static. */
 int eczas_hal_start_adc(void);
 
-/* Stop and release continuous ADC DMA (used on ATS-Mini V4 before Wi-Fi starts
- * because ESP32-S3 cannot run ADC2 concurrently with Wi-Fi). */
+/* Stop ADC acquisition (dsp task only; other tasks must use
+ * eczas_hal_request_adc_pause so dsp_task remains the single owner of ADC
+ * start/stop and q_r). */
 void eczas_hal_stop_adc(void);
+
+/* Thread-safe pause/resume request from any task (e.g. app_task before Wi-Fi
+ * start/stop on ATS-Mini V4). Wakes dsp_task and waits up to timeout_ms for
+ * dsp_task to complete the stop/start and reset the sample timebase.
+ * Returns 0 on acknowledgement, -1 on timeout. */
+int eczas_hal_request_adc_pause(int pause, uint32_t timeout_ms);
+
+/* Called by dsp_task inside its loop to service pause/resume requests cleanly.
+ * Returns 1 while ADC is paused, 0 when running. Sets *resumed_out = 1 on the
+ * single call that transitions paused -> running so dsp_task can reset demod
+ * continuity and local sample counters. */
+int eczas_hal_dsp_service_pause(int *resumed_out);
 
 /* Copy one parsed frame out of the ring. 1 if a frame was taken. */
 int eczas_hal_take_frame(int16_t *dst, int cap, int *n, int64_t *hw_end);

@@ -15,7 +15,11 @@
 #include "driver/gptimer.h"
 #include "driver/ledc.h"
 #include "driver/uart.h"
+#ifdef BOARD_ATS_MINI_V4
+#include "esp_adc/adc_oneshot.h"
+#else
 #include "esp_adc/adc_continuous.h"
+#endif
 #if defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG) && CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
 #include "hal/usb_serial_jtag_ll.h"
 #endif
@@ -95,10 +99,9 @@ static bool pps_on_alarm(gptimer_handle_t timer,
 
 #ifdef BOARD_ATS_MINI_V4
 #define ECZAS_ADC_UNIT_ENUM   ADC_UNIT_2
-#define ECZAS_ADC_CONV_MODE   ADC_CONV_SINGLE_UNIT_2
-#define ECZAS_ADC_UNIT_BIT    1u
 #define ECZAS_ADC_CHAN_ACTIVE ADC_CHANNEL_0 /* Pin 19 = GPIO11 = ADC2_CH0 */
 #define ECZAS_ADC_GPIO_ACTIVE GPIO_NUM_11
+#define ECZAS_ADC_SAMPLE_US   125u          /* 8 kS/s = 125 us per sample */
 #else
 #define ECZAS_ADC_UNIT_ENUM   ADC_UNIT_1
 #define ECZAS_ADC_CONV_MODE   ADC_CONV_SINGLE_UNIT_1
@@ -111,7 +114,9 @@ static bool pps_on_alarm(gptimer_handle_t timer,
 
 #define ADC_SLOTS 16
 #define ADC_WARMUP_FRAMES 10
+#ifndef BOARD_ATS_MINI_V4
 #define ADC_FRAME_BYTES ((uint32_t)ECZAS_ADC_FRAME * SOC_ADC_DIGI_RESULT_BYTES)
+#endif
 #define FS_EVT_SPAN_US 2000000LL
 #define DROPS_EVT_MIN_US 10000000LL
 #define PPS_ARM_SLACK_US 30
@@ -122,9 +127,11 @@ static bool pps_on_alarm(gptimer_handle_t timer,
 
 _Static_assert(PIN_PPS < 32 && PIN_LED4 < 32,
                "PPS and LED4 must reside in GPIO bank 0 for single-write W1TS/W1TC");
+#ifndef BOARD_ATS_MINI_V4
 _Static_assert(SOC_ADC_DIGI_RESULT_BYTES == 4, "ESP32-S3 ADC DMA TYPE2 result is 4 bytes");
 _Static_assert((ECZAS_ADC_FRAME * SOC_ADC_DIGI_RESULT_BYTES) % SOC_ADC_DIGI_DATA_BYTES_PER_CONV == 0,
                "ADC DMA frame must be a multiple of the converter word");
+#endif
 
 static const char *TAG = "eczas";
 
@@ -140,11 +147,21 @@ static int nmea_uart_ok;
 static int lo_channel_ready;
 static int audio_pwm_ready;
 static int audio_pwm_active;
+static adc_continuous_handle_t g_adc;
+#else
+static adc_oneshot_unit_handle_t g_adc2_oneshot;
+static gptimer_handle_t g_adc2_timer;
+static int g_adc2_running;
+static uint32_t g_adc2_idx;
+static uint8_t g_adc2_drop_frame;
+static int16_t g_adc2_last_raw = 2048;
 #endif
 
 static gptimer_handle_t g_timer;
-static adc_continuous_handle_t g_adc;
 static uint32_t g_lo_hz = LO_REQUEST_HZ;
+
+static int s_adc_pause_req;
+static int s_adc_pause_ack;
 
 static TaskHandle_t app_task_h;
 static TaskHandle_t dsp_task_h;
@@ -889,6 +906,194 @@ static void IRAM_ATTR timer_words(uint32_t *lo, uint32_t *hi)
     *hi = parts.w[1];
 }
 
+#ifdef BOARD_ATS_MINI_V4
+/* ATS-Mini V4: ESP-IDF 5.5.3 rejects ADC2 continuous DMA (and ESP32-S3 silicon
+ * errata ADC-183 makes ADC2 DMA unreliable). Sample GPIO11 (ADC2_CH0) at
+ * exact 8 kS/s (125 us GPTimer auto-reload) using IRAM-safe RTC oneshot reads
+ * and accumulate 80-sample (10 ms) frames into the SPSC ring. */
+static bool IRAM_ATTR adc2_sample_on_alarm(gptimer_handle_t timer,
+                                           const gptimer_alarm_event_data_t *edata,
+                                           void *user)
+{
+    int raw = 0;
+    uint32_t idx;
+    uint32_t w;
+    uint32_t r;
+    uint32_t next;
+    int16_t sample;
+
+    (void)timer;
+    (void)edata;
+    (void)user;
+
+    if (g_adc2_oneshot &&
+        adc_oneshot_read_isr(g_adc2_oneshot, ECZAS_ADC_CHAN_ACTIVE, &raw) == ESP_OK) {
+        sample = (int16_t)(raw & 0x0FFFu);
+        g_adc2_last_raw = sample;
+    } else {
+        sample = g_adc2_last_raw;
+    }
+
+    idx = g_adc2_idx;
+    if (idx == 0u) {
+        w = __atomic_load_n(&q_w, __ATOMIC_RELAXED);
+        r = __atomic_load_n(&q_r, __ATOMIC_ACQUIRE);
+        next = (w + 1u) % ADC_SLOTS;
+        g_adc2_drop_frame = (next == r) ? 1u : 0u;
+        if (__atomic_load_n(&raw_seen, __ATOMIC_RELAXED) == 0u)
+            raw0 = (uint32_t)(uint16_t)sample;
+    } else {
+        w = __atomic_load_n(&q_w, __ATOMIC_RELAXED);
+        next = (w + 1u) % ADC_SLOTS;
+        if (idx == 1u && __atomic_load_n(&raw_seen, __ATOMIC_RELAXED) == 0u) {
+            raw1 = (uint32_t)(uint16_t)sample;
+            __atomic_store_n(&raw_seen, 1u, __ATOMIC_RELEASE);
+        }
+    }
+
+    if (g_adc2_drop_frame)
+        isr_samples[idx] = sample;
+    else
+        slots[w].s[idx] = sample;
+
+    idx++;
+    if (idx < (uint32_t)ECZAS_ADC_FRAME) {
+        g_adc2_idx = idx;
+        return false;
+    }
+
+    g_adc2_idx = 0u;
+    {
+        uint32_t t_lo = 0;
+        uint32_t t_hi = 0;
+        uint32_t seen;
+        BaseType_t hp = pdFALSE;
+        TaskHandle_t task;
+
+        timer_words(&t_lo, &t_hi);
+        seen = __atomic_fetch_add(&frames_seen, 1u, __ATOMIC_RELAXED) + 1u;
+        hw_add((uint32_t)ECZAS_ADC_FRAME);
+        if (seen <= (uint32_t)ADC_WARMUP_FRAMES)
+            return false;
+        reg_push(eczas_u64_join(hw_lo, hw_hi), eczas_u64_join(t_lo, t_hi));
+        if (g_adc2_drop_frame) {
+            __atomic_fetch_add(&overflow_frames, 1u, __ATOMIC_RELAXED);
+            return false;
+        }
+        slots[w].n = ECZAS_ADC_FRAME;
+        slots[w].hw_lo = hw_lo;
+        slots[w].hw_hi = hw_hi;
+        __atomic_store_n(&q_w, next, __ATOMIC_RELEASE);
+        __atomic_fetch_add(&queued_frames, 1u, __ATOMIC_RELAXED);
+        task = __atomic_load_n(&dsp_task_h, __ATOMIC_ACQUIRE);
+        if (task)
+            vTaskNotifyGiveFromISR(task, &hp);
+        return hp == pdTRUE;
+    }
+}
+
+int eczas_hal_start_adc(void)
+{
+    esp_err_t err;
+
+    if (g_adc2_running)
+        return 0;
+
+    if (!g_adc2_oneshot) {
+        adc_oneshot_unit_init_cfg_t ucfg;
+        adc_oneshot_chan_cfg_t ccfg;
+
+        memset(&ucfg, 0, sizeof ucfg);
+        ucfg.unit_id = ECZAS_ADC_UNIT_ENUM;
+        ucfg.ulp_mode = ADC_ULP_MODE_DISABLE;
+        err = adc_oneshot_new_unit(&ucfg, &g_adc2_oneshot);
+        if (err != ESP_OK || !g_adc2_oneshot) {
+            g_adc2_oneshot = NULL;
+            ESP_LOGE(TAG, "adc2 oneshot new_unit %d", (int)err);
+            eczas_hal_log_evt("adc2 oneshot unit failed");
+            return -1;
+        }
+
+        memset(&ccfg, 0, sizeof ccfg);
+        ccfg.atten = ADC_ATTEN_DB_12;
+        ccfg.bitwidth = ADC_BITWIDTH_12;
+        err = adc_oneshot_config_channel(g_adc2_oneshot, ECZAS_ADC_CHAN_ACTIVE, &ccfg);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "adc2 oneshot config_channel %d", (int)err);
+            eczas_hal_log_evt("adc2 oneshot channel failed");
+            return -1;
+        }
+    }
+
+    if (!g_adc2_timer) {
+        gptimer_config_t tcfg;
+        gptimer_event_callbacks_t cbs;
+        gptimer_alarm_config_t acfg;
+
+        memset(&tcfg, 0, sizeof tcfg);
+        tcfg.clk_src = GPTIMER_CLK_SRC_DEFAULT;
+        tcfg.direction = GPTIMER_COUNT_UP;
+        tcfg.resolution_hz = 1000000;
+        tcfg.intr_priority = 0;
+        err = gptimer_new_timer(&tcfg, &g_adc2_timer);
+        if (err != ESP_OK || !g_adc2_timer) {
+            g_adc2_timer = NULL;
+            ESP_LOGE(TAG, "adc2 gptimer new %d", (int)err);
+            eczas_hal_log_evt("adc2 timer failed");
+            return -1;
+        }
+
+        memset(&cbs, 0, sizeof cbs);
+        cbs.on_alarm = adc2_sample_on_alarm;
+        err = gptimer_register_event_callbacks(g_adc2_timer, &cbs, NULL);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "adc2 gptimer cbs %d", (int)err);
+            return -1;
+        }
+
+        memset(&acfg, 0, sizeof acfg);
+        acfg.alarm_count = ECZAS_ADC_SAMPLE_US;
+        acfg.reload_count = 0;
+        acfg.flags.auto_reload_on_alarm = true;
+        err = gptimer_set_alarm_action(g_adc2_timer, &acfg);
+        if (err == ESP_OK)
+            err = gptimer_enable(g_adc2_timer);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "adc2 gptimer enable %d", (int)err);
+            return -1;
+        }
+    }
+
+    g_adc2_idx = 0u;
+    g_adc2_drop_frame = 0u;
+    (void)gptimer_set_raw_count(g_adc2_timer, 0);
+    err = gptimer_start(g_adc2_timer);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "adc2 gptimer start %d", (int)err);
+        eczas_hal_log_evt("adc2 timer start failed");
+        return -1;
+    }
+    g_adc2_running = 1;
+    ESP_LOGI(TAG, "ADC2 ch%d GPIO%d RTC oneshot 8 kHz frame %d",
+             (int)ECZAS_ADC_CHAN_ACTIVE, (int)ECZAS_ADC_GPIO_ACTIVE,
+             ECZAS_ADC_FRAME);
+    return 0;
+}
+
+void eczas_hal_stop_adc(void)
+{
+    if (!g_adc2_running)
+        return;
+    if (g_adc2_timer)
+        (void)gptimer_stop(g_adc2_timer);
+    g_adc2_running = 0;
+    g_adc2_idx = 0u;
+    g_adc2_drop_frame = 0u;
+    ESP_LOGI(TAG, "ADC2 timer paused");
+}
+
+#else /* Seeed Studio XIAO ESP32-S3: 40 kS/s ADC1 continuous DMA */
+
 /* TYPE2 (ESP32-S3, 4 bytes): bits [11:0] data, [12] rsv, [16:13] channel, [17] unit (0=ADC1). */
 static int IRAM_ATTR parse_adc_ch(const uint8_t *buf, uint32_t nbytes, int16_t *out, int cap)
 {
@@ -1019,7 +1224,7 @@ int eczas_hal_start_adc(void)
     memset(&cfg, 0, sizeof cfg);
     cfg.pattern_num = 1;
     cfg.adc_pattern = &pattern;
-    cfg.sample_freq_hz = 40000;
+    cfg.sample_freq_hz = ECZAS_ADC_FS_HZ;
     cfg.conv_mode = ECZAS_ADC_CONV_MODE;
     cfg.format = ADC_OUT_FORMAT;
     err = adc_continuous_config(g_adc, &cfg);
@@ -1055,8 +1260,80 @@ void eczas_hal_stop_adc(void)
     (void)adc_continuous_stop(g_adc);
     (void)adc_continuous_deinit(g_adc);
     g_adc = NULL;
-    __atomic_store_n(&q_r, __atomic_load_n(&q_w, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
     ESP_LOGI(TAG, "ADC stopped");
+}
+#endif
+
+/* Reset the SPSC ring, warmup counter, hardware sample counter, and
+ * sample-to-time regression cleanly. Must ONLY be called on dsp_task while
+ * the ADC ISR is stopped so no concurrent ISR updates reg.r or hw_lo/hi. */
+static void hal_reset_timebase(void)
+{
+    uint32_t seq;
+    uint32_t w = __atomic_load_n(&q_w, __ATOMIC_ACQUIRE);
+
+    __atomic_store_n(&q_r, w, __ATOMIC_RELEASE);
+    __atomic_store_n(&frames_seen, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&empty_frames, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&queued_frames, 0u, __ATOMIC_RELAXED);
+    hw_lo = 0u;
+    hw_hi = 0u;
+
+    seq = __atomic_load_n(&reg.seq, __ATOMIC_RELAXED);
+    __atomic_store_n(&reg.seq, seq + 1u, __ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    eczas_hal_reg_init(&reg.r);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    __atomic_store_n(&reg.seq, seq + 2u, __ATOMIC_RELEASE);
+
+    eczas_hal_set_bias(0);
+    fs_evt_done = 0;
+    drops_reported = __atomic_load_n(&overflow_frames, __ATOMIC_RELAXED);
+}
+
+int eczas_hal_request_adc_pause(int pause, uint32_t timeout_ms)
+{
+    int target = pause ? 1 : 0;
+    TaskHandle_t task;
+    uint32_t waited = 0u;
+
+    __atomic_store_n(&s_adc_pause_req, target, __ATOMIC_RELEASE);
+    task = __atomic_load_n(&dsp_task_h, __ATOMIC_ACQUIRE);
+    if (task)
+        xTaskNotifyGive(task);
+
+    while (__atomic_load_n(&s_adc_pause_ack, __ATOMIC_ACQUIRE) != target) {
+        if (waited >= timeout_ms)
+            return -1;
+        vTaskDelay(pdMS_TO_TICKS(5));
+        waited += 5u;
+    }
+    return 0;
+}
+
+int eczas_hal_dsp_service_pause(int *resumed_out)
+{
+    int req = __atomic_load_n(&s_adc_pause_req, __ATOMIC_ACQUIRE);
+    int ack = __atomic_load_n(&s_adc_pause_ack, __ATOMIC_RELAXED);
+
+    if (resumed_out)
+        *resumed_out = 0;
+
+    if (req && !ack) {
+        eczas_hal_stop_adc();
+        hal_reset_timebase();
+        __atomic_store_n(&s_adc_pause_ack, 1, __ATOMIC_RELEASE);
+        return 1;
+    }
+    if (!req && ack) {
+        hal_reset_timebase();
+        (void)eczas_hal_start_adc();
+        __atomic_store_n(&s_adc_pause_ack, 0, __ATOMIC_RELEASE);
+        if (resumed_out)
+            *resumed_out = 1;
+        return 0;
+    }
+    return ack;
 }
 
 int eczas_hal_take_frame(int16_t *dst, int cap, int *n_out, int64_t *hw_end)
@@ -1213,6 +1490,9 @@ void eczas_hal_adc_housekeeping(void)
     uint32_t seen;
     uint32_t queued;
     uint32_t empty;
+
+    if (__atomic_load_n(&s_adc_pause_ack, __ATOMIC_ACQUIRE))
+        return;
 
     if (!raw_logged && __atomic_load_n(&raw_seen, __ATOMIC_ACQUIRE) != 0u) {
         ESP_LOGI(TAG, "adc raw 0x%04lx 0x%04lx",

@@ -99,14 +99,14 @@ def load_flash_layout(
     fallback_spec = [
         (0x0, "bootloader.bin"),
         (0x8000, "partitions.bin"),
-        (0x10000, "firmware.bin"),
+        (0x20000, "firmware.bin"),
     ]
     segments = [
         (off, _resolve_flash_file(build_dir, off, name))
         for off, name in fallback_spec
     ]
     settings = {"flash_mode": "dio", "flash_freq": "80m", "flash_size": "8MB"}
-    return segments, settings, "fallback ESP32-S3 defaults (0x0/0x8000/0x10000)"
+    return segments, settings, "fallback ESP32-S3 defaults (0x0/0x8000/0x20000)"
 
 
 def _run_probe(cmd: list[str]) -> tuple[int, str]:

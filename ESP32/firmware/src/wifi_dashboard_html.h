@@ -23,8 +23,13 @@ static const char ECZAS_DASHBOARD_HTML[] =
     "audio{width:100%;margin-top:8px}"
     "code{background:rgba(56,189,248,.14);color:#bae6fd;padding:2px 6px;border-radius:5px;font-size:.85rem}"
     "</style></head><body><div class=\"wrap\">"
+#ifdef BOARD_ATS_MINI_V4
+    "<div class=\"card\"><h1>e-CzasPL 225 kHz • ATS-Mini V4 (SI4732)</h1>"
+    "<p class=\"sub\">Zegar atomowy (Solec Kujawski, podtrzymanie kwarcowe podczas Wi-Fi) i lokalny serwer NTP</p>"
+#else
     "<div class=\"card\"><h1>e-CzasPL 225 kHz • Seeed Studio XIAO ESP32-S3</h1>"
     "<p class=\"sub\">Zegar atomowy (Solec Kujawski), Polskie Radio Jedynka AM i lokalny serwer NTP Stratum 1</p>"
+#endif
     "<div id=\"clk\" class=\"clk\">--:--:--</div>"
     "<div class=\"row\">"
     "<span id=\"b-fix\" class=\"pill\">FIX: --</span>"
@@ -39,9 +44,15 @@ static const char ECZAS_DASHBOARD_HTML[] =
     "<div class=\"tile\"><span class=\"lbl\">Szum fazy / IF</span><strong id=\"m-if\">--</strong></div>"
     "<div class=\"tile\"><span class=\"lbl\">Wi-Fi (11 dBm)</span><strong id=\"m-wifi\">--</strong></div>"
     "</div></div>"
+#ifdef BOARD_ATS_MINI_V4
+    "<div class=\"card\"><h2>Strumień audio (/radio.wav) — niedostępny na ATS-Mini V4 podczas Wi-Fi</h2>"
+    "<p class=\"sub\">W odbiorniku ATS-Mini V4 wejście <code>ADC2 (IO11)</code> jest wstrzymywane podczas pracy Wi-Fi (ograniczenie sprzętowe ESP32-S3). "
+    "Słuchaj Polskiego Radia Jedynka przez głośnik/słuchawki SI4732 lub przez USB Audio w Web Monitorze (po wyłączeniu Wi-Fi).</p></div>"
+#else
     "<div class=\"card\"><h2>Polskie Radio Jedynka AM (225 kHz) — strumień na żywo</h2>"
     "<p class=\"sub\">Strumień PCM 8 kHz 16-bit mono (<code>/radio.wav</code>). Przełącz odbiornik w tryb <code>MODE RADIO</code>, aby słuchać audycji na telefonie lub komputerze.</p>"
     "<audio controls preload=\"none\" src=\"/radio.wav\"></audio></div>"
+#endif
     "<div class=\"card\"><h2>Serwer czasu NTP Stratum 1 (UDP:123)</h2>"
     "<p class=\"sub\">Synchronizuj komputery i routery w sieci lokalnej bezpośrednio z 225 kHz:</p>"
     "<p class=\"sub\" style=\"margin-top:8px\">Linux / macOS: <code id=\"c-ntp\">ntpdate -q 0.0.0.0</code><br>"

@@ -28,7 +28,7 @@ typedef struct {
 int ats_mini_board_start(void);
 void ats_mini_update_adc_rms(uint8_t rms_pct);
 void ats_mini_set_wifi_paused(bool paused);
-void ats_mini_update_time(int64_t posix_us, bool has_fix, bool frame_sync, float cnr_db);
+void ats_mini_update_time(int64_t posix_us, bool has_fix, bool frame_sync, float cnr_db, float f_if_hz);
 bool ats_mini_poll_ctrl_req(ats_board_ctrl_req_t *out);
 void ats_mini_sync_system_state(ats_wifi_state_t wifi_state,
                                 const char *ip,

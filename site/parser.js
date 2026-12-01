@@ -618,6 +618,23 @@ export function buildSsbPatchCommands(patchInfo, chunkBytes = 64) {
   return cmds;
 }
 
+/**
+ * H1: Zwraca listę komend USB-Serial dla przełącznika USB Audio.
+ * Na ATS-Mini V4 NIGDY nie wysyła `MODE RADIO` (który przełączałby demodulator
+ * w tryb szerokopasmowy XIAO), lecz wyłącznie `AUDIO USB ON` / `AUDIO USB OFF`.
+ */
+export function buildUsbAudioToggleCommands(isAtsMini, enable, currentMode = 'time') {
+  if (!enable) {
+    return ['AUDIO USB OFF'];
+  }
+  const cmds = [];
+  if (!isAtsMini && currentMode !== 'radio') {
+    cmds.push('MODE RADIO');
+  }
+  cmds.push('AUDIO USB ON');
+  return cmds;
+}
+
 function parseEspLog(line) {
   // ESP-IDF ANSI color codes stripped before matching
   const clean = line.replace(/\x1b\[[0-9;]*m/g, '');
