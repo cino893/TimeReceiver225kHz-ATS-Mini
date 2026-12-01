@@ -3,7 +3,7 @@
 # (no ASan) when clang is on PATH, then gcc Release and ASan/UBSan with ctest.
 set -eu
 
-ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
 # /usr/bin/cc is clang here, and its ASan runtime is not installed.
