@@ -98,13 +98,18 @@ static const char *state_name(int st)
 
 static void safe_copy_str(char *dst, size_t cap, const char *src)
 {
+    size_t n;
+
     if (!dst || cap == 0u)
         return;
     if (!src) {
         dst[0] = '\0';
         return;
     }
-    snprintf(dst, cap, "%s", src);
+    n = strnlen(src, cap - 1u);
+    if (n > 0u)
+        memcpy(dst, src, n);
+    dst[n] = '\0';
 }
 
 static void format_utc_iso(int64_t unix_sec, char *dst, size_t cap)
