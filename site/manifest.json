@@ -1,0 +1,16 @@
+{
+  "name": "e-CzasPL 225 kHz (XIAO ESP32-S3)",
+  "version": "dev",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "./eczas-xiao-esp32s3-merged.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

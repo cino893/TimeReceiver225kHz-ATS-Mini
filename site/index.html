@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>e-CzasPL 225 kHz — Wgrywanie firmware i monitor zegara (XIAO ESP32-S3)</title>
+  <meta
+    name="description"
+    content="Wgraj firmware odbiornika czasu atomowego e-CzasPL 225 kHz na Seeed Studio XIAO ESP32-S3 jednym kliknięciem w przeglądarce i podglądaj zegar oraz sygnał na żywo."
+  />
+  <link rel="stylesheet" href="./styles.css" />
+  <script
+    type="module"
+    src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"
+  ></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-dot" aria-hidden="true"></div>
+        <div>
+          <h1 class="brand-title">e-CzasPL 225 kHz</h1>
+          <p class="brand-sub" data-i18n="brand_sub">
+            Odbiornik czasu atomowego (Solec Kujawski) • Seeed Studio XIAO ESP32-S3
+          </p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="fw-version-pill" class="pill pill-muted">firmware: —</span>
+        <a
+          class="btn btn-ghost btn-sm"
+          href="https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest"
+          target="_blank"
+          rel="noopener"
+          data-i18n="nav_releases"
+        >Wydania</a>
+        <a
+          class="btn btn-ghost btn-sm"
+          href="https://github.com/cino893/TimeReceiver225kHz-ESP32-source"
+          target="_blank"
+          rel="noopener"
+        >GitHub</a>
+        <button id="lang-toggle" class="btn btn-outline btn-sm" type="button" aria-label="Zmień język / Switch language">
+          PL / EN
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-stack">
+    <!-- SEKCJA 1: 1-CLICK WEB FLASHER -->
+    <section class="card hero-card" aria-labelledby="flasher-heading">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow" data-i18n="flash_eyebrow">Krok 1 • Bez instalacji narzędzi</span>
+          <h2 id="flasher-heading" data-i18n="flash_title">Wgraj firmware na XIAO ESP32-S3 (1 klik)</h2>
+        </div>
+        <span class="chip chip-accent">ESP32-S3 • offset 0x0</span>
+      </div>
+
+      <ol class="quick-steps">
+        <li data-i18n="flash_step1">Podłącz <strong>Seeed Studio XIAO ESP32-S3</strong> kablem USB-C (z transmisją danych) do komputera.</li>
+        <li data-i18n="flash_step2">Kliknij <strong>„Wgraj firmware”</strong> i wybierz port <code>USB JTAG/serial debug unit</code>.</li>
+        <li data-i18n="flash_step3">Po wgraniu przewiń niżej i kliknij <strong>„Połącz z XIAO”</strong>, aby zobaczyć zegar i wskaźnik anteny na żywo.</li>
+      </ol>
+
+      <div class="flash-controls">
+        <esp-web-install-button id="esp-install-btn" manifest="./manifest.json">
+          <button slot="activate" class="btn btn-primary btn-lg" type="button" data-i18n="flash_btn">
+            Wgraj firmware (1 klik)
+          </button>
+          <span slot="unsupported" class="notice notice-warn" data-i18n="flash_unsupported">
+            Twoja przeglądarka nie obsługuje Web Serial (użyj Chrome, Edge, Opera lub Brave albo skryptu CLI poniżej).
+          </span>
+          <span slot="not-allowed" class="notice notice-warn" data-i18n="flash_not_allowed">
+            Wgrywanie przez przeglądarkę wymaga połączenia HTTPS (lub localhost).
+          </span>
+        </esp-web-install-button>
+
+        <a
+          class="btn btn-secondary"
+          href="https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-xiao-esp32s3-merged.bin"
+          target="_blank"
+          rel="noopener"
+          data-i18n="flash_dl_bin"
+        >Pobierz .bin (GitHub Releases)</a>
+      </div>
+
+      <div id="no-webserial-box" class="notice notice-info hidden" role="status">
+        <strong data-i18n="fallback_title">Brak obsługi Web Serial w tej przeglądarce (np. Firefox / Safari)</strong>
+        <p data-i18n="fallback_desc">
+          Otwórz tę stronę w Chrome/Edge lub wgraj ten sam plik jednym poleceniem z terminala:
+        </p>
+        <div class="cli-grid">
+          <div class="cli-box">
+            <span class="cli-label">Windows (PowerShell)</span>
+            <code>.\tools\flash.ps1</code>
+          </div>
+          <div class="cli-box">
+            <span class="cli-label">Linux / macOS (Bash)</span>
+            <code>./tools/flash.sh</code>
+          </div>
+        </div>
+      </div>
+
+      <p class="hint-line" data-i18n="flash_boot_tip">
+        Wskazówka: gdyby port nie reagował, przytrzymaj przycisk <strong>BOOT (B)</strong> na XIAO, wciśnij i puść <strong>RESET (R)</strong>, a następnie puść <strong>BOOT</strong>.
+      </p>
+    </section>
+
+    <!-- SEKCJA 2: LIVE WEB SERIAL MONITOR & ZEGAR -->
+    <section class="card" aria-labelledby="monitor-heading">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow" data-i18n="mon_eyebrow">Krok 2 • Podgląd na żywo przez USB-C (115200 baud)</span>
+          <h2 id="monitor-heading" data-i18n="mon_title">Monitor na żywo i zegar e-Czas 225 kHz</h2>
+        </div>
+
+        <div class="monitor-actions">
+          <button id="btn-connect" class="btn btn-primary" type="button" data-i18n="mon_connect">
+            Połącz z XIAO (115200)
+          </button>
+          <button id="btn-demo" class="btn btn-outline" type="button" data-i18n="mon_demo">
+            Tryb Demo (symulacja)
+          </button>
+          <span id="conn-badge" class="pill pill-muted" data-i18n="conn_disconnected">Rozłączono</span>
+        </div>
+      </div>
+
+      <!-- Zegar + 4 sprzętowe diody LED -->
+      <div class="dashboard-grid">
+        <div class="subcard clock-card">
+          <div class="clock-header">
+            <span class="label" data-i18n="clock_local_label">Czas lokalny (Polska)</span>
+            <span id="tz-badge" class="pill pill-muted">—</span>
+          </div>
+          <div id="clock-local" class="clock-digits">--:--:--</div>
+          <div id="clock-date" class="clock-date" data-i18n="clock_waiting">Oczekiwanie na sygnał 225 kHz…</div>
+          <div class="clock-meta">
+            <span><strong data-i18n="clock_utc">UTC:</strong> <code id="clock-utc">--:--:--</code></span>
+            <span><strong data-i18n="clock_age">Wiek ramki:</strong> <code id="clock-age">—</code></span>
+            <span id="clock-flags" class="pill pill-accent hidden"></span>
+          </div>
+        </div>
+
+        <div class="subcard leds-card">
+          <div class="clock-header">
+            <span class="label" data-i18n="leds_title">Diody statusowe (płytka MAIN)</span>
+            <span id="frame-counter" class="muted-sm">OK: 0 • RS: 0 • Błędy: 0</span>
+          </div>
+          <div class="led-grid">
+            <div class="led-item" id="led-frm" title="D1 (GPIO2) — odebrana ramka czasu (500 ms)">
+              <span class="led-bulb led-red"></span>
+              <div>
+                <div class="led-name">FRM</div>
+                <div class="led-desc" data-i18n="led_frm_desc">Ramka (D1)</div>
+              </div>
+            </div>
+            <div class="led-item" id="led-dcd" title="D2 (GPIO4) — wykryta nośna 225 kHz">
+              <span class="led-bulb led-white"></span>
+              <div>
+                <div class="led-name">DCD</div>
+                <div class="led-desc" data-i18n="led_dcd_desc">Nośna (D2)</div>
+              </div>
+            </div>
+            <div class="led-item" id="led-fix" title="D3 (GPIO5) — synchronizacja czasu (FIX)">
+              <span class="led-bulb led-green"></span>
+              <div>
+                <div class="led-name">FIX</div>
+                <div class="led-desc" data-i18n="led_fix_desc">Zegar OK (D3)</div>
+              </div>
+            </div>
+            <div class="led-item" id="led-pps" title="D4 (GPIO6) — impuls sekundowy 1PPS (100 ms)">
+              <span class="led-bulb led-yellow"></span>
+              <div>
+                <div class="led-name">1PPS</div>
+                <div class="led-desc" data-i18n="led_pps_desc">Impuls 1 Hz (D4)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Wskaźnik sygnału (strojenie anteny) + telemetria -->
+      <div class="subcard signal-card">
+        <div class="signal-head">
+          <div>
+            <span class="label" data-i18n="sig_title">Jakość sygnału 225 kHz (strojenie pręta ferrytowego)</span>
+            <p class="muted-sm" data-i18n="sig_hint">
+              Obracaj antenę ferrytową na biurku (prostopadle do kierunku na Solec Kujawski), aby uzyskać maksymalny CNR i jak najmniejszy szum fazy.
+            </p>
+          </div>
+          <div class="cnr-readout">
+            <span id="cnr-value" class="cnr-big">--.- dB</span>
+            <span id="cnr-quality" class="pill pill-muted" data-i18n="sig_none">Brak danych</span>
+          </div>
+        </div>
+
+        <div class="meter-track" aria-label="Poziom CNR w dB">
+          <div id="cnr-bar" class="meter-fill" style="width: 0%;"></div>
+        </div>
+        <div class="meter-scale">
+          <span>0 dB</span>
+          <span>10 dB</span>
+          <span>18 dB</span>
+          <span>26 dB</span>
+          <span>40 dB</span>
+        </div>
+
+        <div class="telemetry-grid">
+          <div class="metric-tile">
+            <span class="metric-label" data-i18n="met_phase">Szum fazy RMS</span>
+            <strong id="met-phase">— °</strong>
+          </div>
+          <div class="metric-tile">
+            <span class="metric-label" data-i18n="met_fif">Częstotliwość IF (cel 988,70 Hz)</span>
+            <strong id="met-fif">— Hz</strong>
+          </div>
+          <div class="metric-tile">
+            <span class="metric-label" data-i18n="met_adc">Poziom ADC (RMS / zakres)</span>
+            <strong id="met-adc">—</strong>
+          </div>
+          <div class="metric-tile">
+            <span class="metric-label" data-i18n="met_last_frm">Ostatnia ramka (status / RS / D)</span>
+            <strong id="met-last-frm">—</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pasek postępu minuty 0..59 s (ramki co 3 s) -->
+      <div class="subcard frame-progress-card">
+        <div class="clock-header">
+          <span class="label" data-i18n="prog_title">Postęp minuty i ramek e-CzasPL (0–59 s, ramka co 3 s)</span>
+          <span id="minute-sec-label" class="muted-sm">-- / 60 s</span>
+        </div>
+        <div class="minute-track">
+          <div id="minute-bar" class="minute-fill" style="width: 0%;"></div>
+          <div id="minute-slots" class="minute-slots" aria-hidden="true"></div>
+        </div>
+      </div>
+
+      <!-- KARTA EKSPERYMENTALNA: ODSŁUCH I ODSZUMIANIE AUDIO (WEB AUDIO) -->
+      <div class="subcard audio-card" aria-labelledby="audio-heading">
+        <div class="audio-head">
+          <div>
+            <span class="eyebrow" data-i18n="audio_eyebrow">Przetwarzanie w przeglądarce • 0% obciążenia ESP32</span>
+            <h3 id="audio-heading" data-i18n="audio_title">
+              Odsłuch i odszumianie audio (Web Audio — eksperymentalne)
+            </h3>
+          </div>
+          <div class="audio-head-actions">
+            <span id="audio-chain-pill" class="pill pill-muted" data-i18n="chain_bypass">Tor: Surowy (bypass)</span>
+            <button id="btn-audio-demo" class="btn btn-secondary btn-sm" type="button" data-i18n="audio_demo_start">
+              Testuj odsłuch (Demo szumu 225 kHz)
+            </button>
+          </div>
+        </div>
+
+        <div class="toggle-list">
+          <label class="toggle-row" for="sw-dsp-dnr">
+            <span class="toggle-text">
+              <strong data-i18n="sw_dsp_label">Odszumianie DSP (DNR: filtr pasmowy mowy + Auto-Notch + redukcja szumu)</strong>
+              <span class="muted-sm" data-i18n="sw_dsp_sub">
+                Filtr 300–3100 Hz, automatyczne wycinanie brumu 100 Hz, gwizdu 989 Hz i pisku przetwornicy 4,2 kHz.
+              </span>
+            </span>
+            <span class="switch-wrap">
+              <span id="sw-dsp-state" class="switch-state" data-i18n="state_off">WYŁ</span>
+              <input id="sw-dsp-dnr" type="checkbox" class="switch-input" />
+              <span class="switch-slider" aria-hidden="true"></span>
+            </span>
+          </label>
+
+          <label class="toggle-row" for="sw-ai-speech">
+            <span class="toggle-text">
+              <strong data-i18n="sw_ai_label">Odszumianie AI mowy (eksperymentalne, po stronie przeglądarki — 0% obciążenia ESP32)</strong>
+              <span class="muted-sm" data-i18n="sw_ai_sub">
+                Widmowa bramka aktywności mowy i tłumienie szumu tła między sylabami w Web Audio API.
+              </span>
+            </span>
+            <span class="switch-wrap">
+              <span id="sw-ai-state" class="switch-state" data-i18n="state_off">WYŁ</span>
+              <input id="sw-ai-speech" type="checkbox" class="switch-input" />
+              <span class="switch-slider" aria-hidden="true"></span>
+            </span>
+          </label>
+        </div>
+
+        <p class="audio-note" data-i18n="audio_honest_note">
+          <strong>Uczciwa uwaga:</strong> Oba filtry działają w 100% lokalnie w przeglądarce (0% obciążenia procesora XIAO ESP32-S3, zero ryzyka dla pętli fazy i dokładności zegara 225 kHz). Odszumianie AI mowy jest zoptymalizowane pod głos lektora i może tłumić muzykę. Obecny firmware Rev 2.x pracuje w wąskopasmowym trybie IF = 989 Hz dla maksymalnej dokładności czasu — pełny jednoczesny odsłuch AM Polskiego Radia Jedynka jest planowany w przyszłym trybie szerokopasmowym IF = 10 kHz.
+        </p>
+      </div>
+
+      <!-- Surowy terminal logów -->
+      <div class="subcard terminal-card">
+        <div class="terminal-bar">
+          <div class="terminal-filters" role="group" aria-label="Filtr logów">
+            <button class="chip-btn active" data-log-filter="all" type="button" data-i18n="log_all">Wszystkie</button>
+            <button class="chip-btn" data-log-filter="frm_evt" type="button">FRM / EVT</button>
+            <button class="chip-btn" data-log-filter="sts" type="button">STS</button>
+          </div>
+          <div class="terminal-tools">
+            <label class="check-inline">
+              <input id="chk-autoscroll" type="checkbox" checked />
+              <span data-i18n="log_autoscroll">Autoprzewijanie</span>
+            </label>
+            <button id="btn-log-pause" class="btn btn-ghost btn-sm" type="button" data-i18n="log_pause">Pauza</button>
+            <button id="btn-log-copy" class="btn btn-ghost btn-sm" type="button" data-i18n="log_copy">Kopiuj</button>
+            <button id="btn-log-clear" class="btn btn-ghost btn-sm" type="button" data-i18n="log_clear">Wyczyść</button>
+          </div>
+        </div>
+        <pre id="serial-log" class="terminal-output" aria-live="off"></pre>
+      </div>
+    </section>
+
+    <!-- SEKCJA 3: MONTAŻ W 4 KROKACH + PLIKI JLCPCB -->
+    <section class="card" aria-labelledby="hw-heading">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow" data-i18n="hw_eyebrow">Sprzęt Rev 2.1 • Gotowe PCBA JLCPCB (0 elementów SMD do lutowania w domu)</span>
+          <h2 id="hw-heading" data-i18n="hw_title">Domowy montaż w 4 prostych krokach</h2>
+        </div>
+        <a
+          class="btn btn-outline btn-sm"
+          href="https://github.com/cino893/TimeReceiver225kHz-ESP32-source/blob/main/ESP32/hardware/README.md"
+          target="_blank"
+          rel="noopener"
+          data-i18n="hw_docs_link"
+        >Pełna instrukcja JLCPCB i BOM</a>
+      </div>
+
+      <div class="steps-grid">
+        <article class="step-card">
+          <span class="step-num">1</span>
+          <h3 data-i18n="step1_t">Cewka L1</h3>
+          <p data-i18n="step1_d">
+            Przylutuj 2 wyprowadzenia anteny ferrytowej (~1,5 mH z modułu DCF77) do padów <code>L1</code> na płytce <code>HEAD</code>. Trymer <code>CT1</code> nie jest wymagany (DNP).
+          </p>
+        </article>
+        <article class="step-card">
+          <span class="step-num">2</span>
+          <h3 data-i18n="step2_t">Kabelek 3-pin HEAD↔MAIN</h3>
+          <p data-i18n="step2_d">
+            Połącz złącza <code>J1</code> ↔ <code>J2</code> kablem 3-żyłowym w ekranie (0,5–2 m: <code>+5V_HEAD</code>, sygnał, <code>GND</code>), aby odsunąć antenę od zakłóceń komputera.
+          </p>
+        </article>
+        <article class="step-card">
+          <span class="step-num">3</span>
+          <h3 data-i18n="step3_t">XIAO ESP32-S3</h3>
+          <p data-i18n="step3_d">
+            Wlutuj 2 listwy żeńskie 1×7 w miejsce <code>U5</code> na płytce <code>MAIN</code> i wepnij moduł <strong>Seeed Studio XIAO ESP32-S3</strong> portem USB-C w stronę górnej krawędzi.
+          </p>
+        </article>
+        <article class="step-card">
+          <span class="step-num">4</span>
+          <h3 data-i18n="step4_t">USB-C + 1 klik</h3>
+          <p data-i18n="step4_d">
+            Podłącz przewód USB-C do komputera, kliknij <strong>„Wgraj firmware (1 klik)”</strong> u góry strony i obróć pręt ferrytowy na najlepszy CNR.
+          </p>
+        </article>
+      </div>
+
+      <div class="boards-grid">
+        <figure class="board-card">
+          <img
+            src="./img/eczas_head_top.png"
+            data-fallback="https://raw.githubusercontent.com/cino893/TimeReceiver225kHz-ESP32-source/main/ESP32/hardware/head/eczas_head_top.png"
+            alt="Płytka antenowa HEAD 45x28 mm (widok od góry)"
+            loading="lazy"
+          />
+          <figcaption>
+            <strong>HEAD (45 × 28 mm)</strong> — <span data-i18n="head_cap">Antena ferrytowa L1 + wtórnik JFET (9 SMD JLCPCB)</span>
+          </figcaption>
+        </figure>
+        <figure class="board-card">
+          <img
+            src="./img/eczas_main_top.png"
+            data-fallback="https://raw.githubusercontent.com/cino893/TimeReceiver225kHz-ESP32-source/main/ESP32/hardware/main/eczas_main_top.png"
+            alt="Płytka główna MAIN 94x56 mm (widok od góry)"
+            loading="lazy"
+          />
+          <figcaption>
+            <strong>MAIN (94 × 56 mm)</strong> — <span data-i18n="main_cap">Odbiornik RF/IF + 4 LED + XIAO ESP32-S3 (47 SMD JLCPCB)</span>
+          </figcaption>
+        </figure>
+      </div>
+
+      <div class="download-bar">
+        <a
+          class="btn btn-primary"
+          href="https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-head-jlcpcb-pcba.zip"
+          target="_blank"
+          rel="noopener"
+          data-i18n="dl_head_zip"
+        >Pobierz pakiet HEAD (JLCPCB PCBA)</a>
+        <a
+          class="btn btn-primary"
+          href="https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-main-jlcpcb-pcba.zip"
+          target="_blank"
+          rel="noopener"
+          data-i18n="dl_main_zip"
+        >Pobierz pakiet MAIN (JLCPCB PCBA)</a>
+        <a
+          class="btn btn-secondary"
+          href="https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-xiao-esp32s3-merged.bin"
+          target="_blank"
+          rel="noopener"
+          data-i18n="dl_fw_bin"
+        >Pobierz firmware (.bin)</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span data-i18n="footer_left">Odbiornik czasu e-CzasPL 225 kHz (PCSK-225, GUM / Solec Kujawski) • Open Source</span>
+      <a
+        href="https://github.com/cino893/TimeReceiver225kHz-ESP32-source"
+        target="_blank"
+        rel="noopener"
+      >github.com/cino893/TimeReceiver225kHz-ESP32-source</a>
+    </div>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,170 @@
+name: Release (Firmware + JLCPCB PCBA Bundles)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag wydania (np. v2.1.0; pusty = v0.0.0-<sha>)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Verify hardware, build firmware, and publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run hardware verification gate
+        run: python3 ESP32/hardware/verify_hardware.py
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('ESP32/firmware/platformio.ini', 'ESP32/firmware/sdkconfig.defaults') }}
+          restore-keys: |
+            pio-
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Build Seeed Studio XIAO ESP32-S3 firmware
+        working-directory: ESP32/firmware
+        run: pio run -e seeed_xiao_esp32s3
+
+      - name: Merge and validate ESP32-S3 firmware binary
+        run: |
+          python3 ESP32/firmware/scripts/merge_bin.py \
+            --build-dir ESP32/firmware/.pio/build/seeed_xiao_esp32s3 \
+            --output ESP32/firmware/.pio/build/seeed_xiao_esp32s3/eczas-xiao-esp32s3-merged.bin
+
+      - name: Package turnkey beginner release bundles and SHA256SUMS
+        run: |
+          rm -rf release-assets
+          mkdir -p release-assets
+
+          cp ESP32/firmware/.pio/build/seeed_xiao_esp32s3/eczas-xiao-esp32s3-merged.bin \
+            release-assets/eczas-xiao-esp32s3-merged.bin
+          cp ESP32/hardware/head/jlcpcb/eczas_head_gerbers.zip \
+            release-assets/eczas_head_gerbers.zip
+          cp ESP32/hardware/main/jlcpcb/eczas_main_gerbers.zip \
+            release-assets/eczas_main_gerbers.zip
+
+          python3 - <<'PY'
+          import pathlib
+          import zipfile
+
+          bundles = {
+              "release-assets/eczas-head-jlcpcb-pcba.zip": [
+                  ("ESP32/hardware/head/jlcpcb/eczas_head_gerbers.zip", "eczas_head_gerbers.zip"),
+                  ("ESP32/hardware/head/jlcpcb/bom_jlcpcb.csv", "bom_jlcpcb.csv"),
+                  ("ESP32/hardware/head/jlcpcb/cpl_jlcpcb.csv", "cpl_jlcpcb.csv"),
+                  ("ESP32/hardware/head/eczas_head.pdf", "eczas_head.pdf"),
+              ],
+              "release-assets/eczas-main-jlcpcb-pcba.zip": [
+                  ("ESP32/hardware/main/jlcpcb/eczas_main_gerbers.zip", "eczas_main_gerbers.zip"),
+                  ("ESP32/hardware/main/jlcpcb/bom_jlcpcb.csv", "bom_jlcpcb.csv"),
+                  ("ESP32/hardware/main/jlcpcb/cpl_jlcpcb.csv", "cpl_jlcpcb.csv"),
+                  ("ESP32/hardware/main/eczas_main.pdf", "eczas_main.pdf"),
+              ],
+          }
+
+          for out_zip, files in bundles.items():
+              with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                  for src, arcname in files:
+                      p = pathlib.Path(src)
+                      if not p.is_file():
+                          raise FileNotFoundError(f"Missing release asset source: {src}")
+                      zf.write(p, arcname=arcname)
+              print(f"Created {out_zip}")
+          PY
+
+          (
+            cd release-assets
+            sha256sum \
+              eczas-xiao-esp32s3-merged.bin \
+              eczas-head-jlcpcb-pcba.zip \
+              eczas-main-jlcpcb-pcba.zip \
+              eczas_head_gerbers.zip \
+              eczas_main_gerbers.zip > SHA256SUMS.txt
+          )
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Publish or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          SHORT_SHA: ${{ github.sha }}
+        run: |
+          if [[ "${REF_TYPE}" == "tag" ]]; then
+            TAG="${REF_NAME}"
+          elif [[ -n "${INPUT_TAG}" ]]; then
+            TAG="${INPUT_TAG}"
+          else
+            TAG="v0.0.0-${SHORT_SHA:0:7}"
+          fi
+
+          TAG="${TAG}" python3 - <<'PY'
+          import os
+          import pathlib
+          import textwrap
+
+          tag = os.environ["TAG"]
+          notes = textwrap.dedent(f"""\
+              ## e-CzasPL 225 kHz (Seeed Studio XIAO ESP32-S3) — wydanie `{tag}`
+
+              ### Wgrywanie 1 kliknięciem w przeglądarce (bez instalacji narzędzi)
+              Otwórz stronę projektu w Chrome lub Edge:
+              **https://cino893.github.io/TimeReceiver225kHz-ESP32-source/**
+
+              1. Podłącz **Seeed Studio XIAO ESP32-S3** kablem USB-C.
+              2. Kliknij **„Wgraj firmware (1 klik)”** i wybierz port `USB JTAG/serial debug unit`.
+              3. Kliknij **„Połącz z XIAO (115200)”**, aby zobaczyć zegar atomowy i wskaźnik strojenia anteny na żywo.
+
+              ### Alternatywa z terminala (Firefox / Safari / bez przeglądarki)
+              - **Windows (PowerShell):** `.\\tools\\flash.ps1`
+              - **Linux / macOS (Bash):** `./tools/flash.sh`
+
+              ### Załączone pliki
+              | Plik | Przeznaczenie |
+              | --- | --- |
+              | `eczas-xiao-esp32s3-merged.bin` | Pojedynczy scalony obraz firmware (bootloader + tablica partycji + aplikacja, offset `0x0`) |
+              | `eczas-head-jlcpcb-pcba.zip` | Gotowy pakiet płytki antenowej **HEAD** do JLCPCB Economic PCBA (Gerbery + BOM + CPL + schemat PDF) |
+              | `eczas-main-jlcpcb-pcba.zip` | Gotowy pakiet płytki głównej **MAIN** do JLCPCB Economic PCBA (Gerbery + BOM + CPL + schemat PDF) |
+              | `eczas_head_gerbers.zip`, `eczas_main_gerbers.zip` | Same pliki Gerber dla ręcznego lutowania |
+              | `SHA256SUMS.txt` | Sumy kontrolne SHA-256 wszystkich plików |
+
+              ---
+
+              ### English summary
+              1-click browser flashing & live Web Serial monitor for the **e-CzasPL 225 kHz** atomic time receiver (**Seeed Studio XIAO ESP32-S3**, Rev 2.1 PCB):
+              **https://cino893.github.io/TimeReceiver225kHz-ESP32-source/**
+
+              All hardware packages passed `ESP32/hardware/verify_hardware.py` before publishing.
+          """)
+          pathlib.Path("release-notes.md").write_text(notes, encoding="utf-8")
+          PY
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" release-assets/* --clobber
+            gh release edit "${TAG}" --title "e-CzasPL 225 kHz (${TAG})" --notes-file release-notes.md
+          else
+            gh release create "${TAG}" release-assets/* \
+              --title "e-CzasPL 225 kHz (${TAG})" \
+              --notes-file release-notes.md
+          fi
