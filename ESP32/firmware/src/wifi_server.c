@@ -39,8 +39,26 @@ static const char *TAG = "eczas_wifi";
 #endif
 
 #ifndef CONFIG_ECZAS_WIFI_AP_SSID
-#define CONFIG_ECZAS_WIFI_AP_SSID "eCzas-225kHz"
+#define CONFIG_ECZAS_WIFI_AP_SSID ""
 #endif
+
+#ifndef CONFIG_ECZAS_HOSTNAME
+#define CONFIG_ECZAS_HOSTNAME ""
+#endif
+
+/* Board defaults: ATS-Mini V4 advertises "eczas-ats-mini-serwer" both as DHCP
+ * hostname and SoftAP SSID; the XIAO keeps its historic "eCzas-225kHz" AP. */
+#ifdef BOARD_ATS_MINI_V4
+#include "ats_mini_ui.h"
+#define ECZAS_BOARD_HOSTNAME NET_PROTO_HOSTNAME_ATS_MINI
+#define ECZAS_BOARD_AP_SSID  NET_PROTO_HOSTNAME_ATS_MINI
+#else
+#define ECZAS_BOARD_HOSTNAME NET_PROTO_HOSTNAME_XIAO
+#define ECZAS_BOARD_AP_SSID  NET_PROTO_AP_SSID_XIAO
+#endif
+
+#define ECZAS_WIFI_AP_SSID ((sizeof(CONFIG_ECZAS_WIFI_AP_SSID) > 1u) ? CONFIG_ECZAS_WIFI_AP_SSID \
+                                                                     : ECZAS_BOARD_AP_SSID)
 
 #define NVS_NAMESPACE       "eczas_wifi"
 #define WIFI_STA_MAX_RETRY  5
@@ -111,6 +129,26 @@ static void safe_copy_str(char *dst, size_t cap, const char *src)
         i++;
     }
     dst[i] = '\0';
+}
+
+const char *wifi_server_hostname(void)
+{
+    static const char cfg[] = CONFIG_ECZAS_HOSTNAME;
+
+    return net_proto_hostname_valid(cfg) ? cfg : ECZAS_BOARD_HOSTNAME;
+}
+
+/* DHCP option 12 must carry the name before the DHCP client starts, so this
+ * runs right after the netif is created and before esp_wifi_start(). */
+static void apply_netif_hostname(esp_netif_t *netif, const char *which)
+{
+    const char *host = wifi_server_hostname();
+    esp_err_t err = esp_netif_set_hostname(netif, host);
+
+    if (err != ESP_OK)
+        ESP_LOGW(TAG, "esp_netif_set_hostname(%s, %s) failed (%d)", which, host, (int)err);
+    else
+        ESP_LOGI(TAG, "%s hostname: %s", which, host);
 }
 
 static void format_utc_iso(int64_t unix_sec, char *dst, size_t cap)
@@ -220,7 +258,7 @@ static int save_nvs_credentials(const char *ssid, const char *pass)
 
 void wifi_server_emit_status(void)
 {
-    char line[160];
+    char line[200];
     char ip_copy[40];
     char ssid_copy[NET_WIFI_SSID_MAX + 1u];
     int st;
@@ -242,12 +280,13 @@ void wifi_server_emit_status(void)
     }
 
     snprintf(line, sizeof line,
-             "NET state=%s ip=%s rssi=%d tx_dbm=%d ntp=%d ssid=%s\n",
+             "NET state=%s ip=%s rssi=%d tx_dbm=%d ntp=%d host=%s ssid=%s\n",
              state_name(st),
              ip_copy[0] ? ip_copy : "0.0.0.0",
              rssi,
              clamp_tx_dbm(),
              ntp_on,
+             wifi_server_hostname(),
              ssid_copy[0] ? ssid_copy : "-");
     (void)eczas_hal_diag_write_line(line);
 }
@@ -286,6 +325,12 @@ void wifi_server_get_status_snapshot(net_status_snapshot_t *snap)
     safe_copy_str(snap->wifi_state, sizeof snap->wifi_state,
                   state_name(__atomic_load_n(&s_state, __ATOMIC_ACQUIRE)));
     snap->wifi_tx_dbm = clamp_tx_dbm();
+    safe_copy_str(snap->hostname, sizeof snap->hostname, wifi_server_hostname());
+#ifdef BOARD_ATS_MINI_V4
+    snap->auto_sync = 1;
+    snap->sync_window_min = (int)ATS_SYNC_WIN_START_MIN;
+    snap->sync_window_dur_s = (int)ATS_SYNC_WIN_DUR_S;
+#endif
 }
 
 pcm_ringbuf_t *wifi_server_audio_ringbuf(void)
@@ -398,6 +443,7 @@ int wifi_server_start(void)
                       : esp_netif_create_default_wifi_ap();
     if (!s_netif)
         return -1;
+    apply_netif_hostname(s_netif, use_sta ? "STA" : "AP");
 
     err = esp_wifi_init(&icfg);
     if (err != ESP_OK) {
@@ -432,13 +478,9 @@ int wifi_server_start(void)
         if (err == ESP_OK)
             err = esp_wifi_set_config(WIFI_IF_STA, &wcfg);
     } else {
-        const char *ap_ssid = CONFIG_ECZAS_WIFI_AP_SSID;
+        const char *ap_ssid = ECZAS_WIFI_AP_SSID;
         size_t slen = strlen(ap_ssid);
 
-        if (slen == 0u) {
-            ap_ssid = "eCzas-225kHz";
-            slen = strlen(ap_ssid);
-        }
         if (slen > sizeof wcfg.ap.ssid)
             slen = sizeof wcfg.ap.ssid;
         memcpy(wcfg.ap.ssid, ap_ssid, slen);
@@ -587,6 +629,7 @@ void wifi_server_get_ui_info(wifi_ui_info_t *out)
 #else /* Host or CONFIG_ESP_WIFI_ENABLED=n */
 
 int wifi_server_init(void) { return 0; }
+const char *wifi_server_hostname(void) { return NET_PROTO_HOSTNAME_XIAO; }
 int wifi_server_start(void) { return -1; }
 void wifi_server_stop(void) {}
 int wifi_server_set_credentials(const char *ssid, const char *pass)

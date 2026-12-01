@@ -25,7 +25,7 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
 - `hal_pps_schedule` oraz `pps_on_alarm` współdzielą spinlock `s_pps_mux`, co gwarantuje czyste rozbrojenie nieaktualnego alarmu i synchroniczne przełączanie wyjścia 1PPS oraz diody LED4 (`D4`) w pojedynczym zapisie rejestru GPIO banku 0 (`W1TS` / `W1TC`).
 - **Opt-in serwer Wi-Fi + HTTP + NTP Stratum 1 na rdzeniu Core 0 (`wifi_server.c` + `net_proto.c`):** Bluetooth jest wyłączony, a **Wi-Fi pozostaje domyślnie WYŁĄCZONE przy starcie** (`CONFIG_ECZAS_WIFI_DEFAULT_ON=n`), aby zapewnić pełną ciszę RF na 225 kHz. Po włączeniu komendą USB-Serial (`WIFI ON` lub `WIFI SET <ssid> <haslo>`) radio uruchamia się z obniżoną mocą TX **11 dBm** (`CONFIG_ECZAS_WIFI_TX_POWER_DBM=11`, `esp_wifi_set_max_tx_power(44)`) i udostępnia na rdzeniu 0:
   - `GET /` — polski panel WWW z czasem UTC/PL, statusem `FIX`/`DCD`/`FRM`/`CNR` i odtwarzaczem `<audio src="/radio.wav">`,
-  - `GET /api/status` — JSON z telemetrią odbiornika i statusem sieci,
+  - `GET /api/status` — JSON z telemetrią odbiornika, statusem sieci, nazwą urządzenia (`"hostname"`) i parametrami okna nasłuchu (`"auto_sync"`, `"sync_window_min":57`, `"sync_window_dur_s":180` na ATS-Mini V4),
   - `GET /radio.wav` — asynchroniczny ciągły strumień 8 kHz 16-bit mono PCM zasilany bezblokadowym buforem kołowym SPSC (`pcm_ringbuf_t`, 4096 próbek) z rdzenia Core 1,
   - `UDP:123` — lokalny **serwer NTP Stratum 1 (RFC 5905)** z identyfikatorem referencyjnym `ECZ` (lub `Stratum 16 / INIT` przed uzyskaniem `FIX`).
   Tablica partycji [`partitions.csv`](partitions.csv) rezerwuje **2 MB** na partycję aplikacyjną `factory` (w 8 MB flash XIAO ESP32-S3) oraz 24 KB `nvs` do zapamiętywania poświadczeń Wi-Fi. Pin `PIN_ADC = GPIO1` należy do **`ADC1_CHANNEL_0`**, dzięki czemu nie występuje żaden konflikt sprzętowy z Wi-Fi na ESP32-S3. Komenda `WIFI OFF` zatrzymuje serwer NTP/HTTP i całkowicie wyłącza radio Wi-Fi.
@@ -34,7 +34,7 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
   - `si4732_proto.{h,c}`, `ats_mini_font.{h,c}`, `ats_mini_ui.{h,c}` oraz `ats_mini_render.c` — czysty kod C bez zależności od ESP-IDF (w 100% testowany na hoście w `test_ats_mini.c` z ASan/UBSan, Clang `-Werror` i `cppcheck`): kodowanie komend `SI4732-A10`, parser `AM_RSQ_STATUS`, walidator `CRC-32` patcha SSB, wbudowana polska czcionka UTF-8 we Flash `.rodata` (pełne znaki `ĄĆĘŁŃÓŚŹŻąćęłńóśźż`), maszyna stanów enkodera dla 4 ekranów + dedykowanej **`Zakładki e-CzasPL`** z graficznymi checkboxami (`Serwer HTTP + Wi-Fi`, `DNR`, `Audio USB`, `Głośnik`), krzywa LiPo i renderer paskowy RGB565 `320×170`.
   - `ats_mini_si4732.{h,c}` — sterownik I2C dla `SI4732-A10` (`0x11` z fallbackiem `0x63`), strojenie 225 kHz AM / 224 kHz USB SSB z BFO oraz bezpieczny zapis/odczyt opcjonalnego lokalnego patcha SSB w NVS (`ssb_patch`, bez żadnych zastrzeżonych binariów w repozytorium).
   - `ats_mini_lcd.{h,c}` — sterownik 8-bit i80 `esp_lcd_panel_io_i80` z automatycznym rozpoznawaniem panelu przez `RDDID (0x04)` (`GC9307`, `ST7789-HG`, `ST7789V`), podświetleniem PWM LEDC (`GPIO38`) i niskim zużyciem RAM dzięki renderowaniu w paskach `320×17` (zero wymagań PSRAM).
-  - `ats_mini_board.{h,c}` — inicjalizacja zasilania (`GPIO15`), obsługa enkodera (`IO1/IO2/IO21`), pomiar baterii (`adc_oneshot` na `GPIO4 / ADC1_CH3`), odświeżanie LCD na Core 0 oraz koordynacja `ADC2_CH0` (`GPIO11`) z opcjonalnym Wi-Fi (`WIFI ON` czysto wstrzymuje `ADC2`, a `WIFI OFF` wznawia `40 kS/s` DMA).
+  - `ats_mini_board.{h,c}` — inicjalizacja zasilania (`GPIO15`), obsługa enkodera (`IO1/IO2/IO21`), pomiar baterii (`adc_oneshot` na `GPIO4 / ADC1_CH3`), odświeżanie LCD na Core 0 oraz koordynacja `ADC2_CH0` (`GPIO11`) z opcjonalnym Wi-Fi (`WIFI ON` czysto wstrzymuje `ADC2`, a `WIFI OFF` wznawia `40 kS/s` DMA). Czysto-C planista `ats_sync_sched_*` (testowany na hoście i w parytecie C-vs-JS) co godzinę o `xx:57:00` na maks. 180 s wstrzymuje Wi-Fi + HTTP/NTP, wznawia `ADC2 (IO11)` i przywraca Wi-Fi po nowej zweryfikowanej ramce e-CzasPL lub o `xx:00:00`.
 
 ### Komendy sterujące przez USB-Serial/JTAG (115200 baud)
 
@@ -42,7 +42,7 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
 
 | Komenda | Działanie |
 | --- | --- |
-| `ATS` | Wypisuje pełną linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... vol=... spk=... vbat=... pct=... patch=... panel=... adc=... wifi_pause=...` |
+| `ATS` | Wypisuje pełną linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... vol=... spk=... vbat=... pct=... patch=... panel=... adc=... wifi_pause=... sync_win=0\|1 sync_rem=<s>` |
 | `RADIO AM` | Przełączenie na **Polskie Radio Jedynka 225 kHz AM** (działa od razu bez patcha SSB) |
 | `RADIO ECZAS` | Przełączenie na tryb **e-CzasPL 224 kHz USB** + BFO (wymaga własnego lokalnego patcha SSB w NVS) |
 | `RADIO LW [kHz]` | Ręczne strojenie fal długich LW (`153..279 kHz`) |
@@ -62,9 +62,9 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
 | `AUDIO PIN ON\|OFF` | *(XIAO)* Włączenie / wyłączenie sprzętowego wyjścia PWM audio na `D2/GPIO3` (`J6 AUDIO_OUT`) |
 | `AUDIO USB ON\|OFF` | Włączenie / wyłączenie strumienia audio `AUD <base64>` (8 kHz G.711 µ-law) przez USB-C (domyślnie WYŁ) |
 | `DNR ON\|OFF` | Włączenie / wyłączenie filtra impulsowego (Noise Blanker) w DSP na kanale AM (domyślnie WYŁ) |
-| `WIFI ON` / `WIFI OFF` | Włączenie (STA lub SoftAP `eCzas-225kHz`, 11 dBm) / całkowite wyłączenie radia Wi-Fi (domyślnie WYŁ; na ATS-Mini V4 automatycznie pauzuje/wznawia `ADC2`) |
+| `WIFI ON` / `WIFI OFF` | Włączenie (STA lub SoftAP: ATS-Mini V4 `eczas-ats-mini-serwer`, XIAO `eCzas-225kHz`; 11 dBm; nazwa hosta DHCP ustawiana przez `esp_netif_set_hostname()`) / całkowite wyłączenie radia Wi-Fi (domyślnie WYŁ; na ATS-Mini V4 automatycznie pauzuje/wznawia `ADC2`, a przy włączonym Wi-Fi co godzinę o `xx:57` otwiera maks. 3-minutowe okno nasłuchu czasu) |
 | `WIFI SET <ssid> [haslo]` | Zapisanie sieci Wi-Fi w NVS i natychmiastowe połączenie (nazwy ze spacjami w cudzysłowie `"Moja Siec"`) |
-| `WIFI STATUS` / `STATUS` | Wypisanie aktualnego stanu (`CFG ...`, `NET ...`, a na ATS-Mini V4 również `ATS ...`) |
+| `WIFI STATUS` / `STATUS` | Wypisanie aktualnego stanu (`CFG ...`, `NET state=... host=eczas-ats-mini-serwer ssid=...`, a na ATS-Mini V4 również `ATS ...`) |
 
 ---
 

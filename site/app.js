@@ -136,7 +136,7 @@ const I18N = {
     wifi_st_connecting: 'Łączenie…',
     wifi_st_connected: 'Połączono',
     wifi_sw_label: 'Włącz serwer Wi-Fi (HTTP + /radio.wav + NTP UDP:123)',
-    wifi_sw_sub: 'Domyślnie WYŁ przy starcie dla ciszy RF na 225 kHz. Gdy brak zapisanej sieci, XIAO uruchamia własny punkt dostępowy <code>eCzas-225kHz</code>.',
+    wifi_sw_sub: 'Domyślnie WYŁ przy starcie dla ciszy RF na 225 kHz. Gdy brak zapisanej sieci, odbiornik uruchamia własny punkt dostępowy (ATS-Mini V4: <code>eczas-ats-mini-serwer</code>, XIAO: <code>eCzas-225kHz</code>).',
     wifi_ssid_label: 'Nazwa sieci Wi-Fi (SSID)',
     wifi_pass_label: 'Hasło Wi-Fi (puste = sieć otwarta)',
     wifi_save_btn: 'Zapisz sieć i połącz',
@@ -291,7 +291,7 @@ const I18N = {
     wifi_st_connecting: 'Connecting…',
     wifi_st_connected: 'Connected',
     wifi_sw_label: 'Enable Wi-Fi server (HTTP + /radio.wav + NTP UDP:123)',
-    wifi_sw_sub: 'OFF by default at boot for maximum 225 kHz RF silence. If no SSID is saved, XIAO starts its own <code>eCzas-225kHz</code> SoftAP.',
+    wifi_sw_sub: 'OFF by default at boot for maximum 225 kHz RF silence. If no SSID is saved, the receiver starts its own SoftAP (ATS-Mini V4: <code>eczas-ats-mini-serwer</code>, XIAO: <code>eCzas-225kHz</code>).',
     wifi_ssid_label: 'Wi-Fi Network Name (SSID)',
     wifi_pass_label: 'Wi-Fi Password (blank = open network)',
     wifi_save_btn: 'Save network & connect',
@@ -679,6 +679,7 @@ function handleParsedLine(parsed) {
       txDbm: parsed.txDbm,
       ntp: parsed.ntp,
       ssid: parsed.ssid,
+      host: parsed.host,
     };
     updateWifiUi();
     return;
@@ -850,7 +851,10 @@ function updateAtsUi() {
     $('ats-met-bfo').textContent = `${bfoSign}${a.bfoHz} Hz • VOL ${a.vol} • ${a.spk ? t('state_on') : t('state_off')}`;
   }
   if ($('ats-met-adc')) {
-    $('ats-met-adc').textContent = a.wifiPaused ? 'Wi-Fi ON (ADC2 wstrz.)' : `${a.adcRmsPct}%`;
+    const rem = a.syncRemS || 0;
+    $('ats-met-adc').textContent = a.syncWindow
+      ? `NASŁUCH CZASU ${a.adcRmsPct}% (Wi-Fi za ${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')})`
+      : a.wifiPaused ? 'Wi-Fi ON (ADC2 wstrz.)' : `${a.adcRmsPct}%`;
   }
 
   if ($('btn-ats-am')) $('btn-ats-am').classList.toggle('active', a.mode === 'am');
@@ -934,8 +938,9 @@ function updateWifiUi() {
   if (btnSave) btnSave.disabled = !connected;
 
   if (badge) {
+    const host = net.host ? ` • ${net.host}` : '';
     if (net.state === 'connected') {
-      badge.textContent = net.ssid ? `${t('wifi_st_connected')}: ${net.ssid}` : t('wifi_st_connected');
+      badge.textContent = (net.ssid ? `${t('wifi_st_connected')}: ${net.ssid}` : t('wifi_st_connected')) + host;
       badge.className = 'pill pill-ok';
     } else if (net.state === 'ap') {
       badge.textContent = net.ssid ? `${t('wifi_st_ap')}: ${net.ssid}` : t('wifi_st_ap');
@@ -943,6 +948,9 @@ function updateWifiUi() {
     } else if (net.state === 'connecting') {
       badge.textContent = t('wifi_st_connecting');
       badge.className = 'pill pill-warn';
+    } else if (state.ats && state.ats.syncWindow) {
+      badge.textContent = 'NASŁUCH CZASU (xx:57)';
+      badge.className = 'pill pill-accent';
     } else {
       badge.textContent = t('wifi_st_off');
       badge.className = 'pill pill-muted';

@@ -160,8 +160,10 @@
             <button class="preset" type="button" data-preset="antenna"><strong>📡 Strojenie anteny (słaby sygnał)</strong><span>Niski CNR/RSSI — obracaj BFO i patrz na paski</span></button>
             <button class="preset" type="button" data-preset="noio11"><strong>🔌 Bez lutu IO11 (samo flashowanie)</strong><span>ADC IO11 = 0% (BRAK IO11), AM działa</span></button>
             <button class="preset" type="button" data-preset="nopatch"><strong>⚠️ Brak patcha SSB (fallback 225 AM)</strong><span>Uczciwy status: 225 kHz AM zamiast 224 kHz USB</span></button>
-            <button class="preset" type="button" data-preset="wifi"><strong>📶 Wi-Fi WŁ (Serwer HTTP + NTP)</strong><span>Łączenie → 192.168.1.42, ADC2 (IO11) wstrzymany</span></button>
+            <button class="preset" type="button" data-preset="wifi"><strong>📶 Wi-Fi WŁ (Serwer HTTP + NTP)</strong><span>Łączenie → 192.168.1.42, ADC2 (IO11) wstrzymany, nasłuch czasu o xx:57</span></button>
+            <button class="preset" type="button" data-preset="okno57"><strong>🕒 Okno xx:57 (Nasłuch czasu)</strong><span>Zegar 14:57:30, Wi-Fi WŁ → NASŁUCH CZASU i odliczanie 2:30 → 0:00; o 15:00:00 (lub po ramce) Wi-Fi wraca</span></button>
           </div>
+          <button class="chip-btn sim-fix-btn" type="button" id="btn-fix">✅ Symuluj ramkę e-CzasPL (CRC OK)</button>
         </section>
 
         <section class="card" aria-labelledby="signal-heading">

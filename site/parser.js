@@ -424,7 +424,7 @@ function parseCfgLine(line) {
 }
 
 function parseNetLine(line) {
-  // NET state=off|ap|connecting|connected ip=<ip> rssi=<dbm> tx_dbm=11 ntp=<0|1> ssid=<ssid>
+  // NET state=off|ap|connecting|connected ip=<ip> rssi=<dbm> tx_dbm=11 ntp=<0|1> host=<hostname> ssid=<ssid>
   if (!line.startsWith('NET ')) return null;
   let rest = line.slice(4).trim();
   if (!rest) return null;
@@ -462,6 +462,7 @@ function parseNetLine(line) {
     rssi,
     txDbm,
     ntp,
+    host: kv.host || '',
     ssid: ssidRaw === '-' ? '' : ssidRaw,
     raw: line,
   };
@@ -487,9 +488,10 @@ function parseAudLine(line) {
 /**
  * Parsuje linię telemetrii ATS-Mini V4:
  *   ATS mode=eczas|am|lw freq=224 bfo=-11 rssi=42 snr=18 vol=42 spk=0
- *       vbat=4050 pct=85 patch=1 panel=ST7789 adc=28 wifi_pause=0
+ *       vbat=4050 pct=85 patch=1 panel=ST7789 adc=28 wifi_pause=0 sync_win=0 sync_rem=0
  *   (freq= to rzeczywiste strojenie SI4732: 224 kHz USB z aktywnym patchem SSB,
- *    225 kHz AM w trybie e-CzasPL bez działającego patcha)
+ *    225 kHz AM w trybie e-CzasPL bez działającego patcha; sync_win=1 oznacza
+ *    okno nasłuchu czasu xx:57–xx:00, sync_rem= sekundy do wznowienia Wi-Fi)
  */
 export function parseAtsLine(line) {
   if (typeof line !== 'string' || !line.startsWith('ATS ')) return null;
@@ -541,6 +543,8 @@ export function parseAtsLine(line) {
     view: kv.view || 'clock',
     backlightPct: kv.bl !== undefined ? Number.parseInt(kv.bl, 10) : null,
     rotDeg: kv.rot !== undefined ? Number.parseInt(kv.rot, 10) : null,
+    syncWindow: kv.sync_win === '1',
+    syncRemS: kv.sync_rem !== undefined ? Number.parseInt(kv.sync_rem, 10) || 0 : 0,
     raw: line,
   };
 }

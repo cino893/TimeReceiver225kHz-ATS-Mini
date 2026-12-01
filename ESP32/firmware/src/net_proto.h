@@ -30,6 +30,12 @@
 
 #define NET_WIFI_SSID_MAX           32u
 #define NET_WIFI_PASS_MAX           63u
+#define NET_HOSTNAME_MAX            32u
+
+/* Default device names (DHCP option 12 hostname + SoftAP SSID). */
+#define NET_PROTO_HOSTNAME_ATS_MINI "eczas-ats-mini-serwer"
+#define NET_PROTO_HOSTNAME_XIAO     "eczas-225khz-serwer"
+#define NET_PROTO_AP_SSID_XIAO      "eCzas-225kHz"
 
 typedef struct net_ntp_clock {
     int64_t unix_sec;         /* UTC seconds since 1970-01-01 (<=0 if unset) */
@@ -65,6 +71,10 @@ typedef struct net_status_snapshot {
     char wifi_state[16];  /* "off", "ap", "connecting", "connected" */
     int wifi_tx_dbm;      /* TX power cap in dBm (default 11) */
     char ssid[NET_WIFI_SSID_MAX + 1u];
+    char hostname[NET_HOSTNAME_MAX + 1u]; /* e.g. "eczas-ats-mini-serwer" */
+    int auto_sync;        /* 1 = hourly xx:57 time-listen window (ATS-Mini V4) */
+    int sync_window_min;  /* minute the listen window opens (57) */
+    int sync_window_dur_s;/* max listen window length in seconds (180) */
 } net_status_snapshot_t;
 
 typedef enum net_wifi_cmd_kind {
@@ -114,5 +124,9 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
  * Preserves exact case of SSID and password. */
 net_wifi_cmd_kind_t net_proto_parse_wifi_cmd(const char *line,
                                              net_wifi_cmd_t *out);
+
+/* Returns 1 if name is a valid RFC 1123 DHCP hostname label: 1..32 chars of
+ * [A-Za-z0-9-], not starting or ending with '-'. */
+int net_proto_hostname_valid(const char *name);
 
 #endif

@@ -28,6 +28,8 @@ typedef struct {
 int ats_mini_board_start(void);
 void ats_mini_update_adc_rms(uint8_t rms_pct);
 void ats_mini_set_wifi_paused(bool paused);
+/* xx:57 time-listen window state for the LCD (Wi-Fi paused, ADC2/IO11 listening). */
+void ats_mini_set_sync_state(bool window_active, uint16_t rem_s, bool auto_on);
 void ats_mini_update_time(int64_t posix_us, bool has_fix, bool frame_sync, float cnr_db, float f_if_hz);
 bool ats_mini_poll_ctrl_req(ats_board_ctrl_req_t *out);
 void ats_mini_sync_system_state(ats_wifi_state_t wifi_state,

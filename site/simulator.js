@@ -31,6 +31,12 @@ import {
   batteryPctToMv,
   polishLocalTime,
   formatTelemetryLine,
+  createSyncSched,
+  syncSchedStep,
+  syncSchedAbort,
+  SYNC_EV,
+  ATS_DEFAULT_HOSTNAME,
+  ATS_SYNC_FIX_AGE_NONE,
 } from './ats_sim.js';
 
 const $ = (id) => document.getElementById(id);
@@ -59,6 +65,11 @@ const sim = {
   wifiPhase: WIFI.OFF,
   wifiSince: 0,
   ntpNext: 0,
+  clockOffsetS: 0,
+  sched: createSyncSched(),
+  fixSeq: 0,
+  lastFixPosix: null,
+  nextFrameMs: 0,
   nz: { cnr: 0, rssi: 0, snr: 0, adc: 0, fif: 0 },
   dirty: true,
   lastRender: 0,
@@ -196,8 +207,12 @@ function processActions(fromRotate = false) {
     log('hw', `Enkoder → ${ui.enc_half_step ? 'Półkrok (2 zbocza = krok)' : 'Pełny (4 zbocza = krok)'}`);
   }
   if (acts & ACT.WIFI_TOGGLE) {
-    if (ui.wifi_on) startWifi();
-    else stopWifi();
+    if (ui.wifi_on) {
+      syncSchedAbort(sim.sched, monoS());
+      startWifi();
+    } else {
+      stopWifi();
+    }
   }
   if (acts & ACT.DNR_TOGGLE) log('hw', `Odszumianie DNR (USB/PCM) → ${ui.dnr_on ? 'WŁ' : 'WYŁ'}`);
   if (acts & ACT.USB_AUDIO_TOGGLE) log('hw', `Audio przez USB (8 kS/s PCM) → ${ui.usb_audio_on ? 'WŁ' : 'WYŁ'}`);
@@ -305,6 +320,52 @@ function walk(v, amp) {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+const monoS = () => Math.floor(performance.now() / 1000);
+const nowPosix = () => Date.now() / 1000 + sim.clockOffsetS;
+const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+/** One verified e-CzasPL frame (CRC OK) — exactly what ends the xx:57 listen window. */
+function verifiedFrame(manual = false) {
+  sim.fixSeq = (sim.fixSeq + 1) >>> 0;
+  sim.lastFixPosix = nowPosix();
+  if (!sim.timeSet) {
+    sim.timeSet = true;
+    log('hw', 'Dekoder e-CzasPL: ramka OK → zegar ustawiony (SYNCHR.)');
+  } else if (manual) {
+    log('hw', 'Dekoder e-CzasPL: zweryfikowana ramka (CRC OK) → zegar dosynchronizowany');
+  }
+}
+
+/** Port of ats_sync_poll() (main.c): hourly xx:57 time-listen window on ATS-Mini V4. */
+function runSyncScheduler(t) {
+  const posix = nowPosix();
+  const s = sim.sched;
+  const ev = syncSchedStep(s, {
+    wifi_user_on: ui.wifi_on,
+    has_time: tel.has_time,
+    minute: t.minute,
+    second: t.second,
+    mono_s: monoS(),
+    fix_seq: sim.fixSeq,
+    fix_age_s: sim.lastFixPosix === null ? ATS_SYNC_FIX_AGE_NONE : Math.max(0, Math.floor(posix - sim.lastFixPosix)),
+  });
+  if (ev === SYNC_EV.ENTER) {
+    sim.wifiPhase = WIFI.OFF;
+    sim.acq = 0;
+    log('net', `NASŁUCH CZASU (xx:57): Wi-Fi + HTTP/NTP wstrzymane, ADC2 (IO11) nasłuchuje 225 kHz — Wi-Fi za ${mmss(s.rem_s)}`);
+  } else if (ev === SYNC_EV.EXIT_FIX || ev === SYNC_EV.EXIT_TIMEOUT) {
+    log('net', ev === SYNC_EV.EXIT_FIX
+      ? 'Okno nasłuchu: nowa ramka e-CzasPL (CRC OK) → Wi-Fi + HTTP/NTP wznowione (Stratum 1)'
+      : 'Okno nasłuchu: pełna godzina (xx:00:00) → Wi-Fi + HTTP/NTP wznowione');
+    startWifi();
+  } else if (ev === SYNC_EV.CANCEL) {
+    log('net', 'Okno nasłuchu anulowane: Wi-Fi WYŁ przez użytkownika (ADC2 pracuje dalej)');
+  }
+  tel.wifi_sync_window = s.active;
+  tel.wifi_sync_rem_s = s.active ? s.rem_s : 0;
+  tel.wifi_sync_auto = ui.wifi_on;
+}
+
 function updateTelemetry(dtS) {
   const nz = sim.nz;
   nz.cnr = walk(nz.cnr, 0.5);
@@ -316,21 +377,31 @@ function updateTelemetry(dtS) {
   tel.si4732_ok = true;
   refreshDerivedRadio();
   tel.panel_name = 'ST7789';
-  tel.wifi_ssid = 'eCzas-225kHz';
+  tel.wifi_ssid = ATS_DEFAULT_HOSTNAME;
+
+  tel.has_time = sim.timeSet;
+  const t = params.live ? polishLocalTime(nowPosix()) : FROZEN_TIME;
+  Object.assign(tel, {
+    year: t.year, month: t.month, day: t.day, hour: t.hour, minute: t.minute, second: t.second, is_cest: t.is_cest,
+  });
+
+  // Hourly xx:57 listen window: Wi-Fi paused, ADC2 (IO11) listens; resumes on a fix or at xx:00:00
+  runSyncScheduler(t);
+  const listening = tel.wifi_sync_window;
 
   // Wi-Fi: connecting -> connected; ADC2 is paused while Wi-Fi is on (ESP32-S3 ADC2/Wi-Fi arbitration)
   const now = performance.now();
-  if (ui.wifi_on && sim.wifiPhase === WIFI.OFF) startWifi();
-  if (!ui.wifi_on && sim.wifiPhase !== WIFI.OFF) sim.wifiPhase = WIFI.OFF;
+  if (ui.wifi_on && !listening && sim.wifiPhase === WIFI.OFF) startWifi();
+  if ((!ui.wifi_on || listening) && sim.wifiPhase !== WIFI.OFF) sim.wifiPhase = WIFI.OFF;
   if (sim.wifiPhase === WIFI.CONNECTING && now - sim.wifiSince > 2200) {
     sim.wifiPhase = WIFI.CONNECTED;
     sim.ntpNext = now + 1200;
-    log('net', `Wi-Fi połączone: ${WIFI_IP} • HTTP :80 • NTP Stratum-1 :123`);
+    log('net', `Wi-Fi połączone: ${WIFI_IP} (${ATS_DEFAULT_HOSTNAME}) • HTTP :80 • NTP Stratum-1 :123`);
   }
   tel.wifi_state = sim.wifiPhase;
   tel.wifi_ip = sim.wifiPhase === WIFI.CONNECTED ? WIFI_IP : '';
   tel.ntp_active = sim.wifiPhase === WIFI.CONNECTED;
-  tel.wifi_paused_adc = ui.wifi_on;
+  tel.wifi_paused_adc = ui.wifi_on && !listening;
   if (tel.ntp_active && now >= sim.ntpNext) {
     tel.ntp_requests = (tel.ntp_requests + 1) >>> 0;
     sim.ntpNext = now + 1500 + Math.random() * 3500;
@@ -359,22 +430,17 @@ function updateTelemetry(dtS) {
   sim.acq = clamp(sim.acq + (good ? dtS : fair ? 0 : -2 * dtS), 0, 8);
   tel.frame_sync = fair && sim.acq >= 2;
   tel.fix_ok = good && sim.acq >= 5;
-  if (tel.fix_ok && !sim.timeSet) {
-    sim.timeSet = true;
-    log('hw', 'Dekoder e-CzasPL: ramka OK → zegar ustawiony (SYNCHR.)');
+  // e-CzasPL sends a verified frame every few seconds while the decoder holds FIX
+  if (tel.fix_ok && now >= sim.nextFrameMs) {
+    sim.nextFrameMs = now + 3000;
+    verifiedFrame();
   }
   tel.f_if_hz = decoding && tel.frame_sync ? Math.fround(Math.round((988.7 + bfoOff + nz.fif) * 100) / 100) : 0;
-
   tel.has_time = sim.timeSet;
-  const t = params.live ? polishLocalTime(Date.now() / 1000) : FROZEN_TIME;
-  Object.assign(tel, {
-    year: t.year, month: t.month, day: t.day, hour: t.hour, minute: t.minute, second: t.second, is_cest: t.is_cest,
-  });
 
   tel.usb_power = params.usb;
   tel.vbat_mv = params.usb ? 4420 : batteryPctToMv(params.bat);
 }
-
 /* ===================== Rendering ===================== */
 
 function renderLcd() {
@@ -434,14 +500,26 @@ function updateInspector() {
 
   const pct = batteryMvToPct(tel.vbat_mv);
   const dec = tel.fix_ok ? ['SYNCHR.', 'ok'] : tel.frame_sync ? ['ODBIÓR', ''] : ['SZUKAM', 'warn'];
-  const wifiTxt = tel.wifi_state === WIFI.CONNECTED
-    ? `STA ${WIFI_IP} • HTTP :80 • NTP :123 (${tel.ntp_requests} zapytań)`
-    : tel.wifi_state === WIFI.CONNECTING ? 'Łączenie… (start serwera)' : 'WYŁ';
+  const wifiTxt = tel.wifi_sync_window
+    ? `NASŁUCH CZASU 225 kHz • Wi-Fi + HTTP/NTP za ${mmss(tel.wifi_sync_rem_s)}`
+    : tel.wifi_state === WIFI.CONNECTED
+      ? `STA ${WIFI_IP} • HTTP :80 • NTP :123 (${tel.ntp_requests} zapytań)`
+      : tel.wifi_state === WIFI.CONNECTING ? 'Łączenie… (start serwera)' : 'WYŁ';
+  let syncTxt = 'nieaktywny (Wi-Fi WYŁ)';
+  if (tel.wifi_sync_window) syncTxt = `TRWA • ${mmss(tel.wifi_sync_rem_s)} do wznowienia Wi-Fi`;
+  else if (ui.wifi_on && tel.has_time) {
+    const p2 = (n) => String(n % 24).padStart(2, '0');
+    const h0 = tel.hour + (tel.minute >= 57 ? 1 : 0);
+    syncTxt = `co godzinę • następne ${p2(h0)}:57–${p2(h0 + 1)}:00 (maks. 3 min)`;
+  } else if (ui.wifi_on) syncTxt = 'brak czasu → okno 3 min po 57 min pracy Wi-Fi';
   setHtml('insp-esp', 'esp', [
-    row('ADC2 IO11', tel.wifi_paused_adc ? 'WSTRZYMANY (Wi-Fi)' : `AKTYWNY • 8 kS/s • ${tel.adc_rms_pct}%`,
-      tel.wifi_paused_adc ? 'purple' : tel.adc_rms_pct >= 15 ? 'ok' : tel.adc_rms_pct >= 5 ? 'warn' : 'bad'),
+    row('ADC2 IO11', tel.wifi_sync_window ? `NASŁUCH CZASU • 8 kS/s • ${tel.adc_rms_pct}%`
+      : tel.wifi_paused_adc ? 'WSTRZYMANY (Wi-Fi)' : `AKTYWNY • 8 kS/s • ${tel.adc_rms_pct}%`,
+    tel.wifi_sync_window ? 'ok' : tel.wifi_paused_adc ? 'purple' : tel.adc_rms_pct >= 15 ? 'ok' : tel.adc_rms_pct >= 5 ? 'warn' : 'bad'),
     row('Dekoder e-CzasPL', `${dec[0]} • CNR ${tel.cnr_db.toFixed(1)} dB${tel.f_if_hz > 100 ? ` • IF ${tel.f_if_hz.toFixed(1)} Hz` : ''}`, dec[1]),
-    row('Wi-Fi / HTTP / NTP', wifiTxt, tel.wifi_state === WIFI.CONNECTED ? 'purple' : ui.wifi_on ? 'warn' : ''),
+    row('Wi-Fi / HTTP / NTP', wifiTxt, tel.wifi_sync_window ? 'warn' : tel.wifi_state === WIFI.CONNECTED ? 'purple' : ui.wifi_on ? 'warn' : ''),
+    row('Nasłuch czasu xx:57', syncTxt, tel.wifi_sync_window ? 'ok' : ''),
+    row('Nazwa w sieci', `${ATS_DEFAULT_HOSTNAME} (DHCP / SoftAP)`),
     row('DNR USB', ui.dnr_on ? 'WŁ' : 'WYŁ', ui.dnr_on ? 'ok' : ''),
     row('Audio USB', ui.usb_audio_on ? 'WŁ (PCM 8 kS/s)' : 'WYŁ', ui.usb_audio_on ? 'ok' : ''),
     row('PWM podświetlenia 31,25 kHz', `${ui.backlight_pct}% (duty ${Math.floor((ui.backlight_pct * 255) / 100)}/255)`),
@@ -532,6 +610,14 @@ const PRESETS = {
     params: { cnr: 14.5, adc: 55, rssi: 48, snr: 22, patch: true },
     acq: 8, timeSet: true,
   },
+  okno57: {
+    name: 'Okno xx:57 (Nasłuch czasu)',
+    ui: { mode: MODE.ECZAS_SSB, view: VIEW.CLOCK, wifi_on: true, speaker_on: false, bfo_hz: SI4732_ECZAS_BFO_DEFAULT },
+    // CNR 4.5 dB: za słaby sygnał na pewny FIX — odliczanie biegnie do 15:00:00
+    params: { cnr: 4.5, adc: 48, rssi: 44, snr: 18, patch: true, live: true },
+    acq: 0, timeSet: true, clockLocal: [14, 57, 30], lastFixAgoS: 3500,
+    note: 'Zegar 14:57:30 → okno nasłuchu do 15:00:00. Kliknij „Symuluj ramkę e-CzasPL (CRC OK)” lub podnieś CNR, aby Wi-Fi wróciło od razu.',
+  },
 };
 
 function applyPreset(key) {
@@ -544,6 +630,14 @@ function applyPreset(key) {
   Object.assign(params, p.params);
   sim.acq = p.acq;
   sim.timeSet = p.timeSet;
+  sim.clockOffsetS = 0;
+  sim.sched = createSyncSched();
+  if (p.clockLocal) {
+    const [h, m, s] = p.clockLocal;
+    const t = polishLocalTime(Date.now() / 1000);
+    sim.clockOffsetS = h * 3600 + m * 60 + s - (t.hour * 3600 + t.minute * 60 + t.second);
+  }
+  sim.lastFixPosix = p.timeSet ? nowPosix() - (p.lastFixAgoS ?? 0) : null;
   if (!ui.wifi_on) sim.wifiPhase = WIFI.OFF;
   log('ui', `Scenariusz: ${p.name}`);
   ui.pending_actions |= ACT.RADIO_APPLY;
@@ -616,6 +710,11 @@ function bindControls() {
 
   $('btn-left').addEventListener('click', () => detent(-1));
   $('btn-right').addEventListener('click', () => detent(1));
+  $('btn-fix').addEventListener('click', () => {
+    verifiedFrame(true);
+    updateTelemetry(0);
+    sim.dirty = true;
+  });
   $('btn-short').addEventListener('click', () => applyButton(BTN.SHORT, 'przycisk'));
   $('btn-long').addEventListener('click', () => applyButton(BTN.LONG, 'przycisk'));
 

@@ -171,11 +171,65 @@ typedef struct {
     bool wifi_paused_adc;
     ats_wifi_state_t wifi_state;
     char wifi_ip[20];        /* e.g. "192.168.1.42" or "192.168.4.1" */
-    char wifi_ssid[33];      /* e.g. "eCzas-225kHz" */
+    char wifi_ssid[33];      /* e.g. "eczas-ats-mini-serwer" (SoftAP) */
     bool ntp_active;
     uint32_t ntp_requests;
     char panel_name[16];     /* e.g. "ST7789", "ST7789-HG", "GC9307" */
+    bool wifi_sync_window;   /* xx:57..xx:00 time-listen window: Wi-Fi paused, ADC2 (IO11) listening */
+    uint16_t wifi_sync_rem_s;/* seconds until Wi-Fi + HTTP/NTP resume (180..0) */
+    bool wifi_sync_auto;     /* user Wi-Fi ON -> hourly auto time-listen scheduler armed */
 } ats_ui_telemetry_t;
+
+/* Automatic hourly e-CzasPL time-listen window for ATS-Mini V4 (ADC2/IO11 and
+ * Wi-Fi are mutually exclusive on ESP32-S3). While the user keeps Wi-Fi ON, the
+ * Wi-Fi + HTTP/NTP server pauses at xx:57:00 and resumes on the first new
+ * verified e-CzasPL fix or at xx:00:00 (never more than 180 s off). Without a
+ * time base, a 180 s window opens after 57 min of continuous Wi-Fi runtime. */
+#define ATS_SYNC_WIN_START_MIN   57u
+#define ATS_SYNC_WIN_DUR_S       180u
+#define ATS_SYNC_UNSYNCED_RUN_S  3420u
+#define ATS_SYNC_FRESH_FIX_S     180u
+#define ATS_SYNC_MIN_ENTRY_S     15u  /* no xx:59:5x micro-window: too short to decode a frame */
+#define ATS_SYNC_FIX_AGE_NONE    0xFFFFFFFFu
+
+/* Default DHCP hostname (option 12) and SoftAP SSID of the ATS-Mini V4 */
+#define ATS_DEFAULT_HOSTNAME     "eczas-ats-mini-serwer"
+
+typedef enum {
+    ATS_SYNC_EV_NONE = 0,
+    ATS_SYNC_EV_ENTER = 1,        /* stop Wi-Fi + HTTP/NTP, resume ADC2 (IO11) */
+    ATS_SYNC_EV_EXIT_FIX = 2,     /* new verified fix -> restart Wi-Fi + HTTP/NTP */
+    ATS_SYNC_EV_EXIT_TIMEOUT = 3, /* xx:00:00 / 180 s budget -> restart Wi-Fi + HTTP/NTP */
+    ATS_SYNC_EV_CANCEL = 4        /* user switched Wi-Fi OFF during the window */
+} ats_sync_event_t;
+
+typedef struct {
+    bool wifi_user_on;       /* [✓] Serwer HTTP + Wi-Fi */
+    bool has_time;
+    uint8_t minute;          /* local == UTC minute/second (whole-hour offsets) */
+    uint8_t second;
+    uint32_t mono_s;         /* monotonic uptime seconds */
+    uint32_t fix_seq;        /* changes on every verified e-CzasPL fix (0 = never) */
+    uint32_t fix_age_s;      /* seconds since last verified fix (ATS_SYNC_FIX_AGE_NONE = never) */
+} ats_sync_input_t;
+
+typedef struct {
+    bool active;
+    bool by_clock;           /* window opened from the xx:57 slot (vs. 57-min unsynced fallback) */
+    bool prev_user_on;
+    uint16_t budget_s;
+    uint16_t rem_s;
+    uint32_t start_mono_s;
+    uint32_t run_since_mono_s;
+    uint32_t seq_at_start;
+    uint32_t slot_end_mono_s;    /* xx:00:00 of the running window's slot (mono time) */
+    uint32_t slot_done_until_s;  /* current xx:57..xx:59 slot already served until this mono time */
+} ats_sync_sched_t;
+
+void ats_sync_sched_init(ats_sync_sched_t *s);
+ats_sync_event_t ats_sync_sched_step(ats_sync_sched_t *s, const ats_sync_input_t *in);
+/* Abort an active window without an exit event (explicit WIFI ON/SET from USB). */
+void ats_sync_sched_abort(ats_sync_sched_t *s, uint32_t mono_s);
 
 /* Encoder quadrature + debounced short/long button state machine */
 void ats_encoder_init(ats_encoder_t *enc, bool a_high, bool b_high, bool btn_pressed);

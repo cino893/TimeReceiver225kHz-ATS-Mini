@@ -188,6 +188,14 @@ static void draw_sync_pill(strip_ctx_t *ctx, int x, const ats_ui_state_t *ui, co
     const char *st_txt;
     uint16_t st_bg;
     uint16_t st_fg = COL_BG;
+    if (tel->wifi_sync_window) {
+        /* xx:57 time-listen window: cyan pill with a 2 px amber frame */
+        fill_rect(ctx, x, 3, 68, 18, COL_CYAN);
+        draw_rect_frame(ctx, x, 3, 68, 18, COL_AMBER);
+        draw_rect_frame(ctx, x + 1, 4, 66, 16, COL_AMBER);
+        draw_text_centered(ctx, x + 34, 7, "NASŁUCH", 1, COL_BG);
+        return;
+    }
     if (tel->wifi_paused_adc || ui->wifi_on) {
         st_txt = "Wi-Fi WŁ";
         st_bg = COL_PURPLE;
@@ -208,16 +216,46 @@ static void draw_sync_pill(strip_ctx_t *ctx, int x, const ats_ui_state_t *ui, co
 
 static void format_wifi_summary(char *out, size_t cap, const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
 {
-    if (tel->wifi_state == ATS_WIFI_CONNECTED && tel->wifi_ip[0] != '\0') {
+    if (tel->wifi_sync_window) {
+        snprintf(out, cap, "NASŁUCH CZASU 225 kHz (Wi-Fi za %u:%02u)",
+                 (unsigned)(tel->wifi_sync_rem_s / 60u), (unsigned)(tel->wifi_sync_rem_s % 60u));
+    } else if (tel->wifi_state == ATS_WIFI_CONNECTED && tel->wifi_ip[0] != '\0') {
         snprintf(out, cap, "HTTP/NTP: %s", tel->wifi_ip);
     } else if (tel->wifi_state == ATS_WIFI_AP) {
-        const char *ssid = tel->wifi_ssid[0] ? tel->wifi_ssid : "eCzas-225kHz";
+        const char *ssid = tel->wifi_ssid[0] ? tel->wifi_ssid : ATS_DEFAULT_HOSTNAME;
         const char *ip = tel->wifi_ip[0] ? tel->wifi_ip : "192.168.4.1";
         snprintf(out, cap, "AP: %s  %s", ssid, ip);
     } else if (tel->wifi_state == ATS_WIFI_CONNECTING || ui->wifi_on) {
         snprintf(out, cap, "Wi-Fi: Łączenie / start serwera...");
     } else {
         snprintf(out, cap, "Serwer HTTP/Wi-Fi: WYŁ (Menu → włącz)");
+    }
+}
+
+static uint16_t net_color(const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
+{
+    if (tel->wifi_sync_window) {
+        return COL_CYAN;
+    }
+    return (tel->wifi_state == ATS_WIFI_CONNECTED) ? COL_GREEN :
+           (tel->wifi_state == ATS_WIFI_AP ? COL_PURPLE :
+           (ui->wifi_on ? COL_AMBER : COL_MUTED));
+}
+
+/* Network status line + right-aligned "Synchr. :57" hint (only if it fits without overlap). */
+static void draw_net_line(strip_ctx_t *ctx, int x, int y, int right_x,
+                          const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
+{
+    char line[64];
+    format_wifi_summary(line, sizeof(line), ui, tel);
+    draw_text(ctx, x, y, line, 1, net_color(ui, tel));
+    if (tel->wifi_sync_auto && !tel->wifi_sync_window && tel->has_time) {
+        static const char hint[] = "Synchr. :57";
+        int lw = ats_font_measure_px(line, 1);
+        int hw = ats_font_measure_px(hint, 1);
+        if (x + lw + 12 <= right_x - hw) {
+            draw_text_right(ctx, right_x, y, hint, 1, COL_CYAN);
+        }
     }
 }
 
@@ -248,8 +286,10 @@ static void render_header(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_
 
     draw_sync_pill(ctx, 93, ui, tel);
 
-    bool wifi_act = ui->wifi_on || (tel->wifi_state != ATS_WIFI_OFF);
-    uint16_t wf_col = (tel->wifi_state == ATS_WIFI_CONNECTED) ? COL_GREEN :
+    bool sync_win = tel->wifi_sync_window;
+    bool wifi_act = sync_win || ui->wifi_on || (tel->wifi_state != ATS_WIFI_OFF);
+    uint16_t wf_col = sync_win ? COL_CYAN :
+                      (tel->wifi_state == ATS_WIFI_CONNECTED) ? COL_GREEN :
                       (tel->wifi_state == ATS_WIFI_AP ? COL_PURPLE :
                       (wifi_act ? COL_AMBER : COL_MUTED));
     fill_rect(ctx, 166, 3, 72, 18, COL_CARD);
@@ -258,7 +298,14 @@ static void render_header(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_
     fill_rect(ctx, 175, 11, 2, 7, wifi_act ? wf_col : COL_OFF_PILL);
     fill_rect(ctx, 179, 8, 2, 10,
               (tel->wifi_state == ATS_WIFI_CONNECTED || tel->wifi_state == ATS_WIFI_AP) ? wf_col : COL_OFF_PILL);
-    draw_text(ctx, 185, 7, wifi_act ? "Wi-Fi" : "WYŁ", 1, wf_col);
+    if (sync_win) {
+        char cd[16];
+        snprintf(cd, sizeof(cd), "za %u:%02u",
+                 (unsigned)(tel->wifi_sync_rem_s / 60u), (unsigned)(tel->wifi_sync_rem_s % 60u));
+        draw_text(ctx, 185, 7, cd, 1, wf_col);
+    } else {
+        draw_text(ctx, 185, 7, wifi_act ? "Wi-Fi" : "WYŁ", 1, wf_col);
+    }
 
     draw_battery_widget(ctx, tel);
 }
@@ -314,11 +361,7 @@ static void render_clock_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
     draw_text_right(ctx, 306, 100, line, 1, COL_AMBER);
     fill_rect(ctx, 10, 115, 300, 1, COL_BORDER);
 
-    format_wifi_summary(line, sizeof(line), ui, tel);
-    uint16_t net_col = (tel->wifi_state == ATS_WIFI_CONNECTED) ? COL_GREEN :
-                       (tel->wifi_state == ATS_WIFI_AP ? COL_PURPLE :
-                       (ui->wifi_on ? COL_AMBER : COL_MUTED));
-    draw_text(ctx, 12, 122, line, 1, net_col);
+    draw_net_line(ctx, 12, 122, 306, ui, tel);
 
     fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
     fill_rect(ctx, 0, 144, ATS_LCD_W, 1, COL_BORDER);
@@ -383,19 +426,27 @@ static void render_radio_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
     draw_text(ctx, 12, 128, ui->usb_audio_on ? "Włączony (WŁ)" : "Wyłączony (WYŁ)", 1,
               ui->usb_audio_on ? COL_CYAN : COL_TEXT);
 
-    bool srv_on = (tel->wifi_state == ATS_WIFI_CONNECTED || tel->wifi_state == ATS_WIFI_AP);
+    bool sync_win = tel->wifi_sync_window;
+    bool srv_on = !sync_win && (tel->wifi_state == ATS_WIFI_CONNECTED || tel->wifi_state == ATS_WIFI_AP);
     fill_rect(ctx, 163, 114, 151, 26, COL_CARD);
-    draw_rect_frame(ctx, 163, 114, 151, 26, srv_on ? COL_PURPLE : COL_BORDER);
-    draw_text(ctx, 169, 116, srv_on ? "Serwer HTTP/NTP: WŁ" : "Serwer HTTP/NTP", 1,
-              srv_on ? COL_PURPLE : COL_MUTED);
-    if (srv_on) {
+    draw_rect_frame(ctx, 163, 114, 151, 26, sync_win ? COL_CYAN : (srv_on ? COL_PURPLE : COL_BORDER));
+    if (sync_win) {
+        draw_text(ctx, 169, 116, "NASŁUCH CZASU", 1, COL_CYAN);
+        snprintf(line, sizeof(line), "Wi-Fi za %u:%02u",
+                 (unsigned)(tel->wifi_sync_rem_s / 60u), (unsigned)(tel->wifi_sync_rem_s % 60u));
+        draw_text(ctx, 169, 128, line, 1, COL_AMBER);
+    } else if (srv_on) {
         const char *ip = tel->wifi_ip[0] ? tel->wifi_ip : "192.168.4.1";
+        draw_text(ctx, 169, 116, "Serwer HTTP/NTP: WŁ", 1, COL_PURPLE);
         snprintf(line, sizeof(line), "http://%s", ip);
         draw_text(ctx, 169, 128, line, 1, COL_GREEN);
-    } else if (ui->wifi_on) {
-        draw_text(ctx, 169, 128, "Uruchamianie Wi-Fi...", 1, COL_AMBER);
     } else {
-        draw_text(ctx, 169, 128, "Wyłączony (WYŁ)", 1, COL_TEXT);
+        draw_text(ctx, 169, 116, "Serwer HTTP/NTP", 1, COL_MUTED);
+        if (ui->wifi_on) {
+            draw_text(ctx, 169, 128, "Uruchamianie Wi-Fi...", 1, COL_AMBER);
+        } else {
+            draw_text(ctx, 169, 128, "Wyłączony (WYŁ)", 1, COL_TEXT);
+        }
     }
 
     fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
@@ -422,7 +473,12 @@ static void render_antenna_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, co
     draw_text(ctx, 8, 63, "Wejście ADC (IO11)", 1, COL_TEXT);
     const char *adc_badge;
     uint16_t adc_col;
-    if (tel->wifi_paused_adc) {
+    if (tel->wifi_sync_window) {
+        /* ADC2 (IO11) is running again during the xx:57 time-listen window */
+        snprintf(line, sizeof(line), "NASŁUCH CZASU %u%%", (unsigned)tel->adc_rms_pct);
+        adc_badge = line;
+        adc_col = COL_CYAN;
+    } else if (tel->wifi_paused_adc) {
         adc_badge = "WSTRZ. (Wi-Fi)";
         adc_col = COL_PURPLE;
     } else if (tel->adc_rms_pct >= 15u) {
@@ -512,11 +568,13 @@ static void render_eczas_tab_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, 
         draw_text_right(ctx, 310, 29, line, 1, tel->adc_rms_pct >= 15u ? COL_GREEN : COL_AMBER);
     }
 
-    format_wifi_summary(line, sizeof(line), ui, tel);
-    uint16_t net_col = (tel->wifi_state == ATS_WIFI_CONNECTED) ? COL_GREEN :
-                       (tel->wifi_state == ATS_WIFI_AP ? COL_PURPLE :
-                       (ui->wifi_on ? COL_AMBER : COL_MUTED));
-    draw_text(ctx, 10, 44, line, 1, net_col);
+    if (tel->wifi_sync_window) {
+        snprintf(line, sizeof(line), "NASŁUCH CZASU (Wi-Fi za %u:%02u)",
+                 (unsigned)(tel->wifi_sync_rem_s / 60u), (unsigned)(tel->wifi_sync_rem_s % 60u));
+        draw_text(ctx, 10, 44, line, 1, COL_CYAN);
+    } else {
+        draw_net_line(ctx, 10, 44, 310, ui, tel);
+    }
 
     /* Scrollable graphical checkbox list (4 visible rows, y=61..140) */
     for (int slot = 0; slot < ATS_ECZAS_VISIBLE_ROWS; ++slot) {
@@ -540,8 +598,12 @@ static void render_eczas_tab_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, 
                                                            ui->speaker_on;
             draw_checkbox(ctx, 10, ry + 3, checked, sel);
             draw_text(ctx, 28, ry + 4, ats_eczas_tab_label_pl(item), 1, sel ? COL_TEXT : COL_MUTED);
-            draw_text_right(ctx, 304, ry + 4, checked ? "WŁ" : "WYŁ", 1,
-                            checked ? COL_GREEN : COL_MUTED);
+            if (item == ATS_ECZAS_HTTP_WIFI && checked && tel->wifi_sync_window) {
+                draw_text_right(ctx, 304, ry + 4, "NASŁUCH", 1, COL_CYAN);
+            } else {
+                draw_text_right(ctx, 304, ry + 4, checked ? "WŁ" : "WYŁ", 1,
+                                checked ? COL_GREEN : COL_MUTED);
+            }
         } else {
             const char *ico = (item == ATS_ECZAS_BACK) ? "←" : "→";
             draw_text(ctx, 12, ry + 4, ico, 1, COL_CYAN);
@@ -639,7 +701,8 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
     } else if (ui->wifi_on || tel->wifi_state != ATS_WIFI_OFF) {
         char net_line[64];
         format_wifi_summary(net_line, sizeof(net_line), ui, tel);
-        uint16_t nc = (tel->wifi_state == ATS_WIFI_CONNECTED) ? COL_GREEN :
+        uint16_t nc = tel->wifi_sync_window ? COL_CYAN :
+                      (tel->wifi_state == ATS_WIFI_CONNECTED) ? COL_GREEN :
                       (tel->wifi_state == ATS_WIFI_AP ? COL_PURPLE : COL_AMBER);
         draw_text(ctx, 8, 152, net_line, 1, nc);
     } else {

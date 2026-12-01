@@ -704,6 +704,233 @@ static void test_nvs_prefs_serialization_and_safety(void)
     CHECK(clamped.backlight_pct == 100u);
 }
 
+static ats_sync_input_t sync_in(bool user_on, bool has_time, uint8_t hh_unused, uint8_t mm, uint8_t ss,
+                                uint32_t mono_s, uint32_t fix_seq, uint32_t fix_age_s)
+{
+    (void)hh_unused;
+    ats_sync_input_t in;
+    memset(&in, 0, sizeof(in));
+    in.wifi_user_on = user_on;
+    in.has_time = has_time;
+    in.minute = mm;
+    in.second = ss;
+    in.mono_s = mono_s;
+    in.fix_seq = fix_seq;
+    in.fix_age_s = fix_age_s;
+    return in;
+}
+
+static void test_hourly_sync_window_scheduler(void)
+{
+    ats_sync_sched_t s;
+    ats_sync_input_t in;
+    const uint32_t seq0 = 1000u;
+
+    /* Wi-Fi OFF: scheduler never fires, even at xx:57 */
+    ats_sync_sched_init(&s);
+    in = sync_in(false, true, 14, 57, 0, 100u, seq0, 9999u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && !s.active);
+
+    /* Wi-Fi ON at 14:30:00 (old fix): no window before :57 */
+    in = sync_in(true, true, 14, 30, 0, 200u, seq0, 1800u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && !s.active);
+    in = sync_in(true, true, 14, 56, 59, 200u + 1619u, seq0, 3419u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && !s.active);
+
+    /* Entry exactly at 14:57:00 with a 180 s budget */
+    uint32_t t0 = 200u + 1620u;
+    in = sync_in(true, true, 14, 57, 0, t0, seq0, 3420u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_ENTER);
+    CHECK(s.active && s.rem_s == 180u && s.by_clock);
+
+    /* Countdown 180 -> 0 tracks the clock (2:45, 1:00, 0:01) */
+    in = sync_in(true, true, 14, 57, 15, t0 + 15u, seq0, 3435u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && s.rem_s == 165u);
+    in = sync_in(true, true, 14, 59, 0, t0 + 120u, seq0, 3540u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && s.rem_s == 60u);
+    in = sync_in(true, true, 14, 59, 59, t0 + 179u, seq0, 3599u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && s.rem_s == 1u && s.active);
+
+    /* Timeout exit at 15:00:00 -> Wi-Fi resumes, never more than 180 s off */
+    in = sync_in(true, true, 15, 0, 0, t0 + 180u, seq0, 3600u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_EXIT_TIMEOUT);
+    CHECK(!s.active && s.rem_s == 0u);
+    in = sync_in(true, true, 15, 0, 1, t0 + 181u, seq0, 3601u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && !s.active);
+
+    /* Next hour: entry at 15:57:00, fresh verified fix at 15:58:20 -> early exit */
+    uint32_t t1 = t0 + 3600u;
+    in = sync_in(true, true, 15, 57, 0, t1, seq0, 7020u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_ENTER && s.rem_s == 180u);
+    in = sync_in(true, true, 15, 58, 20, t1 + 80u, seq0 + 7100u, 0u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_EXIT_FIX && !s.active);
+    /* No re-entry for the rest of this slot (15:58:30, 15:59:59) */
+    in = sync_in(true, true, 15, 58, 30, t1 + 90u, seq0 + 7100u, 10u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && !s.active);
+    in = sync_in(true, true, 15, 59, 59, t1 + 179u, seq0 + 7100u, 99u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && !s.active);
+    /* ...but the following hour's :57 opens again */
+    in = sync_in(true, true, 16, 10, 0, t1 + 780u, seq0 + 7100u, 700u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE);
+    in = sync_in(true, true, 16, 57, 0, t1 + 3600u, seq0 + 7100u, 3520u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_ENTER);
+
+    /* Manual Wi-Fi OFF during the window cancels it cleanly (Wi-Fi stays OFF) */
+    in = sync_in(false, true, 16, 57, 30, t1 + 3630u, seq0 + 7100u, 3550u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_CANCEL && !s.active && s.rem_s == 0u);
+    in = sync_in(false, true, 16, 58, 0, t1 + 3660u, seq0 + 7100u, 3580u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && !s.active);
+
+    /* Fresh-fix grace: Wi-Fi enabled at 14:58:10 with fix_age 40 s -> keep Wi-Fi until 15:57 */
+    ats_sync_sched_init(&s);
+    in = sync_in(true, true, 14, 58, 10, 5000u, 77u, 40u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && !s.active);
+    in = sync_in(true, true, 14, 59, 30, 5080u, 77u, 120u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && !s.active);
+    in = sync_in(true, true, 15, 57, 0, 8330u, 77u, 3370u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_ENTER && s.rem_s == 180u);
+
+    /* Without a fresh fix, enabling Wi-Fi at 14:58:10 enters at once until 15:00:00 */
+    ats_sync_sched_init(&s);
+    in = sync_in(true, true, 14, 58, 10, 9000u, 77u, 600u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_ENTER && s.rem_s == 110u);
+    in = sync_in(true, true, 15, 0, 0, 9110u, 77u, 710u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_EXIT_TIMEOUT);
+
+    /* Enabling at 14:59:50 is too short for a frame: wait for 15:57 */
+    ats_sync_sched_init(&s);
+    in = sync_in(true, true, 14, 59, 50, 9500u, 77u, 900u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && !s.active);
+
+    /* No time base: 57 min (3420 s) of continuous Wi-Fi -> 180 s fallback window */
+    ats_sync_sched_init(&s);
+    in = sync_in(true, false, 0, 0, 0, 10u, 0u, ATS_SYNC_FIX_AGE_NONE);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE);
+    in = sync_in(true, false, 0, 0, 0, 10u + 3419u, 0u, ATS_SYNC_FIX_AGE_NONE);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && !s.active);
+    in = sync_in(true, false, 0, 0, 0, 10u + 3420u, 0u, ATS_SYNC_FIX_AGE_NONE);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_ENTER && s.rem_s == 180u && !s.by_clock);
+    in = sync_in(true, false, 0, 0, 0, 10u + 3420u + 100u, 0u, ATS_SYNC_FIX_AGE_NONE);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && s.rem_s == 80u);
+    in = sync_in(true, false, 0, 0, 0, 10u + 3420u + 180u, 0u, ATS_SYNC_FIX_AGE_NONE);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_EXIT_TIMEOUT);
+    /* the next fallback window comes another 57 min later */
+    in = sync_in(true, false, 0, 0, 0, 10u + 3600u + 3419u, 0u, ATS_SYNC_FIX_AGE_NONE);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE);
+    in = sync_in(true, false, 0, 0, 0, 10u + 3600u + 3420u, 0u, ATS_SYNC_FIX_AGE_NONE);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_ENTER);
+    /* a first fix during the fallback window ends it at once */
+    in = sync_in(true, true, 21, 13, 7, 10u + 3600u + 3450u, 55u, 1u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_EXIT_FIX && !s.active);
+
+    /* Explicit WIFI ON/SET during a window aborts it without re-entering the slot */
+    ats_sync_sched_init(&s);
+    in = sync_in(true, true, 14, 57, 0, 20000u, 5u, 3000u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_ENTER);
+    ats_sync_sched_abort(&s, 20010u);
+    CHECK(!s.active);
+    in = sync_in(true, true, 14, 57, 11, 20011u, 5u, 3011u);
+    CHECK(ats_sync_sched_step(&s, &in) == ATS_SYNC_EV_NONE && !s.active);
+
+    /* NULL safety */
+    CHECK(ats_sync_sched_step(NULL, &in) == ATS_SYNC_EV_NONE);
+    CHECK(ats_sync_sched_step(&s, NULL) == ATS_SYNC_EV_NONE);
+}
+
+static int frame_count_color(const uint16_t *f, int x0, int y0, int w, int h, uint16_t col)
+{
+    int n = 0;
+    for (int y = y0; y < y0 + h; ++y) {
+        for (int x = x0; x < x0 + w; ++x) {
+            if (f[y * ATS_LCD_W + x] == col) {
+                n++;
+            }
+        }
+    }
+    return n;
+}
+
+static void test_sync_window_lcd_and_hostname(void)
+{
+    static uint16_t frame[ATS_LCD_W * ATS_LCD_H];
+    const uint16_t cyan = (uint16_t)(((56u & 0xF8u) << 8) | ((189u & 0xFCu) << 3) | (248u >> 3));
+    const uint16_t amber = (uint16_t)(((251u & 0xF8u) << 8) | ((191u & 0xFCu) << 3) | (36u >> 3));
+
+    /* Longest status strings fit 320 px with margin (5x10 font, 6 px advance) */
+    CHECK(ats_font_measure_px("NASŁUCH CZASU 225 kHz (Wi-Fi za 2:45)", 1) == 221);
+    CHECK(12 + ats_font_measure_px("NASŁUCH CZASU 225 kHz (Wi-Fi za 3:00)", 1) <= 306);
+    CHECK(10 + ats_font_measure_px("NASŁUCH CZASU (Wi-Fi za 3:00)", 1) <= 310);
+    CHECK(169 + ats_font_measure_px("NASŁUCH CZASU", 1) <= 312);
+    CHECK(ats_font_measure_px("NASŁUCH", 1) <= 66);
+    CHECK(185 + ats_font_measure_px("za 3:00", 1) <= 237);
+    CHECK(ats_font_measure_px("AP: eczas-ats-mini-serwer  192.168.4.1", 1) == 227);
+    CHECK(strcmp(ATS_DEFAULT_HOSTNAME, "eczas-ats-mini-serwer") == 0);
+
+    ats_ui_state_t ui;
+    ats_ui_init(&ui);
+    ui.mode = ATS_MODE_ECZAS_SSB;
+    ui.wifi_on = true;
+    ats_ui_telemetry_t tel;
+    memset(&tel, 0, sizeof(tel));
+    tel.has_time = true;
+    tel.year = 2026u; tel.month = 12u; tel.day = 1u;
+    tel.hour = 14u; tel.minute = 57u; tel.second = 15u;
+    tel.vbat_mv = 3950u;
+    tel.adc_rms_pct = 55u;
+    tel.si4732_ok = tel.patch_loaded = tel.ssb_active = true;
+    tel.wifi_sync_auto = true;
+    tel.wifi_sync_window = true;
+    tel.wifi_sync_rem_s = 165u;
+
+    /* Header pill: cyan with a 2 px amber frame on every live screen and the e-CzasPL tab */
+    const ats_screen_view_t views[] = {ATS_VIEW_CLOCK, ATS_VIEW_RADIO, ATS_VIEW_ANTENNA, ATS_VIEW_ECZAS_TAB};
+    uint32_t sums[4];
+    for (int i = 0; i < 4; ++i) {
+        ui.view = views[i];
+        ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+        int px = (views[i] == ATS_VIEW_ECZAS_TAB) ? 118 : 93;
+        CHECK(frame[3 * ATS_LCD_W + px] == amber);
+        CHECK(frame[4 * ATS_LCD_W + px + 1] == amber);
+        CHECK(frame[5 * ATS_LCD_W + px + 2] == cyan);
+        uint32_t sum = 0u;
+        for (int p = 0; p < ATS_LCD_W * ATS_LCD_H; ++p) sum = sum * 31u + frame[p];
+        sums[i] = sum;
+    }
+    CHECK(sums[0] != sums[1] && sums[1] != sums[2] && sums[2] != sums[3]);
+
+    /* Clock: cyan network line; radio tile cyan frame; antenna badge cyan (ADC2 live) */
+    ui.view = ATS_VIEW_CLOCK;
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    CHECK(frame_count_color(frame, 12, 122, 225, 10, cyan) > 150);
+    ui.view = ATS_VIEW_RADIO;
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    CHECK(frame[114 * ATS_LCD_W + 163] == cyan);
+    ui.view = ATS_VIEW_ANTENNA;
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    CHECK(frame_count_color(frame, 200, 63, 112, 10, cyan) > 80);
+    CHECK(frame[74 * ATS_LCD_W + 9] == cyan);
+
+    /* Wi-Fi running (no window): "Synchr. :57" hint at the right edge of the clock net line */
+    tel.wifi_sync_window = false;
+    tel.wifi_sync_rem_s = 0u;
+    tel.wifi_state = ATS_WIFI_CONNECTED;
+    memcpy(tel.wifi_ip, "192.168.1.42", 13u);
+    ui.view = ATS_VIEW_CLOCK;
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    int hint_w = ats_font_measure_px("Synchr. :57", 1);
+    CHECK(frame_count_color(frame, 306 - hint_w, 122, hint_w, 10, cyan) > 40);
+    tel.wifi_sync_auto = false;
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    CHECK(frame_count_color(frame, 306 - hint_w, 122, hint_w, 10, cyan) == 0);
+
+    /* Telemetry line exposes the window for the Web Monitor */
+    char line[256];
+    tel.wifi_sync_window = true;
+    tel.wifi_sync_rem_s = 42u;
+    CHECK(ats_format_telemetry_line(line, sizeof(line), &ui, &tel) > 60u);
+    CHECK(strstr(line, " sync_win=1 sync_rem=42") != NULL);
+}
+
 int main(void)
 {
     test_si4732_builders_and_parsers();
@@ -715,6 +942,8 @@ int main(void)
     test_audio_decimator_and_dnr();
     test_strip_renderer_all_views_and_telemetry();
     test_nvs_prefs_serialization_and_safety();
+    test_hourly_sync_window_scheduler();
+    test_sync_window_lcd_and_hostname();
     printf("test_ats_mini: ALL PASSED\n");
     return 0;
 }

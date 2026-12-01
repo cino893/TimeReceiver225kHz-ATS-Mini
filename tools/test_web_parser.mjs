@@ -251,8 +251,28 @@ test('parses ATS lines for ATS-Mini V4 radio, battery, panel, and ADC2 status', 
   assert.equal(am.backlightPct, 80);
   assert.equal(am.rotDeg, 180);
   assert.equal(ats.rotDeg, null);
+  assert.equal(ats.syncWindow, false);
+  assert.equal(ats.syncRemS, 0);
+
+  // ATS-Mini V4 hourly xx:57 time-listen window (Wi-Fi paused, ADC2/IO11 listening)
+  const win = parseAtsLine('ATS mode=eczas freq=224 bfo=-11 rssi=48 snr=22 vol=45 spk=0 bl=80 rot=0 vbat=3950 pct=76 usb=0 adc=55 si4732=1 patch=1 wifi_pause=0 wifi=1 dnr=0 aud=0 view=clock panel=ST7789 sync_win=1 sync_rem=165');
+  assert.equal(win.syncWindow, true);
+  assert.equal(win.syncRemS, 165);
+  assert.equal(win.wifiOn, true);
+  assert.equal(win.wifiPaused, false);
 
   assert.equal(parseSerialLine('ATS mode=bad freq=225').type, 'RAW');
+});
+
+test('parses NET host= (DHCP hostname eczas-ats-mini-serwer) before the free-form ssid', () => {
+  const ap = parseSerialLine('NET state=ap ip=192.168.4.1 rssi=0 tx_dbm=11 ntp=1 host=eczas-ats-mini-serwer ssid=eczas-ats-mini-serwer');
+  assert.equal(ap.type, 'NET');
+  assert.equal(ap.host, 'eczas-ats-mini-serwer');
+  assert.equal(ap.ssid, 'eczas-ats-mini-serwer');
+  const sta = parseSerialLine('NET state=connected ip=192.168.1.42 rssi=-54 tx_dbm=11 ntp=1 host=eczas-225khz-serwer ssid=Domowa Siec host=x');
+  assert.equal(sta.host, 'eczas-225khz-serwer');
+  assert.equal(sta.ssid, 'Domowa Siec host=x');
+  assert.equal(parseSerialLine('NET state=off ip=0.0.0.0 rssi=0 tx_dbm=11 ntp=0 ssid=-').host, '');
 });
 
 test('validates client-side SSB patch files (C header & raw binary) and builds serial commands', () => {

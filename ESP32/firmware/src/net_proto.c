@@ -290,6 +290,8 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
     char esc_ip[80];
     char esc_state[32];
     char esc_ssid[NET_WIFI_SSID_MAX * 2u + 2u];
+    char esc_host[NET_HOSTNAME_MAX * 2u + 2u];
+    char win_min[12];
     const char *time_in;
     const char *ip_in;
     const char *state_in;
@@ -306,6 +308,11 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
     (void)json_escape_str(ip_in, esc_ip, sizeof esc_ip);
     (void)json_escape_str(state_in, esc_state, sizeof esc_state);
     (void)json_escape_str(st->ssid, esc_ssid, sizeof esc_ssid);
+    (void)json_escape_str(st->hostname, esc_host, sizeof esc_host);
+    if (st->auto_sync)
+        snprintf(win_min, sizeof win_min, "%d", st->sync_window_min);
+    else
+        snprintf(win_min, sizeof win_min, "null");
 
     n = snprintf(
         dst, cap,
@@ -313,7 +320,9 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
         "\"cnr_db\":%.1f,\"phase_rms_deg\":%.1f,\"f_if_hz\":%.2f,"
         "\"mode\":\"%s\",\"audio_pin\":%s,\"audio_usb\":%s,\"dnr\":%s,"
         "\"ntp_stratum\":%d,\"wifi_rssi\":%d,\"ip\":\"%s\","
-        "\"wifi_state\":\"%s\",\"tx_dbm\":%d,\"ssid\":\"%s\"}",
+        "\"wifi_state\":\"%s\",\"tx_dbm\":%d,\"ssid\":\"%s\","
+        "\"hostname\":\"%s\",\"auto_sync\":%s,"
+        "\"sync_window_min\":%s,\"sync_window_dur_s\":%d}",
         esc_time,
         st->fix ? "true" : "false",
         st->dcd ? "true" : "false",
@@ -330,7 +339,11 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
         esc_ip,
         esc_state,
         st->wifi_tx_dbm,
-        esc_ssid);
+        esc_ssid,
+        esc_host,
+        st->auto_sync ? "true" : "false",
+        win_min,
+        st->auto_sync ? st->sync_window_dur_s : 0);
 
     if (n < 0 || (size_t)n >= cap) {
         dst[0] = '\0';
@@ -478,4 +491,22 @@ net_wifi_cmd_kind_t net_proto_parse_wifi_cmd(const char *line,
     }
 
     return NET_WIFI_CMD_NONE;
+}
+
+int net_proto_hostname_valid(const char *name)
+{
+    size_t len;
+    size_t i;
+
+    if (!name)
+        return 0;
+    len = strlen(name);
+    if (len == 0u || len > NET_HOSTNAME_MAX || name[0] == '-' || name[len - 1u] == '-')
+        return 0;
+    for (i = 0u; i < len; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if (!(isalnum(c) || c == '-') || c >= 0x80u)
+            return 0;
+    }
+    return 1;
 }

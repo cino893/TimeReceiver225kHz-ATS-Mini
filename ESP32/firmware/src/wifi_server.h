@@ -47,13 +47,18 @@ int wifi_server_set_credentials(const char *ssid, const char *pass);
 /* Returns 1 if Wi-Fi server is currently enabled, 0 if OFF. */
 int wifi_server_is_on(void);
 
+/* Device name used for DHCP option 12 (esp_netif_set_hostname on STA/AP netif),
+ * /api/status and the NET status line: CONFIG_ECZAS_HOSTNAME if valid, else
+ * "eczas-ats-mini-serwer" (ATS-Mini V4) or "eczas-225khz-serwer" (XIAO). */
+const char *wifi_server_hostname(void);
+
 /* Lock-free non-blocking push of one 8 kHz 16-bit PCM sample from Core 1. */
 void wifi_server_push_audio_pcm(int16_t pcm);
 
 /* Update shared clock & telemetry snapshot from Core 0 app_task. */
 void wifi_server_update_time(const wifi_time_update_t *upd);
 
-/* Emit one `NET state=... ip=... rssi=... tx_dbm=... ntp=... ssid=...` line. */
+/* Emit one `NET state=... ip=... rssi=... tx_dbm=... ntp=... host=... ssid=...` line. */
 void wifi_server_emit_status(void);
 
 typedef struct wifi_ui_info {

@@ -4,7 +4,11 @@
 static const char ECZAS_DASHBOARD_HTML[] =
     "<!DOCTYPE html><html lang=\"pl\"><head><meta charset=\"utf-8\">"
     "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-    "<title>e-CzasPL 225 kHz — Zegar, Radio i NTP</title>"
+#ifdef BOARD_ATS_MINI_V4
+    "<title>eczas-ats-mini-serwer — e-CzasPL 225 kHz, NTP Stratum 1</title>"
+#else
+    "<title>eczas-225khz-serwer — e-CzasPL 225 kHz, Radio i NTP</title>"
+#endif
     "<style>"
     "body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#0b101b;color:#e8eef9;padding:16px}"
     ".wrap{max-width:740px;margin:0 auto;display:grid;gap:14px}"
@@ -25,10 +29,10 @@ static const char ECZAS_DASHBOARD_HTML[] =
     "</style></head><body><div class=\"wrap\">"
 #ifdef BOARD_ATS_MINI_V4
     "<div class=\"card\"><h1>e-CzasPL 225 kHz • ATS-Mini V4 (SI4732)</h1>"
-    "<p class=\"sub\">Zegar atomowy (Solec Kujawski, podtrzymanie kwarcowe podczas Wi-Fi) i lokalny serwer NTP</p>"
+    "<p class=\"sub\">Urządzenie: <code id=\"host\">eczas-ats-mini-serwer</code> · zegar atomowy (Solec Kujawski) i lokalny serwer NTP</p>"
 #else
     "<div class=\"card\"><h1>e-CzasPL 225 kHz • Seeed Studio XIAO ESP32-S3</h1>"
-    "<p class=\"sub\">Zegar atomowy (Solec Kujawski), Polskie Radio Jedynka AM i lokalny serwer NTP Stratum 1</p>"
+    "<p class=\"sub\">Urządzenie: <code id=\"host\">eczas-225khz-serwer</code> · zegar atomowy (Solec Kujawski), Polskie Radio Jedynka AM i lokalny serwer NTP Stratum 1</p>"
 #endif
     "<div id=\"clk\" class=\"clk\">--:--:--</div>"
     "<div class=\"row\">"
@@ -45,6 +49,10 @@ static const char ECZAS_DASHBOARD_HTML[] =
     "<div class=\"tile\"><span class=\"lbl\">Wi-Fi (11 dBm)</span><strong id=\"m-wifi\">--</strong></div>"
     "</div></div>"
 #ifdef BOARD_ATS_MINI_V4
+    "<div class=\"card\"><h2>Automatyczny nasłuch czasu co godzinę (xx:57–xx:00)</h2>"
+    "<p class=\"sub\" id=\"sync\">Przy włączonym Wi-Fi odbiornik o <code>xx:57:00</code> wstrzymuje Wi-Fi oraz serwer HTTP/NTP na maks. 3 minuty, "
+    "nasłuchuje na <code>IO11</code> świeżej ramki e-CzasPL 225 kHz i wznawia Wi-Fi zaraz po zweryfikowanej ramce (CRC OK) lub o <code>xx:00:00</code>. "
+    "Dzięki temu NTP Stratum 1 pozostaje stale zsynchronizowany.</p></div>"
     "<div class=\"card\"><h2>Strumień audio (/radio.wav) — niedostępny na ATS-Mini V4 podczas Wi-Fi</h2>"
     "<p class=\"sub\">W odbiorniku ATS-Mini V4 wejście <code>ADC2 (IO11)</code> jest wstrzymywane podczas pracy Wi-Fi (ograniczenie sprzętowe ESP32-S3). "
     "Słuchaj Polskiego Radia Jedynka przez głośnik/słuchawki SI4732 lub przez USB Audio w Web Monitorze (po wyłączeniu Wi-Fi).</p></div>"
@@ -60,6 +68,7 @@ static const char ECZAS_DASHBOARD_HTML[] =
     "</div></div><script>"
     "const $=i=>document.getElementById(i);"
     "async function poll(){try{const r=await fetch('/api/status',{cache:'no-store'});const d=await r.json();"
+    "if(d.hostname){$('host').textContent=d.hostname;document.title=d.hostname+' — e-CzasPL 225 kHz';}"
     "$('m-utc').textContent=d.time_utc||'-';"
     "if(d.time_utc&&d.time_utc.length>=19){const dt=new Date(d.time_utc);"
     "$('clk').textContent=dt.toLocaleTimeString('pl-PL',{hour12:false});}else{$('clk').textContent='--:--:--';}"
