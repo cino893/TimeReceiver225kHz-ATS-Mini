@@ -37,7 +37,7 @@ void eczas_hal_set_bias(int64_t bias_samples);
  * at most every 10 s while the sample ring keeps dropping. dsp task only. */
 void eczas_hal_maybe_fs_evt(void);
 
-/* One-shot log of the first DMA words, and one EVT if channel 6 never appears. */
+/* One-shot log of the first DMA words, and one EVT if ADC1 channel 0 never appears. */
 void eczas_hal_adc_housekeeping(void);
 
 void eczas_hal_diag_flush(void);

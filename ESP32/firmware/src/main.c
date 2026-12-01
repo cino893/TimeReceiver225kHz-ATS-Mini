@@ -313,7 +313,7 @@ static void app_task(void *arg)
         if (eczas_hal_nmea_pending()) {
             (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2));
             eczas_hal_nmea_send();
-            /* '$' has been handed to UART2. Apply events that waited
+            /* '$' has been handed to UART1. Apply events that waited
              * through the edge. The 50 ms check still applies, so a
              * late sentence cannot push the next edge. */
             drain_demod_events();

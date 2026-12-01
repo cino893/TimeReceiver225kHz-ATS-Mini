@@ -10,10 +10,9 @@ choice ECZAS_NMEA_BAUD
     prompt "NMEA UART baud rate"
     default ECZAS_NMEA_BAUD_115200
     help
-        On esp32dev, NMEA is output on UART2 (TX=GPIO17, RX=GPIO16), 8N1,
-        while UART0 stays the 115200 USB console.
-        On seeed_xiao_esp32s3, NMEA is output on UART1 (TX=GPIO43/D6,
-        RX=GPIO44/D7), 8N1, while native USB-Serial/JTAG is the console.
+        On Seeed Studio XIAO ESP32-S3, NMEA is output on UART1
+        (TX=GPIO43/D6, RX=GPIO44/D7), 8N1, while native USB-Serial/JTAG
+        is the diagnostics console.
         Defining ECZAS_NMEA_BAUD on the compiler command line overrides
         this choice.
 

@@ -1,8 +1,0 @@
-# Target-specific defaults for Seeed Studio XIAO ESP32-S3 (seeed_xiao_esp32s3).
-# XIAO ESP32-S3 carries 8 MB QIO flash and exposes a native USB-C port.
-CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
-
-# Route diagnostics and ESP_LOG to the native USB-Serial/JTAG peripheral so
-# UART1 (GPIO43/44 = D6/D7) stays dedicated to NMEA output.
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
-CONFIG_ESP_CONSOLE_SECONDARY_NONE=y

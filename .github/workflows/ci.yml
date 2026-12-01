@@ -53,7 +53,7 @@ jobs:
         run: ./ESP32/tools/ci_host.sh
 
   firmware-esp32:
-    name: ESP32 / XIAO ESP32-S3 Firmware (PlatformIO / ESP-IDF)
+    name: Seeed Studio XIAO ESP32-S3 Firmware (PlatformIO / ESP-IDF)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -68,16 +68,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: pio-${{ hashFiles('ESP32/firmware/platformio.ini', 'ESP32/firmware/sdkconfig.defaults', 'ESP32/firmware/sdkconfig.defaults.*') }}
+          key: pio-${{ hashFiles('ESP32/firmware/platformio.ini', 'ESP32/firmware/sdkconfig.defaults') }}
           restore-keys: |
             pio-
 
       - name: Install PlatformIO
         run: pip install --upgrade platformio
-
-      - name: Build ESP32-DevKitC firmware (esp32dev)
-        working-directory: ESP32/firmware
-        run: pio run -e esp32dev
 
       - name: Build Seeed Studio XIAO ESP32-S3 firmware (seeed_xiao_esp32s3)
         working-directory: ESP32/firmware

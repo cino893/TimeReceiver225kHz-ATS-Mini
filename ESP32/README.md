@@ -14,8 +14,8 @@ and in `NOTES.md`.
 ## Architecture
 
 ```
-antenna head (225 kHz LC + JFET) -- cable -- mixer (74HC4053, LO on GPIO18)
-        -- audio ~989 Hz -- ADC GPIO34 -- demodulator -- app -- 1PPS / NMEA
+antenna head (225 kHz LC + JFET) -- cable -- mixer (SN74LV4053AD, LO on GPIO9/D10)
+        -- audio ~989 Hz -- ADC GPIO1/D0 -- demodulator -- app -- 1PPS / NMEA
 ```
 
 | Directory | Role |
@@ -23,7 +23,7 @@ antenna head (225 kHz LC + JFET) -- cable -- mixer (74HC4053, LO on GPIO18)
 | `core/` | C11 library. CRC-8, RS(15,9), scramble, frame codec, streaming demodulator. No ESP-IDF or FreeRTOS headers. Static library on the host, ESP-IDF component in the firmware. |
 | `app/` | FIX, sanity check, timekeeper, 1PPS schedule, NMEA RMC, `STS` / `FRM` / `EVT`, LED logic. Hardware access is the function table in `app/include/eczas_app/hal.h`. |
 | `host/` | Signal synthesizer, WAV I/O, simulated HAL, and the `eczas-host` binary. |
-| `firmware/` | Dual-target ESP32-S3 (`seeed_xiao_esp32s3`) / ESP32-DevKitC (`esp32dev`) HAL only: ADC, LEDC local oscillator, GPTimer 1PPS, NMEA UART. |
+| `firmware/` | Seeed Studio XIAO ESP32-S3 (`seeed_xiao_esp32s3`) HAL only: ADC, LEDC local oscillator, GPTimer 1PPS, `UART_NUM_1` NMEA, native USB-Serial/JTAG console. |
 | `hardware/` | Rev 2.0 KiCad 10 two-board projects (`head/` + `main/` schematics, 2-layer PCBs, Gerbers, BOMs, PDFs, preview PNGs), Python generators (`gen_schematics.py`, `gen_pcbs.py`), and stdlib verifier (`verify_hardware.py`). |
 | `tests/` | 26 ctest targets (core codec/RS/CRC/demod/edge, host synth/WAV, app FIX/holdover/NMEA/timing, header-only firmware `lo_check`/`hal_math`, and `cli_pty`). Recordings are not committed. |
 | `tools/ci_host.sh` | Header check, clang Release `-Werror` build when clang is on PATH, gcc Release and ASan/UBSan builds, all 26 ctests, `selftest --quick`. |
@@ -88,15 +88,13 @@ row S15 runs instead of SKIP.
 
 ## Firmware build
 
-Dual-target PlatformIO `espressif32@6.13.0` / ESP-IDF 5.5.3 (`framework = espidf`): `seeed_xiao_esp32s3` (Rev 2.0 KiCad 10 PCB) and legacy `esp32dev` (ESP32-DevKitC V4). Pinouts, flash, monitor, and boot lines are in `firmware/README.md`.
+PlatformIO `espressif32@6.13.0` / ESP-IDF 5.5.3 (`framework = espidf`) targeting **Seeed Studio XIAO ESP32-S3** (`seeed_xiao_esp32s3`, Rev 2.0 KiCad 10 PCB). Pinouts, flash, monitor, and boot lines are in `firmware/README.md`.
 
 ```
 cd ESP32/firmware
-pio run -e seeed_xiao_esp32s3        # Rev 2.0 default PCB
+pio run -e seeed_xiao_esp32s3
 pio run -e seeed_xiao_esp32s3 -t upload
 pio device monitor -e seeed_xiao_esp32s3
-
-pio run -e esp32dev                  # legacy Rev 1.0 DevKitC
 ```
 
 `firmware/CMakeLists.txt` adds `../core` and `../app`. Wi-Fi and
@@ -207,7 +205,7 @@ Positive `ECZAS_T0_OFFSET_US` moves the ESP32 pulse later.
 Procedure, plan §8 R1:
 
 1. Put the analog estimate and the path delay into the two macros. Leave the t0 macro at 0. Flash the firmware.
-2. For at least one hour, record GPIO23 (J4 pin 2, or J5 pin 3 after R26) against a GPS 1PPS on a scope or a logic analyzer. Use the rising edges.
+2. For at least one hour, record `GPIO7` / `D8` (`J5` pin 3 after `R26`) against a GPS 1PPS on a scope or a logic analyzer. Use the rising edges.
 3. Take the mean of `(t_GPS - t_ESP32)` in microseconds. Add it to `ECZAS_T0_OFFSET_US`. A positive mean means the ESP32 edge is early.
 4. Rebuild, flash, and check that the mean is near zero.
 
@@ -220,7 +218,7 @@ the host. For a board-only residual, assign `cfg.t0_offset_us` in
 
 ## Known limits
 
-- **DSB image.** The 74HC4053 mixer does not reject the other sideband. Programme audio near 2 kHz folds into the phase detector. The plan estimates 1–7° of extra phase noise. There is no SSB filter in variant A.
+- **DSB image.** The `SN74LV4053AD` mixer does not reject the other sideband. Programme audio near 2 kHz folds into the phase detector. The plan estimates 1–7° of extra phase noise. There is no SSB filter in variant A.
 - **No AGC.** Level is the RV1 trim. Phase decisions do not use amplitude, but the ADC still has to stay inside the 12 dB window (about 150–2450 mV). The target at the ADC is 0.8 V peak-to-peak.
 - **ADC sample rate.** The continuous ADC is asked for 40 kHz. The real rate is not known without a board. The firmware fits sample index to the 1 MHz GPTimer and prints one `EVT,adc fs` line after a 2 s span. More than about 100 ppm is absorbed by that HAL fit from sample index to microseconds, not by rewriting `fs_in`. The demodulator's 3 s grid is a separate fit and does not use that map.
 - **Demodulator bars.** Coherent decode is ≥ 99% at CNR 15 dB, ≥ 80% at 12 dB, and ≥ 20% at 10 dB. Differential decode is ≥ 95% at CNR 20 dB; the 15 dB row is printed and is not a bar. The old plan bars (80% coherent at 10 dB, 95% differential at 15 dB) are above an ideal detector with the Z06 repair budget, so they are not the tests. Ramps of 1 ms and 10 ms, and preamble `0x680C`, are inside the 99% bar at CNR 20 dB. Counts and the ideal-detector numbers are in `NOTES.md` under T10-Z07.

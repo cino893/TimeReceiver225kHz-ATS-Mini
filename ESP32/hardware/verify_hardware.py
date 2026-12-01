@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Verify consistency across KiCad 10 schematics, netlists, BOMs, 2-layer PCBs,
-Gerbers, and ESP32/ESP32-S3 firmware HAL pinouts (stdlib only).
+Gerbers, and Seeed Studio XIAO ESP32-S3 firmware HAL pinouts (stdlib only).
 
 Exit code 0 on complete pass; non-zero on any mismatch.
 """
@@ -129,17 +129,6 @@ def parse_pcb_footprints(path: pathlib.Path) -> tuple[dict[str, str], str]:
         if ref:
             fps[ref] = fp_name
     return fps, text
-
-
-def extract_hal_blocks(hal_text: str) -> tuple[str, str]:
-    m = re.search(
-        r"#if\s+defined\(CONFIG_IDF_TARGET_ESP32S3\)\s*&&\s*CONFIG_IDF_TARGET_ESP32S3(.*?)#else(.*?)#endif",
-        hal_text,
-        flags=re.DOTALL,
-    )
-    if not m:
-        raise RuntimeError("Could not locate ESP32-S3 / ESP32 pinout #if/#else block in hal_esp32.c")
-    return m.group(1), m.group(2)
 
 
 def extract_defines(block: str) -> dict[str, str]:
@@ -309,9 +298,7 @@ def main() -> int:
 
     # 4. Cross-check MAIN U5 (XIAO ESP32-S3) schematic netlist against firmware hal_esp32.c
     hal_text = HAL_C.read_text(encoding="utf-8")
-    s3_block, esp32_block = extract_hal_blocks(hal_text)
-    s3_defs = extract_defines(s3_block)
-    esp32_defs = extract_defines(esp32_block)
+    hal_defs = extract_defines(hal_text)
 
     xiao_map = [
         ("1",  "/ADC_IN",  "PIN_ADC",      "GPIO_NUM_1"),
@@ -330,7 +317,7 @@ def main() -> int:
         if ("U5", pin_no) not in main_nets.get(net_name, set()):
             errors.append(f"[MAIN/HAL] U5 pin {pin_no} not connected to net '{net_name}' in eczas_main.net")
         if macro is not None:
-            got = s3_defs.get(macro)
+            got = hal_defs.get(macro)
             if got != expected_val:
                 errors.append(f"[HAL/S3] {macro} = '{got}', expected '{expected_val}' (U5 pin {pin_no} / {net_name})")
 
@@ -341,37 +328,36 @@ def main() -> int:
         "ADC_OUT_FORMAT": "ADC_DIGI_OUTPUT_FORMAT_TYPE2",
     }
     for k, v in s3_expected_extra.items():
-        if s3_defs.get(k) != v:
-            errors.append(f"[HAL/S3] {k} = '{s3_defs.get(k)}', expected '{v}'")
+        if hal_defs.get(k) != v:
+            errors.append(f"[HAL/S3] {k} = '{hal_defs.get(k)}', expected '{v}'")
 
-    esp32_expected = {
-        "LO_GPIO": "18",
-        "PIN_ADC": "GPIO_NUM_34",
-        "ADC_CHAN": "ADC_CHANNEL_6",
-        "PIN_LED1_FRM": "GPIO_NUM_21",
-        "PIN_LED2_DCD": "GPIO_NUM_22",
-        "PIN_LED3_FIX": "GPIO_NUM_19",
-        "PIN_LED4": "26",
-        "PIN_PPS": "23",
-        "PIN_NMEA_TX": "GPIO_NUM_17",
-        "PIN_NMEA_RX": "GPIO_NUM_16",
-        "NMEA_UART_PORT": "UART_NUM_2",
-        "LEDC_MODE": "LEDC_HIGH_SPEED_MODE",
-        "ADC_OUT_FORMAT": "ADC_DIGI_OUTPUT_FORMAT_TYPE1",
-    }
-    for k, v in esp32_expected.items():
-        if esp32_defs.get(k) != v:
-            errors.append(f"[HAL/ESP32] {k} = '{esp32_defs.get(k)}', expected '{v}'")
-
-    # 5. Verify PlatformIO environments & sdkconfig defaults files
+    # 5. Verify PlatformIO environment (XIAO ESP32-S3 only) & consolidated sdkconfig.defaults
     pio_text = PIO_INI.read_text(encoding="utf-8")
-    for env in ("[env:esp32dev]", "[env:seeed_xiao_esp32s3]"):
-        if env not in pio_text:
-            errors.append(f"[PlatformIO] Missing environment {env} in platformio.ini")
-    for cfg in ("sdkconfig.defaults", "sdkconfig.defaults.esp32", "sdkconfig.defaults.esp32s3"):
-        p = PIO_INI.parent / cfg
-        if not p.is_file() or p.stat().st_size == 0:
-            errors.append(f"[PlatformIO] Missing {p.relative_to(REPO_ROOT)}")
+    pio_envs = re.findall(r"^\s*\[env:([^\]]+)\]", pio_text, flags=re.MULTILINE)
+    if pio_envs != ["seeed_xiao_esp32s3"]:
+        errors.append(
+            f"[PlatformIO] Expected sole environment ['seeed_xiao_esp32s3'] in platformio.ini, got {pio_envs}"
+        )
+    if "[env:esp32dev]" in pio_text:
+        errors.append("[PlatformIO] Legacy [env:esp32dev] must not be present in platformio.ini")
+
+    sdkcfg = PIO_INI.parent / "sdkconfig.defaults"
+    if not sdkcfg.is_file() or sdkcfg.stat().st_size == 0:
+        errors.append(f"[PlatformIO] Missing {sdkcfg.relative_to(REPO_ROOT)}")
+    else:
+        sdkcfg_text = sdkcfg.read_text(encoding="utf-8")
+        for req_line in (
+            "CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y",
+            "CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y",
+            "CONFIG_ESP_CONSOLE_SECONDARY_NONE=y",
+        ):
+            if req_line not in sdkcfg_text:
+                errors.append(f"[PlatformIO] Missing '{req_line}' in sdkconfig.defaults")
+
+    for obsolete_cfg in ("sdkconfig.defaults.esp32", "sdkconfig.defaults.esp32s3"):
+        p = PIO_INI.parent / obsolete_cfg
+        if p.exists():
+            errors.append(f"[PlatformIO] Obsolete target config still present: {p.relative_to(REPO_ROOT)}")
 
     if errors:
         print("\nHARDWARE VERIFICATION FAILED:", file=sys.stderr)
@@ -379,7 +365,7 @@ def main() -> int:
             print(f"  - {e}", file=sys.stderr)
         return 1
 
-    print("ALL CHECKS PASSED: HEAD + MAIN schematics, netlists, BOMs, 2-layer PCBs, Gerbers, and ESP32/XIAO-S3 HAL 100% consistent.")
+    print("ALL CHECKS PASSED: HEAD + MAIN schematics, netlists, BOMs, 2-layer PCBs, Gerbers, and XIAO ESP32-S3 HAL 100% consistent.")
     return 0
 
 
