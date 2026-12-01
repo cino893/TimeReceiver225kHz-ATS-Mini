@@ -194,10 +194,11 @@ int ats_si4732_init(void)
         return -1;
     }
 
-    uint8_t cmd[1];
+    uint8_t cmd[1] = {0};
     uint8_t resp[9];
     si4732_rev_t rev;
-    if (si4732_send_cmd_read(cmd, si4732_build_get_rev(cmd), resp, sizeof(resp)) &&
+    size_t rev_len = si4732_build_get_rev(cmd);
+    if (si4732_send_cmd_read(cmd, rev_len, resp, sizeof(resp)) &&
         si4732_parse_rev(resp, &rev)) {
         ESP_LOGI(TAG, "SI4732-A10 detected @0x%02x part=%u rev=%c fw=%c.%c",
                  (unsigned)addr, (unsigned)rev.part_number,
