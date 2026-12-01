@@ -5,6 +5,7 @@
 #include "eczas_app/app.h"
 
 #include "esp_log.h"
+#include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -36,6 +37,15 @@ static const char *TAG = "eczas";
  * is seconds of backlog. A normal run does not drop. */
 #define DEMOD_EVT_DEPTH 16
 #define DEMOD_EVT_DRAIN_MAX 32
+
+/* Longest single block in app_task. Bounds the diag flush latency. */
+#define APP_IDLE_WAIT_MS 20
+
+/* app_task converts microseconds to ticks as 1 tick = 1 ms, and waits
+ * 2 ticks for the PPS notify inside the 2 ms NMEA window. */
+#if defined(CONFIG_FREERTOS_HZ) && CONFIG_FREERTOS_HZ != 1000
+#error "app_task timing needs CONFIG_FREERTOS_HZ=1000 (sdkconfig.defaults)"
+#endif
 
 enum {
     DEMOD_EVT_DCD = 1,
@@ -171,6 +181,22 @@ static void drain_demod_events(void)
     }
 }
 
+/* app_task. Block for up to ms until the demod queue is non-empty. The
+ * event stays on the queue: drain_demod_events applies it with the 50 ms
+ * check, so this only replaces a blind sleep with a wake-on-event. */
+static void wait_demod_event(int ms)
+{
+    demod_evt_t peek;
+
+    if (ms < 1)
+        ms = 1;
+    if (!g_evq) {
+        vTaskDelay(pdMS_TO_TICKS((TickType_t)ms));
+        return;
+    }
+    (void)xQueuePeek(g_evq, &peek, pdMS_TO_TICKS((TickType_t)ms));
+}
+
 static void drain_adc(void)
 {
     int16_t buf[ECZAS_ADC_FRAME];
@@ -242,19 +268,34 @@ static void app_task(void *arg)
         drain_demod_events();
         now = eczas_hal_read_us();
         next = eczas_app_next_event_us(&g_app);
-        if (next != INT64_MAX && next > now) {
+        if (next == INT64_MAX) {
+            /* Nothing scheduled: block until a demod event arrives (it is
+             * applied by drain_demod_events at the top of the loop) or
+             * 20 ms pass. Never spin here; IDLE0 feeds the task WDT. */
+            wait_demod_event(APP_IDLE_WAIT_MS);
+        } else if (next > now) {
             int64_t dt = next - now;
 
             if (dt <= 2000) {
                 spin = 1;
             } else {
+                /* 1 tick = 1 ms (CONFIG_FREERTOS_HZ=1000, checked above). A
+                 * block of ms ticks ends within ms ms, so >= 1.5 ms is left
+                 * before next for the spin below. */
                 int64_t ms = (dt - 1500) / 1000;
+                int64_t drain_ms = (dt - APP_EVT_SLACK_US) / 1000;
 
                 if (ms < 1)
                     ms = 1;
-                if (ms > 20)
-                    ms = 20;
-                vTaskDelay(pdMS_TO_TICKS((TickType_t)ms));
+                if (ms > APP_IDLE_WAIT_MS)
+                    ms = APP_IDLE_WAIT_MS;
+                /* While the slack is >= 50 ms a demod event can be applied
+                 * right away, so wake on it. Closer to the edge it would
+                 * only stay on the queue, so sleep instead of spinning. */
+                if (drain_ms >= 1)
+                    wait_demod_event((int)(drain_ms < ms ? drain_ms : ms));
+                else
+                    vTaskDelay(pdMS_TO_TICKS((TickType_t)ms));
                 now = eczas_hal_read_us();
                 if (now < next && next - now <= 2000)
                     spin = 1;

@@ -198,7 +198,8 @@ T06:
   double: `us = t1 + (hw - n1) * (t1 - t0) / (n1 - n0)`. Until two
   distinct points the slope is the nominal 25 µs/sample. One
   `EVT,adc fs <whole>.<tenth> Hz` is emitted once the anchor span
-  reaches 2 s. A 60 s line is not printed. 100 ppm of sample-rate
+  reaches 2 s. A 60 s line is not printed. Later SPSC drops print
+  `EVT,adc drops <delta>` at most every 10 s. 100 ppm of sample-rate
   error is about 0.1 Hz at the IF, inside the ±60 Hz acquisition.
   The stamp is the timer at callback entry, about one sample (25 µs)
   after the last conversion.
@@ -217,9 +218,10 @@ T06:
   malloc, print, or touch UART. NMEA is copied in `uart_nmea_write`
   and shifted from `app_task` after that notification, with a 2 ms
   cap. The first poll emits the catch-up pulse for local time 0.
-  Its LED4 off-time is already in the past, so the task may clear
-  GPIO26 on the next poll while the ISR holds GPIO23 for `width_us`
-  (or `now + width` when the scheduled fall is already behind).
+  `hal_pps_schedule` disarms any pending alarm (and drops a pulse that
+  is still high) under `s_pps_mux` before arming the new rise; the ISR
+  takes the same lock. While a pulse is armed or high, `led_set` for
+  LED4 is ignored, so GPIO26 moves only with GPIO23 in the ISR.
 - Delays passed to `eczas_app_init` are 0. Demod t0 is already CIC/FIR
   group-delay compensated (~31 ms); a second digital subtraction would
   pull 1PPS early. `cfg_get` / `cfg_set` are NULL.
@@ -335,7 +337,11 @@ T09:
   no LeakSanitizer or UBSan diagnostic. `demod_snr` and `demod_offsets`
   fail on the same asserts as Release, with the same counts, not on a
   sanitizer fault.
-- ISR: `pps_on_alarm`, `adc_done` and `adc_pool_ovf` are `IRAM_ATTR`.
+- ISR: `pps_on_alarm` and `adc_done` are `IRAM_ATTR`. `on_pool_ovf`
+  is not registered: `adc_done` reads every DMA frame directly and
+  `adc_continuous_read` is never called, so IDF's store ringbuf is
+  always full and that callback would fire on every frame. Loss is
+  counted only by the SPSC ring (`overflow_frames`).
   They do not malloc, printf or touch UART. The ADC callback parses
   into the free ring slot and drops the frame if the ring is full.
   The PPS ISR writes GPIO23 and GPIO26 with W1TS/W1TC, arms the fall
