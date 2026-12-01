@@ -44,7 +44,10 @@ jobs:
           node --check site/parser.js
           node --check site/audio_denoiser.js
           node --check site/app.js
+          node --check site/ats_sim.js
+          node --check site/simulator.js
           node --test tools/test_web_parser.mjs
+          node --test site/test_ats_sim.mjs
           python3 -m py_compile ESP32/firmware/scripts/merge_bin.py
           python3 -c "import json; d = json.load(open('site/manifest.json')); assert d['builds'][0]['chipFamily'] == 'ESP32-S3'"
           python3 -c "import json; d = json.load(open('site/manifest-ats-mini.json')); assert d['builds'][0]['chipFamily'] == 'ESP32-S3'"
@@ -61,6 +64,49 @@ jobs:
 
       - name: Build and test host suite
         run: ./ESP32/tools/ci_host.sh
+
+  simulator-parity:
+    name: ATS-Mini Web Simulator (C-vs-JS pixel parity)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install C compilers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential clang
+
+      - name: Build real firmware renderer harness (GCC + Clang, -Werror)
+        run: |
+          mkdir -p build/sim
+          SRC=ESP32/firmware/src
+          for cc in gcc clang; do
+            "$cc" -std=c11 -O2 -Wall -Wextra -Werror -I "$SRC" \
+              ESP32/firmware/test/sim_dump_frames.c \
+              "$SRC/si4732_proto.c" "$SRC/ats_mini_font.c" "$SRC/ats_mini_ui.c" "$SRC/ats_mini_render.c" \
+              -lm -o "build/sim/sim_dump_frames_$cc"
+            "build/sim/sim_dump_frames_$cc" --selfcheck
+          done
+
+      - name: Compare every pixel (320x170) of ats_mini_render.c vs site/ats_sim.js
+        shell: bash
+        run: |
+          for cc in gcc clang; do
+            echo "== C harness built with $cc =="
+            ATS_SIM_C_BIN="build/sim/sim_dump_frames_$cc" ATS_SIM_REQUIRE_PARITY=1 \
+              node --test site/test_ats_sim.mjs | tee "build/sim/parity_$cc.log"
+            grep -q 'px identical, 0 mismatched' "build/sim/parity_$cc.log"
+            {
+              echo "### $cc"
+              grep -m1 'C-vs-JS pixel parity' "build/sim/parity_$cc.log"
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
 
   firmware-esp32:
     name: ESP32-S3 Firmware (ATS-Mini V4 + XIAO ESP32-S3)

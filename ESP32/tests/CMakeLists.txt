@@ -88,3 +88,17 @@ target_include_directories(ats_mini PRIVATE
     ${CMAKE_SOURCE_DIR}/firmware/src)
 target_compile_features(ats_mini PRIVATE c_std_11)
 add_test(NAME ats_mini COMMAND ats_mini)
+
+# ATS-Mini V4 web simulator parity harness (site/test_ats_sim.mjs drives it in CI);
+# the selfcheck verifies 17-row DMA strips == full frame on all 5 screens.
+add_executable(ats_sim_dump
+    ${CMAKE_SOURCE_DIR}/firmware/test/sim_dump_frames.c
+    ${CMAKE_SOURCE_DIR}/firmware/src/si4732_proto.c
+    ${CMAKE_SOURCE_DIR}/firmware/src/ats_mini_font.c
+    ${CMAKE_SOURCE_DIR}/firmware/src/ats_mini_ui.c
+    ${CMAKE_SOURCE_DIR}/firmware/src/ats_mini_render.c)
+target_link_libraries(ats_sim_dump PRIVATE m)
+target_include_directories(ats_sim_dump PRIVATE
+    ${CMAKE_SOURCE_DIR}/firmware/src)
+target_compile_features(ats_sim_dump PRIVATE c_std_11)
+add_test(NAME ats_sim_dump_selfcheck COMMAND ats_sim_dump --selfcheck)

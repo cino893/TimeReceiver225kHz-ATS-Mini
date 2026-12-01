@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Symulator ekranu ATS-Mini V4 — e-CzasPL 225 kHz (piksel w piksel z firmware)</title>
+  <meta
+    name="description"
+    content="Interaktywny symulator ekranu LCD 320×170 i enkodera ATS-Mini V4 z firmware e-CzasPL 225 kHz. Renderowanie RGB565 piksel w piksel identyczne z kodem C (sprawdzane w CI)."
+  />
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./simulator.css" />
+</head>
+<body class="sim-page">
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-dot" aria-hidden="true"></div>
+        <div>
+          <h1 class="brand-title">Symulator ATS-Mini V4</h1>
+          <p class="brand-sub">Ekran LCD 320×170 RGB565 + enkoder • firmware e-CzasPL 225 kHz uruchomiony w przeglądarce</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <a class="btn btn-outline btn-sm" href="./index.html">← Web Flasher i Monitor</a>
+        <a
+          class="btn btn-ghost btn-sm"
+          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/doc/ATS_MINI.md"
+          target="_blank"
+          rel="noopener"
+        >Przewodnik ATS-Mini</a>
+        <a
+          class="btn btn-ghost btn-sm"
+          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/site/ats_sim.js"
+          target="_blank"
+          rel="noopener"
+        >Kod symulatora</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-stack">
+    <section class="card hero-card sim-intro" aria-labelledby="sim-heading">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">Piksel w piksel z firmware • bez sprzętu</span>
+          <h2 id="sim-heading">Interaktywny symulator ekranu ATS-Mini V4</h2>
+          <p class="muted-sm">
+            Ten sam kod interfejsu co w radiu: czcionka 5×10 z polskimi znakami, maszyna stanów enkodera, menu
+            i wszystkie 5 ekranów (<strong>ZEGAR ATOMOWY</strong>, <strong>PR JEDYNKA 225 kHz</strong>,
+            <strong>STROJENIE ANTENY</strong>, <strong>MENU PROJEKTU</strong>, <strong>Zakładka e-CzasPL</strong>).
+            CI kompiluje prawdziwe <code>ats_mini_render.c</code> i porównuje każdą klatkę z tym symulatorem —
+            <strong>0 / 54 400 różnych pikseli</strong>.
+          </p>
+        </div>
+        <div class="sim-chips">
+          <span class="chip chip-accent">320×170 RGB565</span>
+          <span class="pill pill-ok">C ⇔ JS: 0 px różnicy</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="sim-grid">
+      <!-- ================= RADIO ================= -->
+      <section class="card sim-device-card" aria-labelledby="device-heading">
+        <div class="section-head sim-device-head">
+          <div>
+            <span class="eyebrow">Urządzenie</span>
+            <h2 id="device-heading">ATS-Mini V4 (ESP32-S3 + SI4732)</h2>
+          </div>
+          <div class="zoom-group" role="radiogroup" aria-label="Powiększenie ekranu">
+            <button class="chip-btn" type="button" data-zoom="2" aria-pressed="true">2×</button>
+            <button class="chip-btn" type="button" data-zoom="3" aria-pressed="false">3×</button>
+            <button class="chip-btn" type="button" data-zoom="fit" aria-pressed="false">Dopasuj</button>
+          </div>
+        </div>
+
+        <div class="device-stage" id="device-stage" style="--z: 2">
+          <div class="radio" id="radio">
+            <div class="radio-top" aria-hidden="true">
+              <div class="sma">
+                <div class="sma-cable"></div>
+                <div class="sma-nut"></div>
+                <span class="sma-badge" id="ant-badge">Antena ferrytowa 225 kHz</span>
+              </div>
+              <div class="jack" title="Gniazdo 3,5 mm (LOUT)"><span></span></div>
+              <div class="pwr-switch" title="Wyłącznik zasilania"><span></span></div>
+            </div>
+
+            <div class="radio-face">
+              <div class="lcd-bezel">
+                <canvas id="lcd" width="320" height="170" aria-label="Ekran LCD ATS-Mini V4 320×170" role="img"></canvas>
+                <div class="lcd-glass" aria-hidden="true"></div>
+              </div>
+              <div class="radio-side">
+                <div class="grille" aria-hidden="true"></div>
+                <div class="knob-wrap">
+                  <svg class="knob-ring" viewBox="0 0 100 100" aria-hidden="true">
+                    <circle class="ring-bg" cx="50" cy="50" r="46" />
+                    <circle class="ring-fg" id="knob-ring" cx="50" cy="50" r="46" pathLength="100" />
+                  </svg>
+                  <div
+                    class="knob"
+                    id="knob"
+                    tabindex="0"
+                    role="button"
+                    aria-label="Enkoder obrotowy: kółko myszy lub przeciąganie = obrót, klik = krótki, przytrzymaj 650 ms = długi"
+                  >
+                    <div class="knob-cap" id="knob-cap"><span class="knob-mark"></span></div>
+                  </div>
+                </div>
+                <span class="knob-label">ENKODER</span>
+              </div>
+            </div>
+
+            <div class="radio-bottom" aria-hidden="true">
+              <span class="led" id="pwr-led"></span>
+              <span class="radio-brand">ATS-MINI&nbsp;V4 • SI4732 • ESP32-S3</span>
+              <span class="usbc"></span>
+            </div>
+          </div>
+        </div>
+
+        <p class="screen-hint" id="screen-hint" aria-live="polite">—</p>
+
+        <div class="tactile-row" role="group" aria-label="Przyciski enkodera">
+          <button class="tactile" type="button" id="btn-left" title="Obrót w lewo (← / ↑)">⟲ Lewo</button>
+          <button class="tactile tactile-primary" type="button" id="btn-short" title="Krótki klik (Enter / Spacja)">● Klik (Menu/OK)</button>
+          <button class="tactile tactile-long" type="button" id="btn-long" title="Długi klik (Shift+Enter / Esc / Tab)">◉ Długi klik (Ekran/Wstecz)</button>
+          <button class="tactile" type="button" id="btn-right" title="Obrót w prawo (→ / ↓)">⟳ Prawo</button>
+        </div>
+
+        <div class="view-jump" role="group" aria-label="Skocz do ekranu">
+          <span class="muted-sm">Skocz do ekranu:</span>
+          <button class="chip-btn" type="button" data-view="0">Zegar</button>
+          <button class="chip-btn" type="button" data-view="1">Jedynka</button>
+          <button class="chip-btn" type="button" data-view="2">Antena</button>
+          <button class="chip-btn" type="button" data-view="3">Menu</button>
+          <button class="chip-btn" type="button" data-view="4">Zakładka e-CzasPL</button>
+        </div>
+
+        <details class="kbd-help" open>
+          <summary>Sterowanie (mysz, dotyk, klawiatura)</summary>
+          <ul>
+            <li><strong>Kółko myszy</strong> nad pokrętłem lub ekranem → obrót <code>-1</code> / <code>+1</code>; <strong>przeciągnij</strong> pokrętło po okręgu.</li>
+            <li><strong>Kliknij</strong> pokrętło (&lt; 650 ms) → <code>ATS_BTN_SHORT</code>; <strong>przytrzymaj</strong> ≥ 650 ms (pierścień postępu) → <code>ATS_BTN_LONG</code>.</li>
+            <li>Klawiatura: <kbd>←</kbd>/<kbd>↑</kbd> lewo, <kbd>→</kbd>/<kbd>↓</kbd> prawo, <kbd>Enter</kbd>/<kbd>Spacja</kbd> krótki klik, <kbd>Shift</kbd>+<kbd>Enter</kbd>/<kbd>Esc</kbd>/<kbd>Tab</kbd> długi klik.</li>
+          </ul>
+        </details>
+      </section>
+
+      <!-- ================= CONTROLS ================= -->
+      <div class="sim-side">
+        <section class="card" aria-labelledby="presets-heading">
+          <span class="eyebrow">1 klik</span>
+          <h2 id="presets-heading" class="sim-h2">Scenariusze (presety)</h2>
+          <div class="preset-grid" id="preset-grid">
+            <button class="preset" type="button" data-preset="sync"><strong>🟢 e-CzasPL SYNCHR. (14 dB)</strong><span>Silny sygnał, zegar CET/CEST na żywo, IO11 ~55%, patch SSB</span></button>
+            <button class="preset" type="button" data-preset="jedynka"><strong>📻 PR Jedynka 225 kHz AM</strong><span>Ekran radia, S-metr na żywo, głośnik WŁ</span></button>
+            <button class="preset" type="button" data-preset="antenna"><strong>📡 Strojenie anteny (słaby sygnał)</strong><span>Niski CNR/RSSI — obracaj BFO i patrz na paski</span></button>
+            <button class="preset" type="button" data-preset="noio11"><strong>🔌 Bez lutu IO11 (samo flashowanie)</strong><span>ADC IO11 = 0% (BRAK IO11), AM działa</span></button>
+            <button class="preset" type="button" data-preset="nopatch"><strong>⚠️ Brak patcha SSB (fallback 225 AM)</strong><span>Uczciwy status: 225 kHz AM zamiast 224 kHz USB</span></button>
+            <button class="preset" type="button" data-preset="wifi"><strong>📶 Wi-Fi WŁ (Serwer HTTP + NTP)</strong><span>Łączenie → 192.168.1.42, ADC2 (IO11) wstrzymany</span></button>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="signal-heading">
+          <span class="eyebrow">Sygnał i sprzęt (na żywo)</span>
+          <h2 id="signal-heading" class="sim-h2">Panel sterowania</h2>
+          <div class="slider-list">
+            <label class="slider-row"><span>CNR e-CzasPL</span><input type="range" id="sl-cnr" min="0" max="20" step="0.5" /><output id="out-cnr">—</output></label>
+            <label class="slider-row"><span>Wejście IO11 ADC</span><input type="range" id="sl-adc" min="0" max="100" step="1" /><output id="out-adc">—</output></label>
+            <label class="slider-row"><span>SI4732 RSSI</span><input type="range" id="sl-rssi" min="0" max="75" step="1" /><output id="out-rssi">—</output></label>
+            <label class="slider-row"><span>SI4732 SNR</span><input type="range" id="sl-snr" min="0" max="40" step="1" /><output id="out-snr">—</output></label>
+            <label class="slider-row"><span>Bateria</span><input type="range" id="sl-bat" min="0" max="100" step="1" /><output id="out-bat">—</output></label>
+          </div>
+          <div class="toggle-list toggle-list-compact sim-toggles">
+            <label class="sim-toggle"><input type="checkbox" id="tg-patch" /> <span>Patch SSB w NVS</span></label>
+            <label class="sim-toggle"><input type="checkbox" id="tg-live" /> <span>Zegar na żywo (czas lokalny)</span></label>
+            <label class="sim-toggle"><input type="checkbox" id="tg-noise" /> <span>Lekki szum sygnału (animacja)</span></label>
+            <label class="sim-toggle"><input type="checkbox" id="tg-usb" /> <span>Zasilanie USB-C</span></label>
+            <label class="sim-toggle"><input type="checkbox" id="tg-click" /> <span>Dźwięk zapadek enkodera</span></label>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- ================= INSPECTOR ================= -->
+    <section class="card" aria-labelledby="inspector-heading">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">Wirtualny sprzęt</span>
+          <h2 id="inspector-heading">Inspektor radia i ESP32-S3 (na żywo)</h2>
+        </div>
+        <span class="pill pill-muted" id="view-pill">Ekran: —</span>
+      </div>
+      <div class="inspector-grid">
+        <div class="subcard">
+          <h3 class="insp-title">SI4732 (I²C)</h3>
+          <dl class="insp" id="insp-si"></dl>
+        </div>
+        <div class="subcard">
+          <h3 class="insp-title">ESP32-S3</h3>
+          <dl class="insp" id="insp-esp"></dl>
+        </div>
+        <div class="subcard insp-log-card">
+          <h3 class="insp-title">Dziennik UI / sprzętu</h3>
+          <ol class="insp-log" id="insp-log" aria-live="polite"></ol>
+        </div>
+      </div>
+      <div class="telemetry-line">
+        <span class="muted-sm">Linia telemetrii USB-Serial (jak w Web Monitorze):</span>
+        <code id="tel-line">—</code>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>Symulator ATS-Mini V4 • port 1:1 z <code>ats_mini_{font,ui,render}.c</code> • Open Source</span>
+      <a href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini" target="_blank" rel="noopener">github.com/cino893/TimeReceiver225kHz-ATS-Mini</a>
+    </div>
+  </footer>
+
+  <script type="module" src="./simulator.js"></script>
+</body>
+</html>
