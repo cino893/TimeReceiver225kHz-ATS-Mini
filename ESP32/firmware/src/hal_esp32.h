@@ -52,6 +52,12 @@ int eczas_hal_request_adc_pause(int pause, uint32_t timeout_ms);
  * continuity and local sample counters. */
 int eczas_hal_dsp_service_pause(int *resumed_out);
 
+/* Sample-index timebase generation. Incremented by dsp_task each time an ADC
+ * resume restarts the hardware sample counter and regression. Demod events
+ * carrying sample indices from an older epoch must be dropped, because they
+ * can no longer be mapped to local time. */
+uint32_t eczas_hal_timebase_epoch(void);
+
 /* Copy one parsed frame out of the ring. 1 if a frame was taken. */
 int eczas_hal_take_frame(int16_t *dst, int cap, int *n, int64_t *hw_end);
 

@@ -35,6 +35,11 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 # PPS and ADC callbacks run from IRAM. The GPTimer and GPIO calls they make
 # have to be in IRAM too, or a cache-off ISR faults.
 CONFIG_GPTIMER_CTRL_FUNC_IN_IRAM=y
+# Keep GPTimer ISRs (PPS and the ATS-Mini 8 kS/s ADC2 sampler) running while
+# the flash cache is off (NVS prefs / SSB patch writes). Without this the
+# 125 us sampler is masked for the whole erase and drops samples, which
+# breaks the sample-count -> local-time mapping.
+CONFIG_GPTIMER_ISR_CACHE_SAFE=y
 CONFIG_ADC_CONTINUOUS_ISR_IRAM_SAFE=y
 CONFIG_ADC_ONESHOT_CTRL_FUNC_IN_IRAM=y
 CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y

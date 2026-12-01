@@ -498,14 +498,22 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     tel.vbat_mv = 3980u;
     tel.si4732_ok = true;
     tel.patch_loaded = true;
+    tel.ssb_active = true;
     snprintf(tel.panel_name, sizeof(tel.panel_name), "ST7789");
 
     int non_bg = 0;
 
     /* Screen 1: Zegar Atomowy */
     ui.view = ATS_VIEW_CLOCK;
-    (void)render_full_frame_checksum(&ui, &tel, false, &non_bg);
+    uint32_t h_clk_ssb = render_full_frame_checksum(&ui, &tel, false, &non_bg);
     CHECK(non_bg > 5000);
+
+    /* H4: patch loaded but SSB not running (boot fell back to 225 kHz AM):
+     * the footer must not claim the pinned SSB ADC level. */
+    tel.ssb_active = false;
+    uint32_t h_clk_ssb_fallback = render_full_frame_checksum(&ui, &tel, false, &non_bg);
+    CHECK(h_clk_ssb != h_clk_ssb_fallback);
+    tel.ssb_active = true;
 
     /* Screen 2: PR Jedynka 225 kHz */
     ui.view = ATS_VIEW_RADIO;
@@ -585,6 +593,17 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     len = ats_format_telemetry_line(line, sizeof(line), &ui, &tel);
     CHECK(len > 60u);
     CHECK(strstr(line, "rot=0") != NULL);
+
+    /* H4: e-CzasPL mode without an active SSB patch reports the real 225 kHz AM tuning */
+    tel.ssb_active = false;
+    len = ats_format_telemetry_line(line, sizeof(line), &ui, &tel);
+    CHECK(len > 60u);
+    CHECK(strstr(line, "ATS mode=eczas freq=225 ") != NULL);
+    CHECK(ats_ui_tuned_freq_khz(&ui, false) == 225u);
+    CHECK(ats_ui_tuned_freq_khz(&ui, true) == 224u);
+    ui.mode = ATS_MODE_LW_TUNE;
+    ui.lw_freq_khz = 198u;
+    CHECK(ats_ui_tuned_freq_khz(&ui, false) == 198u);
 }
 
 static void test_nvs_prefs_serialization_and_safety(void)

@@ -167,6 +167,7 @@ typedef struct {
     bool usb_power;
     bool si4732_ok;
     bool patch_loaded;
+    bool ssb_active;         /* SI4732 actually running the SSB patch (224 kHz USB) */
     bool wifi_paused_adc;
     ats_wifi_state_t wifi_state;
     char wifi_ip[20];        /* e.g. "192.168.1.42" or "192.168.4.1" */
@@ -187,6 +188,9 @@ uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta);
 uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev);
 uint32_t ats_ui_take_actions(ats_ui_state_t *ui);
 uint16_t ats_ui_effective_freq_khz(const ats_ui_state_t *ui);
+/* Frequency the SI4732 is really tuned to: e-CzasPL mode without an active
+ * SSB patch falls back to 225 kHz AM (never 224 kHz in AM). */
+uint16_t ats_ui_tuned_freq_khz(const ats_ui_state_t *ui, bool ssb_active);
 
 /* Host-testable NVS preference serialization/validation (never modifies wifi/dnr/usb_audio) */
 void ats_prefs_from_ui(const ats_ui_state_t *ui, ats_mini_prefs_t *out);

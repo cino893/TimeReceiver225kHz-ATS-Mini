@@ -469,6 +469,14 @@ uint16_t ats_ui_effective_freq_khz(const ats_ui_state_t *ui)
     return ui->lw_freq_khz;
 }
 
+uint16_t ats_ui_tuned_freq_khz(const ats_ui_state_t *ui, bool ssb_active)
+{
+    if (ui != NULL && ui->mode == ATS_MODE_ECZAS_SSB && !ssb_active) {
+        return SI4732_ECZAS_AM_KHZ;
+    }
+    return ats_ui_effective_freq_khz(ui);
+}
+
 const char *ats_mode_name(ats_radio_mode_t mode)
 {
     switch (mode) {
@@ -611,7 +619,7 @@ size_t ats_format_telemetry_line(char *out,
         "vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d wifi_pause=%d "
         "wifi=%d dnr=%d aud=%d view=%s panel=%s",
         ats_mode_name(ui->mode),
-        (unsigned)ats_ui_effective_freq_khz(ui),
+        (unsigned)ats_ui_tuned_freq_khz(ui, tel->ssb_active),
         (int)ui->bfo_hz,
         (unsigned)tel->rssi_dbuv,
         (unsigned)tel->snr_db,

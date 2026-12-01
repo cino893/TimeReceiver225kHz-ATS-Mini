@@ -486,8 +486,10 @@ function parseAudLine(line) {
 
 /**
  * Parsuje linię telemetrii ATS-Mini V4:
- *   ATS mode=eczas|am|lw freq=224 bfo=11 rssi=42 snr=18 vol=42 spk=1
- *       vbat=4050 pct=85 patch=0 panel=ST7789 adc=28 wifi_pause=0
+ *   ATS mode=eczas|am|lw freq=224 bfo=-11 rssi=42 snr=18 vol=42 spk=0
+ *       vbat=4050 pct=85 patch=1 panel=ST7789 adc=28 wifi_pause=0
+ *   (freq= to rzeczywiste strojenie SI4732: 224 kHz USB z aktywnym patchem SSB,
+ *    225 kHz AM w trybie e-CzasPL bez działającego patcha)
  */
 export function parseAtsLine(line) {
   if (typeof line !== 'string' || !line.startsWith('ATS ')) return null;

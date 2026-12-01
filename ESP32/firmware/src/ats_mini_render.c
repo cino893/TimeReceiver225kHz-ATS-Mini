@@ -322,11 +322,17 @@ static void render_clock_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
 
     fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
     fill_rect(ctx, 0, 144, ATS_LCD_W, 1, COL_BORDER);
-    if (ui->mode == ATS_MODE_ECZAS_SSB) {
+    if (ui->mode == ATS_MODE_ECZAS_SSB && tel->ssb_active) {
         snprintf(line, sizeof(line), "Poziom ADC stały (58) | Głośnik: %s",
                  ui->speaker_on ? "WŁ" : "WYŁ");
         draw_text(ctx, 8, 152, line, 1, COL_TEXT);
         draw_text_right(ctx, 314, 152, "Klik:Menu", 1, COL_CYAN);
+    } else if (ui->mode == ATS_MODE_ECZAS_SSB) {
+        /* No active SSB patch: the SI4732 is on 225 kHz AM at the user volume. */
+        snprintf(line, sizeof(line), "Głośn: %2u | %u kHz AM", (unsigned)ui->volume,
+                 (unsigned)ats_ui_tuned_freq_khz(ui, false));
+        draw_text(ctx, 8, 152, line, 1, COL_TEXT);
+        draw_text_right(ctx, 314, 152, "Klik:Menu | Długi:Ekran", 1, COL_CYAN);
     } else if (ui->mode == ATS_MODE_LW_TUNE) {
         snprintf(line, sizeof(line), "Głośn: %2u | %u kHz", (unsigned)ui->volume, (unsigned)ui->lw_freq_khz);
         draw_text(ctx, 8, 152, line, 1, COL_TEXT);
