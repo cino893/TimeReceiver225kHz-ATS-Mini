@@ -203,15 +203,15 @@ void ats_mini_sync_system_state(ats_wifi_state_t wifi_state,
     s_tel.ntp_active = ntp_active;
     s_tel.ntp_requests = ntp_requests;
     if (ip != NULL && strncmp(s_tel.wifi_ip, ip, sizeof(s_tel.wifi_ip)) != 0) {
-        size_t n = strnlen(ip, sizeof(s_tel.wifi_ip) - 1u);
-        memcpy(s_tel.wifi_ip, ip, n);
-        s_tel.wifi_ip[n] = '\0';
+        size_t i = 0u;
+        while (i + 1u < sizeof(s_tel.wifi_ip) && ip[i] != '\0') { s_tel.wifi_ip[i] = ip[i]; i++; }
+        s_tel.wifi_ip[i] = '\0';
         changed = true;
     }
     if (ssid != NULL && strncmp(s_tel.wifi_ssid, ssid, sizeof(s_tel.wifi_ssid)) != 0) {
-        size_t n = strnlen(ssid, sizeof(s_tel.wifi_ssid) - 1u);
-        memcpy(s_tel.wifi_ssid, ssid, n);
-        s_tel.wifi_ssid[n] = '\0';
+        size_t i = 0u;
+        while (i + 1u < sizeof(s_tel.wifi_ssid) && ssid[i] != '\0') { s_tel.wifi_ssid[i] = ssid[i]; i++; }
+        s_tel.wifi_ssid[i] = '\0';
         changed = true;
     }
     /* Keep encoder menu switches synced with external USB-Serial / Web Monitor commands,

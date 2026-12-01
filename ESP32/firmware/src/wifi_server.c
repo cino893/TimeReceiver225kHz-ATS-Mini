@@ -98,7 +98,7 @@ static const char *state_name(int st)
 
 static void safe_copy_str(char *dst, size_t cap, const char *src)
 {
-    size_t n;
+    size_t i = 0u;
 
     if (!dst || cap == 0u)
         return;
@@ -106,10 +106,11 @@ static void safe_copy_str(char *dst, size_t cap, const char *src)
         dst[0] = '\0';
         return;
     }
-    n = strnlen(src, cap - 1u);
-    if (n > 0u)
-        memcpy(dst, src, n);
-    dst[n] = '\0';
+    while (i + 1u < cap && src[i] != '\0') {
+        dst[i] = src[i];
+        i++;
+    }
+    dst[i] = '\0';
 }
 
 static void format_utc_iso(int64_t unix_sec, char *dst, size_t cap)
