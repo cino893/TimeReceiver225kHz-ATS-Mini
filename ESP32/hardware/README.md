@@ -1,187 +1,160 @@
-# e-CzasPL ferrite receiver — hardware (variant A)
+# e-CzasPL ferrite receiver — hardware (Rev 2.0, KiCad 10)
 
-Two boards. HEAD is the small analog head (DCF ferrite, 225 kHz tank, BF545A follower). MAIN is the RF amplifier, 74HC4053 mixer, audio filter, analog supply, LEDs, and two sockets for an off-the-shelf ESP32-DevKitC V4. The DevKit is not a custom MCU footprint.
+Two standalone KiCad 10 projects with 2-layer production PCBs and ready-to-order Gerbers:
 
-Sheets are `HEAD` and `MAIN` (`kicad/head.kicad_sch`, `kicad/main.kicad_sch`), opened from `kicad/esp32_eczas_ferrite.kicad_sch`. Blocks on the sheets: HEAD, RF, MIX, AF, PWR, MCU, OUT.
+- **`head/`** (`45 × 28 mm`, 2-layer PCB): 225 kHz ferrite rod tank (`L1`, `C1`, `C2`, `CT1`) and `BF545A` JFET source follower (`Q1`), with a full-height copper pour keepout under `L1` (`x = 0..13.5 mm`) so the ferrite rod Q-factor is undamped.
+- **`main/`** (`94 × 56 mm`, 2-layer PCB): `MCP6022` RF amplifier/inverter (`U1`), `SN74LV4053AD` synchronous mixer (`U2`), `MCP6022` MFB audio low-pass filter and gain stage (`U3` + `RV1`), `MCP1700-3302E/TT` dedicated `+3.3VA` analog LDO (`U4`), status LEDs (`D1–D4`), 1PPS/NMEA output header (`J5`), and a socketed/solderable **Seeed Studio XIAO ESP32-S3** (`U5`).
 
-There is no PCB. KiCad is the schematic, the netlist check, the BOM, the PDF, and the PNG renders in `png/`.
+Analog sections (`U1–U4`, `J2`) are placed on the left half of `main` and digital/MCU sections (`U5`, `D1–D4`, `J5`) on the right half over a solid bottom-layer `GND` plane, keeping digital return currents away from the analog front end (star ground reference at `U4`).
 
-## Sheets
+> **Legacy Rev 1.0 compatibility:** The firmware (`ESP32/firmware`) still maintains the `[env:esp32dev]` build environment for hand-wired ESP32-DevKitC V4 setups (GPIO18 LO, GPIO34 ADC, GPIO23 1PPS, GPIO17/16 UART2 NMEA). All Rev 2.0 KiCad 10 schematics, PCBs, and Gerbers target **Seeed Studio XIAO ESP32-S3** (`[env:seeed_xiao_esp32s3]`).
 
-Root is the hierarchy and the build notes. HEAD is the ferrite tank and the BF545A follower. MAIN is the amplifier, mixer, filter, supply, DevKit sockets, and the outputs.
+## Board previews
 
-![Root sheet](png/01-root.png)
+### HEAD board (`45 × 28 mm`)
 
-![HEAD sheet](png/02-head.png)
+![HEAD schematic](head/eczas_head_sch.png)
 
-![MAIN sheet](png/03-main.png)
+| Top (`F.Cu` + silkscreen) | Bottom (`B.Cu` GND plane outside L1 keepout) |
+| --- | --- |
+| ![HEAD PCB top](head/eczas_head_top.png) | ![HEAD PCB bottom](head/eczas_head_bot.png) |
 
-## ESP32-DevKitC V4 connectors
+### MAIN board (`94 × 56 mm`)
 
-Pin order is the current Espressif user guide (headers **J2** and **J3**, pin 1 at the antenna end, USB at the other end):
+![MAIN schematic](main/eczas_main_sch.png)
 
-https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html
+| Top (`F.Cu` + silkscreen) | Bottom (`B.Cu` solid GND plane) |
+| --- | --- |
+| ![MAIN PCB top](main/eczas_main_top.png) | ![MAIN PCB bottom](main/eczas_main_bot.png) |
 
-Older IDF v4.4 pages called the left header J1. The pin order is the same. This schematic uses J3 for Espressif J2 and J4 for Espressif J3, because J1 and J2 are the head cable.
+## Seeed Studio XIAO ESP32-S3 (`U5`) pinout
 
-Use an ESP32-WROOM-32 or ESP32-SOLO DevKit. A WROVER module reserves GPIO16 and GPIO17 for PSRAM, and those two pins are NMEA RX and NMEA TX.
+Pin numbering matches the custom symbol/footprint (`lib/eczas.kicad_sym`, `lib/eczas.pretty/Seeed_XIAO_ESP32S3.kicad_mod`), `main/eczas_main.net`, and `ESP32/firmware/src/hal_esp32.c`:
 
-Schematic J3 = Espressif J2 (left header). The DevKit silkscreen on pin 1 says 3V3; this schematic leaves that pin open.
+| U5 Pin | XIAO Label / GPIO | Schematic Net | Firmware Macro (`hal_esp32.c`) | Function |
+| --- | --- | --- | --- | --- |
+| 1 | `D0` / `GPIO1` (`ADC1_CH0`) | `/ADC_IN` | `PIN_ADC` (`GPIO_NUM_1`, `ADC_CHANNEL_0`) | 40 kS/s 12-bit continuous ADC input (from `AF_OUT` via `R25`/`C16`) |
+| 2 | `D1` / `GPIO2` | `/LED_FRM` | `PIN_LED1_FRM` (`GPIO_NUM_2`) | `D1` orange frame-decoded LED (active high) |
+| 3 | `D2` / `GPIO3` (strap) | `NC` | — | Intentionally unconnected (strapping pin) |
+| 4 | `D3` / `GPIO4` | `/LED_DCD` | `PIN_LED2_DCD` (`GPIO_NUM_4`) | `D2` blue carrier-detect LED (active high) |
+| 5 | `D4` / `GPIO5` | `/LED_FIX` | `PIN_LED3_FIX` (`GPIO_NUM_5`) | `D3` green time-fix LED (active high) |
+| 6 | `D5` / `GPIO6` | `/LED_PPS` | `PIN_LED4` (`6`) | `D4` yellow 1PPS LED (driven in same W1TS/W1TC write as 1PPS) |
+| 7 | `D6` / `GPIO43` | `/NMEA_TX` | `PIN_NMEA_TX` (`GPIO_NUM_43`, `UART_NUM_1`) | NMEA `$GPRMC` TX (`J5` pin 2) |
+| 8 | `D7` / `GPIO44` | `/NMEA_RX` | `PIN_NMEA_RX` (`GPIO_NUM_44`, `UART_NUM_1`) | NMEA RX, internally pulled up (`J5` pin 4) |
+| 9 | `D8` / `GPIO7` | `/PPS_ESP` | `PIN_PPS` (`7`) | 1PPS output (100 ms high) via `R26` (100 Ω) to `J5` pin 3 |
+| 10 | `D9` / `GPIO8` | `NC` | — | Intentionally unconnected (spare) |
+| 11 | `D10` / `GPIO9` | `/LO_ESP` | `LO_GPIO` (`9`) | 225.989 kHz LEDC LO via `R15` (100 Ω) to `U2` pin 11 |
+| 12 | `3V3_OUT` | `NC` | — | Intentionally open — do **not** tie to `+3.3VA` |
+| 13 | `GND` | `GND` | — | Common digital/system ground |
+| 14 | `5V_VBUS` | `+5V` | — | USB-C 5 V supply into MAIN (`FB1` → `/+5V_F` → `U4` and `+5V_HEAD`) |
 
-| Pin | Silkscreen | Net |
+Diagnostics (`STS` / `FRM` / `EVT` and `ESP_LOG`) use the XIAO ESP32-S3 native **USB-Serial/JTAG** interface over USB-C, leaving `UART_NUM_1` (`D6`/`D7`) exclusively for NMEA output.
+
+### External connectors
+
+| Connector | Board | Pin 1 | Pin 2 | Pin 3 | Pin 4 |
+| --- | --- | --- | --- | --- | --- |
+| `J1` (`HEAD_CABLE`) | `head` | `+5V_HEAD` | `/HEAD_OUT` | `GND` | — |
+| `J2` (`FROM_HEAD`) | `main` | `+5V_HEAD` | `/SIG_IN` | `GND` | — |
+| `J5` (`PPS_NMEA`) | `main` | `GND` | `/NMEA_TX` | `1PPS` (after `R26`) | `/NMEA_RX` |
+
+## Fabrication & Gerber ordering
+
+Ready-to-manufacture 2-layer Gerbers and Excellon drill files are committed in `head/gerbers/` and `main/gerbers/`. Zip the contents of each `gerbers/` directory directly for JLCPCB, PCBWay, OSH Park, or AISLER:
+
+- **Layers:** 2 layers (`F.Cu`, `B.Cu`)
+- **Board sizes:** `head` = `45 × 28 mm`; `main` = `94 × 56 mm`
+- **Substrate / finish:** FR-4, `1.6 mm` thickness, `1 oz` copper, green (or preferred) soldermask, HASL lead-free or ENIG
+- **Design rules:** `0.20 mm` min trace / clearance (`0.45 mm` power tracks, `0.25 mm` signal tracks), `0.60 mm` via OD / `0.30 mm` drill
+- **Included files per board (`<board>` = `head` or `main`):**
+  - `eczas_<board>-F_Cu.gtl`, `eczas_<board>-B_Cu.gbl`
+  - `eczas_<board>-F_Mask.gts`, `eczas_<board>-B_Mask.gbs`
+  - `eczas_<board>-F_Silkscreen.gto`, `eczas_<board>-B_Silkscreen.gbo`
+  - `eczas_<board>-Edge_Cuts.gm1`, `eczas_<board>.drl`
+  - Plus `eczas_<board>-job.gbrjob` and `eczas_<board>-drl_map.pdf`
+
+## BOM summary
+
+Complete per-board bills of materials are in [`head/bom_head.csv`](head/bom_head.csv) (12 electrical components + 2× M3 mounting holes `H1–H2` = 14 PCB footprints) and [`main/bom_main.csv`](main/bom_main.csv) (54 electrical components + 4× M3 mounting holes `H1–H4` = 58 PCB footprints).
+
+Standard passives and status LEDs (`D1–D4`) are `0805` SMD. `Q1` and `U4` are `SOT-23`, `U1` and `U3` are `SOIC-8`, and `U2` (`SN74LV4053AD`) is `SOIC-16`. Non-standard / mechanical footprints:
+
+| Ref | Board | Part | Footprint |
+| --- | --- | --- | --- |
+| `L1` | `head` | Salvaged DCF ferrite rod (~1.5 mH, 2 leads) | `PinHeader_1x02_P2.54mm_Vertical` (inside L1 keepout) |
+| `CT1` | `head` | 5–30 pF trimmer capacitor | `C_Trimmer_Murata_TZB4-A` |
+| `C4`, `C20`, `C22`, `C25`, `C26` | `head` / `main` | 10 µF / 100 µF electrolytic | `CP_Elec_6.3x5.4` (pad 1 = `+`) |
+| `FB1` | `main` | Ferrite bead 600 Ω @ 100 MHz | `L_0805_2012Metric` |
+| `RV1` | `main` | 100 kΩ multi-turn trimmer (rheostat) | `Potentiometer_Bourns_3296W_Vertical` |
+| `U5` | `main` | Seeed Studio XIAO ESP32-S3 | `eczas:Seeed_XIAO_ESP32S3` (2×7 2.54 mm THT/castellated) |
+| `J1`, `J2`, `J5` | `head` / `main` | 2.54 mm vertical pin headers | `PinHeader_1x03` / `PinHeader_1x04` |
+| `TP1–TP4` | `main` | Test pads (`RF`, `LO`, `AF`, `GND`) | `TestPoint_Pad_D1.5mm` |
+| `H1–H2`, `H1–H4` | `head` / `main` | M3 mounting holes (`in_bom=no`) | `MountingHole_3.2mm_M3` |
+
+## Assembly notes
+
+- Mount `HEAD` 0.5–2 m away from `MAIN`, USB cables, and switching power supplies. Connect `J1` to `J2` with a 3-conductor shielded cable (`1 = +5V_HEAD`, `2 = signal`, `3 = GND` + shield).
+- Power `MAIN` only via the XIAO ESP32-S3 USB-C port. `5V_VBUS` enters `+5V`, passes through `FB1` into `/+5V_F`, and feeds `U4` (`MCP1700-3302E/TT`) for clean `+3.3VA` analog power. Never short `U5` pin 12 (`3V3_OUT`) to `+3.3VA`.
+- Keep `C1`, `C2`, `C13`, and `C14` as **C0G/NP0** dielectric for phase/temperature stability.
+- `U2` is a `SN74LV4053AD` (low-voltage 3.3 V analog switch) so its `R_on` stays low and linear at `+3.3VA` with `VREF` (~1.65 V) bias on unused sections.
+- In very strong fields (> 100 dBµV/m), reduce RF stage gain by fitting `R11 = 0 Ω` instead of the default `10 kΩ` (gain 11).
+- Point the ferrite rod perpendicular to the bearing of Solec Kujawski and keep metal away from the left keepout zone of `head`.
+- `D1–D4` are optional; firmware runs identically if omitted. Wi-Fi and Bluetooth are compiled out in firmware.
+
+## Measure L1, pick C1/C2, tune CT1, set RV1
+
+Desolder the ferrite coil from its donor DCF module before measuring inductance (LCR meter at 100 kHz, or resonate with a known 1 nF C0G cap driven through 1 MΩ and compute `L = 1 / ((2πf)² C)`).
+
+Target capacitance for 225 kHz is `C_tot = 1 / ((2π · 225 kHz)² L)`. Allowing ~10 pF stray capacitance and ~15 pF mid-range trimmer (`CT1`):
+
+| `L1` (mH) | `C_tot` (pF) | Fixed `C1 + C2` (pF) |
 | --- | --- | --- |
-| 1 | 3V3 | NC |
-| 2 | EN | NC |
-| 3 | VP / GPIO36 | NC |
-| 4 | VN / GPIO39 | NC |
-| 5 | IO34 | ADC_IN |
-| 6 | IO35 | NC |
-| 7 | IO32 | NC |
-| 8 | IO33 | NC |
-| 9 | IO25 | NC |
-| 10 | IO26 | LED_PPS |
-| 11 | IO27 | NC |
-| 12 | IO14 | NC |
-| 13 | IO12 | NC |
-| 14 | GND | GND |
-| 15 | IO13 | NC |
-| 16 | D2 / GPIO9 | NC |
-| 17 | D3 / GPIO10 | NC |
-| 18 | CMD / GPIO11 | NC |
-| 19 | 5V | +5V |
-
-Schematic J4 = Espressif J3 (right header). Pin 1 is GND.
-
-| Pin | Silkscreen | Net |
-| --- | --- | --- |
-| 1 | GND | GND |
-| 2 | IO23 | PPS_ESP |
-| 3 | IO22 | LED_DCD |
-| 4 | TX / GPIO1 | NC |
-| 5 | RX / GPIO3 | NC |
-| 6 | IO21 | LED_FRM |
-| 7 | GND | GND |
-| 8 | IO19 | LED_FIX |
-| 9 | IO18 | LO_ESP |
-| 10 | IO5 | NC |
-| 11 | IO17 | NMEA_TX |
-| 12 | IO16 | NMEA_RX |
-| 13 | IO4 | NC |
-| 14 | IO0 | NC |
-| 15 | IO2 | NC |
-| 16 | IO15 | NC |
-| 17 | D1 / GPIO8 | NC |
-| 18 | D0 / GPIO7 | NC |
-| 19 | CLK / GPIO6 | NC |
-
-Names on the right of each header are the silkscreen. Labels on the left are the nets. An X is a pin left open. Strapping pins 0, 2, 5, 12, 15 and flash pins 6–11 are open, matching plan §4.5. J3 pin 1 is the DevKit 3V3 pin and is open on this board. The module's own red power LED shows that 3.3 V is up.
-
-D1–D4 are optional. The firmware runs without them.
-
-Sockets J3 and J4 have 38 pins. Solder the 13 that are electrically used, plus one pin at each outer end of each strip so the DevKit is held mechanically, and leave the other socket pins unsoldered. The used pins are J3 pin 19 (5V), J3 pin 14 and J4 pins 1 and 7 (GND), J3 pin 5 (IO34), J3 pin 10 (IO26), J4 pin 2 (IO23), J4 pin 3 (IO22), J4 pin 6 (IO21), J4 pin 8 (IO19), J4 pin 9 (IO18), J4 pin 11 (IO17), and J4 pin 12 (IO16). J3 pin 19 and J4 pin 1 are already outer ends, so the two added pins are J3 pin 1 and J4 pin 19. Those two are soldered only to hold the module. J3 pin 1 stays electrically open.
-
-Firmware pinout (`ESP32/firmware/README.md`): GPIO18 LO, GPIO34 ADC, GPIO23 1PPS, GPIO17 NMEA TX, GPIO16 NMEA RX, GPIO21/22/19/26 LEDs. UART0 diagnostics stay on the DevKit USB (GPIO1/GPIO3), which are not wired on J4.
-
-## Assembly
-
-- Build HEAD and MAIN separately. Keep the head 0.5–2 m from the ESP32 and from power supplies.
-- Cable between J1 and J2 is shielded, 3 wires, same pin order at both ends: 1 = +5V_HEAD, 2 = signal (HEAD_OUT on the head, SIG_IN on the main board), 3 = GND. The shield is GND at both ends.
-- Power comes only from the DevKit USB connector. Do not also feed the 5V header pin. USB 5 V enters MAIN as +5V, through FB1 to +5V_F. U4 (MCP1700-3302E) makes +3V3A for the analog ICs. Do not tie the DevKit 3V3 pin to +3V3A.
-- One ground net. On the board, star the analog ground at U4. LED and ESP32 current must not return through the ground of U1–U3 (plan §5.9 rule 2).
-- R15 (100 Ω) sits at the ESP32 end of the LO wire (GPIO18 → R15 → U2 pin 11), away from U1 and SIG_IN.
-- Each IC gets its 100 nF next to the supply pins (C28 at U1, C29 at U2, C30 at U3). C26 and C27 decouple VREF; keep them near U1 and U3.
-- C1, C2, C13, and C14 are C0G/NP0, film, or mica.
-- Leave Wi-Fi and Bluetooth off. The firmware already compiles them out.
-- Point the rod perpendicular to the bearing of Solec Kujawski. Do not put metal along the rod.
-- Above about 100 dBµV/m, fit R11 as 0 Ω. The sheet carries the sentence `R11 = 0 ohm above 100 dBuV/m`. The default value on the schematic is 10 kΩ (gain 11).
-
-### Footprints
-
-0805 passives and LEDs, SOT-23 for Q1 and U4, SOIC-8 for U1 and U3, SOIC-16 for U2. These parts are not 0805 or SOT-23 or SOIC, and the footprint is a stand-in or a through-hole pattern:
-
-| Ref | Fitted part | Footprint on the sheet |
-| --- | --- | --- |
-| L1 | salvaged DCF rod, two leads | PinHeader 1x02, 2.54 mm |
-| CT1 | trimmer 5–30 pF | Murata TZC3 pattern, 2 pads. The TZC3 series itself is not a 5–30 pF part; the pattern is only a 2-pad outline |
-| C4, C25, C26 | 10 µF electrolytic | SMD electrolytic 6.3×5.4 mm, pad 1 positive |
-| C20, C22 | 100 µF / 10 V electrolytic | SMD electrolytic 10×10 mm, pad 1 positive |
-| FB1 | chip bead 600 Ω at 100 MHz | 0805 inductor |
-| RV1 | 100 kΩ trimmer, wired as a rheostat | Bourns 3296W vertical, through-hole |
-| J1, J2, J5, J3, J4 | pin headers | vertical 2.54 mm, 1x03 / 1x03 / 1x04 / 1x19 / 1x19 |
-| TP1–TP4 | test pads | 1.5 mm round pad |
-
-The plus mark on `Device:C_Polarized` is on pin 1. LED pin 1 is the cathode (pad 1 of LED_0805).
-
-## Measure L, pick C2, tune CT1, set RV1
-
-Desolder the ferrite from the DCF module before measuring it.
-
-1. LCR meter at 100 kHz, or
-2. resonate it with a 1 nF C0G capacitor. Drive the tank through 1 MΩ and read the peak on a scope. `L = 1 / ((2 π f)² C)`.
-
-`C_tot = 1 / ((2 π · 225 kHz)² L)`. Allow about 10 pF of stray (coil, JFET, board). Fixed C is C1+C2, with the trimmer centered (~15 pF) and that 10 pF already subtracted:
-
-| L (mH) | C_tot (pF) | C1+C2 |
-| --- | --- | --- |
-| 1.0 | 500.4 | 475 (for example 470 pF + 4.7 pF) |
+| 1.0 | 500.4 | 475 (e.g. 470 pF + 4.7 pF) |
 | 1.2 | 417.0 | 392 (390 pF) |
-| 1.5 | 333.6 | 309 (270 pF + 39 pF), the values drawn |
+| 1.5 | 333.6 | 309 (270 pF + 39 pF — schematic default) |
 | 1.8 | 278.0 | 253 (220 pF + 33 pF) |
 | 2.2 | 227.4 | 202 (180 pF + 22 pF) |
 
-For the drawn 1.5 mH example, 270 + 39 + (5 to 30) + 10 pF covers 324–349 pF, which is 228.3–220.0 kHz. Change C2 (and C1 if needed) when the measured L is not 1.5 mH. Leave CT1 as 5–30 pF.
-
-Tune CT1 for the highest `adc_rms` or `cnr_dB` on the `STS` line, or for a 225 kHz peak on TP1 (RF_AMP). `adc_rms` is the RMS after the DC block, in ADC code units, so the reading follows the AC level at the converter.
-
-Set RV1 for **0.8 V peak-to-peak** (about 280 mV rms) at the ADC. Scope TP3 or the top of C16. `adc_min` and `adc_max` are the raw 12-bit codes, 0..4095, not volts. The bias is about 1.65 V (around code 2048). Attenuation is `ADC_ATTEN_DB_12`; the useful window is about 150–2450 mV, so the codes must not sit on 0 or 4095. 0.8 Vpp around 1.65 V is about 1.25–2.05 V. `adc_rms` is the AC part of that swing on the same code scale, with the mid-scale bias removed.
+1. **Tune `CT1`** for maximum `adc_rms` / `cnr_dB` on `STS` lines, or peak 225 kHz amplitude on `TP1` (`RF_AMP`).
+2. **Adjust `RV1`** for **0.8 Vpp** (~280 mVrms) centered around `VREF` (~1.65 V) at `TP3` (`AF_OUT`) / top of `C16`. With `ADC_ATTEN_DB_12` (~150–2450 mV linear range), `adc_min`/`adc_max` raw 12-bit codes must stay well away from `0` and `4095`.
 
 ## Bring-up
 
-1. No antenna yet. USB only. The red power LED on the DevKit lights. +3V3A at U4 pin 2 is about 3.3 V. VREF is about 1.65 V.
-2. Flash `ESP32/firmware`. On UART0 a good boot shows divider `0xb100`, fraction 0, tick 1, and no `EVT,LO` line. The info log may still show `get_freq` 225989; that number is not a failure. Hardware frequency is 80 MHz / 354 = 225988.70 Hz.
-3. ADC sample rate. One line `EVT,adc fs <whole>.<tenth> Hz` is printed after about 2 s. It is not a 60 s average. Compare it with 40000 Hz. More than about 100 ppm (4 Hz) means the runtime rate is the measured one (plan §8 R5). eFuse ADC calibration is not required.
-4. Connect the head. Tune CT1 and RV1 as above. A usable signal is `cnr_dB` above 20 on `STS`, and frames marked OK (`FRM` lines, LED1).
-5. GPS 1PPS, plan §8 R1. Put ESP32 GPIO23 (J4 pin 2, or J5 pin 3 after R26) and a GPS PPS on two scope or logic channels for at least 1 hour. The mean difference is `ECZAS_T0_OFFSET_US`. Without a GPS, NTP on a PC (±5 ms) only shows errors of about 10 ms or more.
-6. NMEA `$` on GPIO17 (J5 pin 2) should leave within 2 ms of the 1PPS rising edge. J5 is GND, NMEA_TX, PPS_OUT, NMEA_RX.
+1. **Power check (no head connected):** Plug USB-C into the XIAO ESP32-S3. Verify `+3.3VA` at `U4` pin 2 is ~3.3 V and `/VREF` is ~1.65 V.
+2. **Flash firmware:** Run `cd ESP32/firmware && pio run -e seeed_xiao_esp32s3 -t upload && pio device monitor`. On the native USB-Serial/JTAG console verify divider `0xb100`, fraction `0`, `tick=1`, `ADC1 ch0 GPIO1 40 kHz frame 400`, and no `EVT,LO` line. (`get_freq=225989` is expected rounding of `80 MHz / 354 = 225988.70 Hz`.)
+3. **Sample rate check:** Confirm `EVT,adc fs <whole>.<tenth> Hz` prints after ~2 s near `40000.0 Hz`.
+4. **Connect `HEAD`:** Tune `CT1` and `RV1` as above; expect `cnr_dB > 20` on `STS`, `FRM,...,OK,...` lines, and `D1`–`D4` activity.
+5. **1PPS & NMEA check:** Compare `J5` pin 3 (`1PPS`) against a GPS 1PPS over ≥ 1 h to calibrate `ECZAS_T0_OFFSET_US`, and confirm `$GPRMC` on `J5` pin 2 (`NMEA_TX`) starts within 2 ms of the 1PPS rising edge.
 
-## ERC
+## Verification, ERC/DRC status, and regeneration
 
-KiCad 8.0.9, `kicad-cli sch erc --severity-error`, reports **0 errors**.
+Both boards pass **KiCad 10** (`kicad-cli` 10.0.8) with zero violations:
 
-Six warnings, all the same check, all on MAIN:
+| Board | ERC (`--severity-all`) | DRC (`--severity-all`) | Unconnected pads |
+| --- | --- | --- | --- |
+| `head` (`eczas_head`) | **0 errors, 0 warnings** | **0 errors, 0 warnings** | **0** |
+| `main` (`eczas_main`) | **0 errors, 0 warnings** | **0 errors, 0 warnings** | **0** |
 
-`[pin_to_pin] Pins of type Power output and Bidirectional are connected`
+Automated verification runs in CI using only Python 3 stdlib (no KiCad installation required):
 
-`#FLG2` is a `PWR_FLAG` (power output) on GND. U2 pins 1, 2, 3, 4, 5, and 15 are the unused 74HC4053 sections (B, C, and their commons). Plan §5.8 ties those pins to GND, and the library symbol types them as bidirectional. KiCad warns when a power-output pin shares a net with a bidirectional pin. The ground connection is what the plan asks for. `#FLG1` on +5V_F does not warn, because that net has no bidirectional pin. U4 pin 2 is already the power output for +3V3A, so that rail has no flag.
-
-A KiCad install with no symbol library table also warns, once per symbol, that the configuration does not include `Device`, `Connector`, `Connector_Generic`, `Amplifier_Operational`, `Analog_Switch`, `Transistor_FET`, `Regulator_Linear`, or `power`. The symbols are embedded in the sheets, so the warning is the empty table, not a missing part. Copying `/usr/share/kicad/template/sym-lib-table` into the KiCad 8 configuration removes it. Those warnings are not part of the six above.
-
-ERC writes `esp32_eczas_ferrite.rpt` next to the project. That file is gitignored.
-
-## Regenerate
-
-```
-cd ESP32/hardware
-python3 verify_hardware.py
-python3 gen_schematic.py
-python3 gen_schematic.py
-git diff --exit-code -- kicad
-kicad-cli sch erc --severity-error --exit-code-violations kicad/esp32_eczas_ferrite.kicad_sch
-kicad-cli sch export netlist -o /tmp/n.net kicad/esp32_eczas_ferrite.kicad_sch
-python3 check_netlist.py /tmp/n.net netlist_spec.csv
-kicad-cli sch export pdf -o schematic.pdf kicad/esp32_eczas_ferrite.kicad_sch
-mkdir -p png
-pdftoppm -png -r 200 schematic.pdf png/sheet
-mv png/sheet-1.png png/01-root.png
-mv png/sheet-2.png png/02-head.png
-mv png/sheet-3.png png/03-main.png
-kicad-cli sch export bom -o bom.csv \
-  --fields 'Reference,Value,Footprint,${QUANTITY}' \
-  --labels 'Reference,Value,Footprint,Qty' \
-  --group-by Value,Footprint --sort-field Reference --sort-asc --exclude-dnp \
-  kicad/esp32_eczas_ferrite.kicad_sch
+```sh
+python3 ESP32/hardware/verify_hardware.py
 ```
 
-`verify_hardware.py` uses only the Python 3 standard library (no KiCad installation needed) and checks `bom.csv`, `netlist_spec.csv`, `kicad/*.kicad_sch`, and the ESP32 GPIO definitions in `ESP32/firmware/src/hal_esp32.c` (`+ app/include/eczas_app/hal.h`) for consistency, duplicate/conflicting assignments, and removed designators/nets (`D5`, `R34`, `+3V3D`, `LED_PWR_A`). It runs in CI alongside `gen_schematic.py`.
+`verify_hardware.py` checks both `head/` and `main/` for:
+- Presence of all KiCad 10 project/schematic/PCB/netlist/PDF/BOM/PNG/lib-table files and 8/8 Gerber+drill fabrication files per board.
+- Exact 1:1 component, value, and footprint parity between netlist, BOM (excluding mechanical M3 mounting holes), and PCB footprints.
+- Cable pinout parity (`J1` ↔ `J2`), `L1` copper pour keepout zone on `head`, analog stage integrity (`U3B` inverting node, `SN74LV4053AD`, `MCP1700`, `XIAO_ESP32S3`), and routed copper tracks.
+- Exact 1:1 pinout parity between `main/eczas_main.net` (`U5`) and `ESP32/firmware/src/hal_esp32.c` (plus legacy `esp32dev` macros and PlatformIO environments/sdkconfig defaults).
 
-`check_netlist.py` prints `0 differences` when the export matches `netlist_spec.csv`. It ignores `PWR_FLAG` (references starting with `#`) and KiCad's `unconnected-` nets on the NC header pins. The second generator run must not change `kicad/`. Do not run `kicad-cli pcb`.
+To regenerate schematics, PCBs, Gerbers, BOMs, and PNGs locally with KiCad 10 installed:
+
+```sh
+python3 ESP32/hardware/gen_schematics.py
+python3 ESP32/hardware/gen_pcbs.py
+kicad-cli sch erc --severity-all --exit-code-violations ESP32/hardware/head/eczas_head.kicad_sch
+kicad-cli sch erc --severity-all --exit-code-violations ESP32/hardware/main/eczas_main.kicad_sch
+kicad-cli pcb drc --severity-all --exit-code-violations ESP32/hardware/head/eczas_head.kicad_pcb
+kicad-cli pcb drc --severity-all --exit-code-violations ESP32/hardware/main/eczas_main.kicad_pcb
+python3 ESP32/hardware/verify_hardware.py
+```

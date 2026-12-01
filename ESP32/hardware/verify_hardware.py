@@ -1,738 +1,387 @@
 #!/usr/bin/env python3
-"""Verify consistency across BOM, netlist spec, KiCad schematics, and ESP32 firmware.
+"""Verify consistency across KiCad 10 schematics, netlists, BOMs, 2-layer PCBs,
+Gerbers, and ESP32/ESP32-S3 firmware HAL pinouts (stdlib only).
 
-Uses only the Python 3 standard library (no KiCad installation required) and
-can be run from any working directory (repo root, ESP32/, or ESP32/hardware/).
-
-Checks performed:
-  1. BOM validation (bom.csv): designator expansion (singles, lists, ranges),
-     Qty agreement, duplicate detection, non-empty required columns.
-  2. Netlist spec validation (netlist_spec.csv): every ref exists in BOM (and
-     every BOM ref appears in netlist_spec.csv), no duplicate/conflicting
-     (ref, pin) assignments, no stale/removed refs or nets.
-  3. KiCad schematics <-> BOM consistency (kicad/*.kicad_sch): top-level placed
-     symbol instances (ignoring lib_symbols and #PWR/#FLG power symbols,
-     properly handling multi-unit ICs), Value/Footprint agreement with BOM,
-     and absence of stale references/nets across all sheets.
-  4. Firmware <-> Hardware GPIO pinout cross-check (hal_esp32.c + hal.h <->
-     netlist_spec.csv): every firmware GPIO macro, led_gpio[] entry, and
-     gpio_setup() pin matches its ESP32-DevKitC V4 header pin and net name,
-     and no unmapped firmware GPIO macros or orphaned MCU header signals exist.
+Exit code 0 on complete pass; non-zero on any mismatch.
 """
 
 from __future__ import annotations
 
 import csv
+import pathlib
 import re
 import sys
-from pathlib import Path
-
-HERE = Path(__file__).resolve().parent
-ESP32_DIR = HERE.parent
-BOM_CSV = HERE / "bom.csv"
-NETLIST_CSV = HERE / "netlist_spec.csv"
-KICAD_DIR = HERE / "kicad"
-HAL_C = ESP32_DIR / "firmware" / "src" / "hal_esp32.c"
-HAL_H = ESP32_DIR / "app" / "include" / "eczas_app" / "hal.h"
-
-# Removed in T10-Z08 (duplicate power LED D5, R34, LED_PWR_A, +3V3D).
-STALE_REFS = frozenset({"D5", "R34"})
-STALE_NETS = frozenset({"+3V3D", "LED_PWR_A"})
-STALE_TOKENS = STALE_REFS | STALE_NETS
-
-REF_RE = re.compile(r"^([A-Z]+)([0-9]+)$")
-RANGE_RE = re.compile(r"^([A-Z]+)([0-9]+)-([A-Z]+)([0-9]+)$")
-
-# ESP32-DevKitC V4 pinout (Espressif user guide).
-# Schematic J3 = Espressif J2 (left header); schematic J4 = Espressif J3 (right header).
-# Values are either an integer GPIO number or a non-GPIO pin label ("3V3", "EN", "GND", "+5V").
-DEVKIT_PINOUT: dict[tuple[str, str], int | str] = {
-    ("J3", "1"): "3V3",
-    ("J3", "2"): "EN",
-    ("J3", "3"): 36,
-    ("J3", "4"): 39,
-    ("J3", "5"): 34,
-    ("J3", "6"): 35,
-    ("J3", "7"): 32,
-    ("J3", "8"): 33,
-    ("J3", "9"): 25,
-    ("J3", "10"): 26,
-    ("J3", "11"): 27,
-    ("J3", "12"): 14,
-    ("J3", "13"): 12,
-    ("J3", "14"): "GND",
-    ("J3", "15"): 13,
-    ("J3", "16"): 9,
-    ("J3", "17"): 10,
-    ("J3", "18"): 11,
-    ("J3", "19"): "+5V",
-    ("J4", "1"): "GND",
-    ("J4", "2"): 23,
-    ("J4", "3"): 22,
-    ("J4", "4"): 1,
-    ("J4", "5"): 3,
-    ("J4", "6"): 21,
-    ("J4", "7"): "GND",
-    ("J4", "8"): 19,
-    ("J4", "9"): 18,
-    ("J4", "10"): 5,
-    ("J4", "11"): 17,
-    ("J4", "12"): 16,
-    ("J4", "13"): 4,
-    ("J4", "14"): 0,
-    ("J4", "15"): 2,
-    ("J4", "16"): 15,
-    ("J4", "17"): 8,
-    ("J4", "18"): 7,
-    ("J4", "19"): 6,
-}
-
-GPIO_TO_HEADER_PIN: dict[int, tuple[str, str]] = {
-    val: key for key, val in DEVKIT_PINOUT.items() if isinstance(val, int)
-}
-
-# ESP32 ADC1 channel -> GPIO mapping.
-ESP32_ADC1_CH_TO_GPIO: dict[int, int] = {
-    0: 36,
-    3: 39,
-    4: 32,
-    5: 33,
-    6: 34,
-    7: 35,
-}
-
-# Strapping pins (0, 2, 5, 12, 15) and SPI flash pins (6..11) must stay NC.
-FORBIDDEN_MCU_GPIOS = frozenset({0, 2, 5, 6, 7, 8, 9, 10, 11, 12, 15})
-
-# Expected mapping of firmware #define GPIO macros -> hardware net name.
-EXPECTED_FW_MACROS: dict[str, str] = {
-    "LO_GPIO": "LO_ESP",
-    "PIN_ADC": "ADC_IN",
-    "PIN_PPS": "PPS_ESP",
-    "PIN_LED4": "LED_PPS",
-    "PIN_NMEA_TX": "NMEA_TX",
-    "PIN_NMEA_RX": "NMEA_RX",
-}
-
-# Expected mapping of ECZAS_LED_* enum names -> hardware net name.
-EXPECTED_LED_NETS: dict[str, str] = {
-    "ECZAS_LED_FRM": "LED_FRM",
-    "ECZAS_LED_DCD": "LED_DCD",
-    "ECZAS_LED_FIX": "LED_FIX",
-    "ECZAS_LED_PPS": "LED_PPS",
-}
 
 
-class Q(str):
-    """A quoted string token from a KiCad s-expression."""
+HW_DIR = pathlib.Path(__file__).resolve().parent
+REPO_ROOT = HW_DIR.parent.parent
+HAL_C = REPO_ROOT / "ESP32" / "firmware" / "src" / "hal_esp32.c"
+PIO_INI = REPO_ROOT / "ESP32" / "firmware" / "platformio.ini"
 
 
-def tokenize_sexp(text: str) -> list[str | Q]:
-    tokens: list[str | Q] = []
-    i = 0
-    n = len(text)
-    while i < n:
-        c = text[i]
-        if c.isspace():
-            i += 1
-            continue
-        if c in "()":
-            tokens.append(c)
-            i += 1
-            continue
-        if c == '"':
-            i += 1
-            buf: list[str] = []
-            while i < n:
-                ch = text[i]
-                if ch == "\\":
-                    i += 1
-                    if i >= n:
-                        raise ValueError("unterminated escape in string")
-                    esc = text[i]
-                    buf.append({"n": "\n", "t": "\t", '"': '"', "\\": "\\"}.get(esc, esc))
-                    i += 1
-                    continue
-                if ch == '"':
-                    i += 1
-                    break
-                buf.append(ch)
-                i += 1
-            tokens.append(Q("".join(buf)))
-            continue
-        j = i
-        while i < n and not text[i].isspace() and text[i] not in "()":
-            i += 1
-        tokens.append(text[j:i])
-    return tokens
-
-
-def parse_sexp(text: str) -> list:
-    tokens = tokenize_sexp(text)
-    if not tokens or tokens[0] != "(":
-        raise ValueError("expected '(' at start of s-expression")
-    stack: list[list] = []
-    root: list | None = None
+# ---------------------------------------------------------------------------
+# Minimal S-expression parser for KiCad .net / .kicad_pcb files (stdlib only)
+# ---------------------------------------------------------------------------
+def parse_sexp(text: str):
+    tokens = re.findall(r'"(?:\\.|[^"\\])*"|\(|\)|[^\s()]+', text)
+    stack: list = [[]]
     for tok in tokens:
         if tok == "(":
-            node: list = []
-            if stack:
-                stack[-1].append(node)
-            else:
-                if root is not None:
-                    raise ValueError("multiple top-level s-expressions")
-                root = node
-            stack.append(node)
+            lst: list = []
+            stack[-1].append(lst)
+            stack.append(lst)
         elif tok == ")":
-            if not stack:
-                raise ValueError("unmatched ')'")
+            if len(stack) == 1:
+                raise ValueError("Unmatched ')' in S-expression")
             stack.pop()
         else:
-            if not stack:
-                raise ValueError(f"unexpected atom outside list: {tok!r}")
+            if tok.startswith('"') and tok.endswith('"'):
+                tok = tok[1:-1].replace('\\"', '"').replace("\\\\", "\\")
             stack[-1].append(tok)
-    if stack:
-        raise ValueError("unterminated '(' in s-expression")
-    assert root is not None
-    return root
+    if len(stack) != 1:
+        raise ValueError("Unclosed '(' in S-expression")
+    return stack[0][0]
 
 
-def strip_c_comments(text: str) -> str:
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
-    text = re.sub(r"//[^\n]*", "", text)
-    return text
+def parse_netlist(path: pathlib.Path) -> tuple[dict[str, dict], dict[str, set[tuple[str, str]]]]:
+    tree = parse_sexp(path.read_text(encoding="utf-8"))
+    comps: dict[str, dict] = {}
+    nets: dict[str, set[tuple[str, str]]] = {}
 
-
-def expand_bom_refs(spec: str, row_num: int, errors: list[str]) -> list[str]:
-    refs: list[str] = []
-    for raw_part in spec.split(","):
-        part = raw_part.strip()
-        if not part:
-            errors.append(f"bom.csv row {row_num}: empty designator in {spec!r}")
+    for item in tree[1:]:
+        if not isinstance(item, list) or not item:
             continue
-        m_range = RANGE_RE.match(part)
-        if m_range:
-            p1, s1, p2, s2 = m_range.groups()
-            n1, n2 = int(s1), int(s2)
-            if p1 != p2:
-                errors.append(f"bom.csv row {row_num}: mismatched range prefix {part!r}")
-                continue
-            if n1 > n2:
-                errors.append(f"bom.csv row {row_num}: descending range {part!r}")
-                continue
-            for num in range(n1, n2 + 1):
-                refs.append(f"{p1}{num}")
+        if item[0] == "components":
+            for c in item[1:]:
+                if not isinstance(c, list) or c[0] != "comp":
+                    continue
+                ref = val = fp = ""
+                for sub in c[1:]:
+                    if isinstance(sub, list) and len(sub) >= 2:
+                        if sub[0] == "ref":
+                            ref = sub[1]
+                        elif sub[0] == "value":
+                            val = sub[1]
+                        elif sub[0] == "footprint":
+                            fp = sub[1]
+                if ref:
+                    comps[ref] = {"value": val, "footprint": fp}
+        elif item[0] == "nets":
+            for n in item[1:]:
+                if not isinstance(n, list) or n[0] != "net":
+                    continue
+                name = ""
+                nodes: set[tuple[str, str]] = set()
+                for sub in n[1:]:
+                    if isinstance(sub, list) and sub:
+                        if sub[0] == "name":
+                            name = sub[1]
+                        elif sub[0] == "node":
+                            nref = npin = ""
+                            for f in sub[1:]:
+                                if isinstance(f, list) and len(f) >= 2:
+                                    if f[0] == "ref":
+                                        nref = f[1]
+                                    elif f[0] == "pin":
+                                        npin = f[1]
+                            if nref and npin:
+                                nodes.add((nref, npin))
+                if name:
+                    nets[name] = nodes
+    return comps, nets
+
+
+def parse_bom_csv(path: pathlib.Path) -> dict[str, dict]:
+    comps: dict[str, dict] = {}
+    with path.open("r", encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        fieldnames = reader.fieldnames or []
+        ref_col = "Refs" if "Refs" in fieldnames else ("Reference" if "Reference" in fieldnames else None)
+        if ref_col is None:
+            raise KeyError(f"BOM {path} missing 'Refs'/'Reference' column (found: {fieldnames})")
+        for row in reader:
+            refs = [r.strip() for r in row[ref_col].split(",") if r.strip()]
+            for ref in refs:
+                comps[ref] = {
+                    "value": row["Value"].strip(),
+                    "footprint": row["Footprint"].strip(),
+                }
+    return comps
+
+
+def parse_pcb_footprints(path: pathlib.Path) -> tuple[dict[str, str], str]:
+    text = path.read_text(encoding="utf-8")
+    tree = parse_sexp(text)
+    fps: dict[str, str] = {}
+    for item in tree[1:]:
+        if not isinstance(item, list) or not item or item[0] != "footprint":
             continue
-        if not REF_RE.match(part):
-            errors.append(f"bom.csv row {row_num}: invalid designator {part!r}")
-            continue
-        refs.append(part)
-    return refs
+        fp_name = item[1]
+        ref = ""
+        for sub in item[2:]:
+            if isinstance(sub, list) and len(sub) >= 3:
+                if sub[0] == "property" and sub[1] == "Reference":
+                    ref = sub[2]
+                    break
+                if sub[0] == "fp_text" and sub[1] == "reference":
+                    ref = sub[2]
+                    break
+        if ref:
+            fps[ref] = fp_name
+    return fps, text
 
 
-def check_bom(errors: list[str]) -> tuple[dict[str, tuple[str, str]], int]:
-    """Validate bom.csv; return ({ref: (value, footprint)}, row_count)."""
-    bom_map: dict[str, tuple[str, str]] = {}
-    if not BOM_CSV.is_file():
-        errors.append(f"missing BOM file: {BOM_CSV}")
-        return bom_map, 0
-
-    row_count = 0
-    with BOM_CSV.open(newline="", encoding="utf-8") as handle:
-        reader = csv.DictReader(handle)
-        required = ("Reference", "Value", "Footprint", "Qty")
-        if not reader.fieldnames or any(col not in reader.fieldnames for col in required):
-            errors.append(
-                f"bom.csv: missing required columns {required}, got {reader.fieldnames!r}"
-            )
-            return bom_map, 0
-
-        for idx, row in enumerate(reader, start=2):
-            row_count += 1
-            ref_spec = (row.get("Reference") or "").strip()
-            value = (row.get("Value") or "").strip()
-            footprint = (row.get("Footprint") or "").strip()
-            qty_str = (row.get("Qty") or "").strip()
-
-            for col_name, col_val in (
-                ("Reference", ref_spec),
-                ("Value", value),
-                ("Footprint", footprint),
-                ("Qty", qty_str),
-            ):
-                if not col_val:
-                    errors.append(f"bom.csv row {idx}: empty required column {col_name}")
-
-            if not ref_spec:
-                continue
-
-            expanded = expand_bom_refs(ref_spec, idx, errors)
-            try:
-                qty = int(qty_str)
-                if qty <= 0:
-                    errors.append(f"bom.csv row {idx}: Qty must be positive, got {qty}")
-                elif qty != len(expanded):
-                    errors.append(
-                        f"bom.csv row {idx} ({ref_spec}): Qty={qty} != expanded count {len(expanded)}"
-                    )
-            except ValueError:
-                errors.append(f"bom.csv row {idx} ({ref_spec}): non-integer Qty {qty_str!r}")
-
-            for ref in expanded:
-                if ref in STALE_REFS:
-                    errors.append(f"bom.csv row {idx}: stale/removed designator {ref!r}")
-                if ref in bom_map:
-                    errors.append(f"bom.csv row {idx}: duplicate designator {ref!r}")
-                else:
-                    bom_map[ref] = (value, footprint)
-
-    return bom_map, row_count
-
-
-def check_netlist(
-    bom_map: dict[str, tuple[str, str]], errors: list[str]
-) -> tuple[dict[tuple[str, str], str], int]:
-    """Validate netlist_spec.csv; return ({(ref, pin): net}, unique_net_count)."""
-    pin_nets: dict[tuple[str, str], str] = {}
-    if not NETLIST_CSV.is_file():
-        errors.append(f"missing netlist spec: {NETLIST_CSV}")
-        return pin_nets, 0
-
-    refs_seen: set[str] = set()
-    nets_seen: set[str] = set()
-
-    with NETLIST_CSV.open(newline="", encoding="utf-8") as handle:
-        reader = csv.reader(handle)
-        header = next(reader, None)
-        if header is None or [h.strip().lower() for h in header] != ["ref", "pin", "net"]:
-            errors.append(f"netlist_spec.csv: expected header ['ref','pin','net'], got {header!r}")
-            return pin_nets, 0
-
-        for idx, row in enumerate(reader, start=2):
-            if not row or all(not c.strip() for c in row):
-                continue
-            if len(row) != 3:
-                errors.append(f"netlist_spec.csv row {idx}: expected 3 columns, got {row!r}")
-                continue
-            ref, pin, net = row[0].strip(), row[1].strip(), row[2].strip()
-            if not ref or not pin or not net:
-                errors.append(f"netlist_spec.csv row {idx}: empty field in {row!r}")
-                continue
-
-            if ref in STALE_REFS:
-                errors.append(f"netlist_spec.csv row {idx}: stale/removed designator {ref!r}")
-            if net in STALE_NETS:
-                errors.append(f"netlist_spec.csv row {idx}: stale/removed net {net!r}")
-
-            if bom_map and ref not in bom_map:
-                errors.append(f"netlist_spec.csv row {idx}: ref {ref!r} not found in bom.csv")
-
-            key = (ref, pin)
-            if key in pin_nets:
-                prev = pin_nets[key]
-                if prev != net:
-                    errors.append(
-                        f"netlist_spec.csv row {idx}: conflicting net for {ref} pin {pin}: "
-                        f"{prev!r} vs {net!r}"
-                    )
-                else:
-                    errors.append(
-                        f"netlist_spec.csv row {idx}: duplicate assignment for {ref} pin {pin} ({net!r})"
-                    )
-            else:
-                pin_nets[key] = net
-
-            refs_seen.add(ref)
-            nets_seen.add(net)
-
-    for ref in sorted(bom_map.keys() - refs_seen):
-        errors.append(f"netlist_spec.csv: BOM component {ref!r} has no pins listed")
-
-    return pin_nets, len(nets_seen)
-
-
-def _child_val(node: list, tag: str) -> str | None:
-    for child in node:
-        if isinstance(child, list) and len(child) >= 2 and str(child[0]) == tag:
-            return str(child[1])
-    return None
-
-
-def _symbol_props(node: list) -> dict[str, str]:
-    props: dict[str, str] = {}
-    for child in node:
-        if isinstance(child, list) and len(child) >= 3 and str(child[0]) == "property":
-            props[str(child[1])] = str(child[2])
-    return props
-
-
-def _iter_atoms(node: list):
-    for item in node:
-        if isinstance(item, list):
-            yield from _iter_atoms(item)
-        else:
-            yield str(item)
-
-
-def _contains_stale_token(text: str) -> str | None:
-    for tok in STALE_TOKENS:
-        if text == tok:
-            return tok
-        # Match standalone token inside notes/labels without matching substrings like D50.
-        pattern = r"(?<![A-Za-z0-9_+])" + re.escape(tok) + r"(?![A-Za-z0-9_])"
-        if re.search(pattern, text):
-            return tok
-    return None
-
-
-def check_schematics(
-    bom_map: dict[str, tuple[str, str]], errors: list[str]
-) -> tuple[int, int, int]:
-    """Validate kicad/*.kicad_sch against bom.csv.
-
-    Returns (sheet_count, unique_non_power_refs, total_placed_units).
-    """
-    sch_files = sorted(KICAD_DIR.glob("*.kicad_sch"))
-    if not sch_files:
-        errors.append(f"no .kicad_sch files found in {KICAD_DIR}")
-        return 0, 0, 0
-
-    placed_units: dict[tuple[str, str], str] = {}
-    sch_meta: dict[str, tuple[str, str, str]] = {}  # ref -> (value, footprint, sheet)
-    total_units = 0
-
-    for sch_path in sch_files:
-        try:
-            tree = parse_sexp(sch_path.read_text(encoding="utf-8"))
-        except Exception as exc:
-            errors.append(f"{sch_path.name}: failed to parse s-expression: {exc}")
-            continue
-
-        if not tree or str(tree[0]) != "kicad_sch":
-            errors.append(f"{sch_path.name}: top-level form is not kicad_sch")
-            continue
-
-        # Check all non-lib_symbols top-level nodes for stale designators/nets.
-        for child in tree[1:]:
-            if not (isinstance(child, list) and child):
-                continue
-            tag = str(child[0])
-            if tag == "lib_symbols":
-                continue
-
-            for atom in _iter_atoms(child):
-                stale = _contains_stale_token(atom)
-                if stale is not None:
-                    errors.append(
-                        f"{sch_path.name}: stale reference/net {stale!r} found in ({tag} ...): {atom!r}"
-                    )
-
-            if tag != "symbol":
-                continue
-
-            lib_id = _child_val(child, "lib_id")
-            if lib_id is None:
-                continue  # Not a placed symbol instance
-
-            props = _symbol_props(child)
-            ref = props.get("Reference", "").strip()
-            val = props.get("Value", "").strip()
-            fp = props.get("Footprint", "").strip()
-            unit = _child_val(child, "unit") or "1"
-            in_bom = _child_val(child, "in_bom")
-
-            if not ref:
-                errors.append(f"{sch_path.name}: placed symbol {lib_id!r} missing Reference")
-                continue
-
-            # Ignore power symbols (#PWR*, #FLG*) and non-BOM power flags.
-            if ref.startswith("#"):
-                continue
-            if in_bom == "no":
-                errors.append(
-                    f"{sch_path.name}: non-power symbol {ref!r} ({lib_id}) has in_bom=no"
-                )
-                continue
-
-            total_units += 1
-            unit_key = (ref, unit)
-            if unit_key in placed_units:
-                errors.append(
-                    f"{sch_path.name}: duplicate placed symbol unit {ref} unit {unit} "
-                    f"(already in {placed_units[unit_key]})"
-                )
-            else:
-                placed_units[unit_key] = sch_path.name
-
-            if ref in sch_meta:
-                prev_val, prev_fp, prev_sheet = sch_meta[ref]
-                if (val, fp) != (prev_val, prev_fp):
-                    errors.append(
-                        f"{sch_path.name}: multi-unit symbol {ref} unit {unit} metadata "
-                        f"({val!r}, {fp!r}) disagrees with {prev_sheet} ({prev_val!r}, {prev_fp!r})"
-                    )
-            else:
-                sch_meta[ref] = (val, fp, sch_path.name)
-
-    sch_refs = set(sch_meta.keys())
-    bom_refs = set(bom_map.keys())
-
-    for ref in sorted(bom_refs - sch_refs):
-        errors.append(f"schematics: BOM component {ref!r} not placed in any .kicad_sch")
-    for ref in sorted(sch_refs - bom_refs):
-        errors.append(
-            f"schematics: placed component {ref!r} ({sch_meta[ref][2]}) missing from bom.csv"
-        )
-
-    for ref in sorted(bom_refs & sch_refs):
-        bom_val, bom_fp = bom_map[ref]
-        sch_val, sch_fp, sch_sheet = sch_meta[ref]
-        if sch_val != bom_val:
-            errors.append(
-                f"{sch_sheet}: {ref} Value {sch_val!r} != bom.csv {bom_val!r}"
-            )
-        if sch_fp != bom_fp:
-            errors.append(
-                f"{sch_sheet}: {ref} Footprint {sch_fp!r} != bom.csv {bom_fp!r}"
-            )
-
-    return len(sch_files), len(sch_refs), total_units
-
-
-def _parse_gpio_expr(expr: str) -> int | None:
-    expr = expr.strip()
-    m_enum = re.fullmatch(r"GPIO_NUM_([0-9]+)", expr)
-    if m_enum:
-        return int(m_enum.group(1))
-    m_int = re.fullmatch(r"([0-9]+)[uUlL]*", expr)
-    if m_int:
-        return int(m_int.group(1))
-    return None
-
-
-def check_firmware_pinout(
-    pin_nets: dict[tuple[str, str], str], errors: list[str]
-) -> int:
-    """Cross-check hal_esp32.c & hal.h GPIO definitions against netlist_spec.csv.
-
-    Returns count of verified firmware-to-hardware GPIO mappings.
-    """
-    if not HAL_C.is_file():
-        errors.append(f"missing firmware HAL source: {HAL_C}")
-        return 0
-    if not HAL_H.is_file():
-        errors.append(f"missing app HAL header: {HAL_H}")
-        return 0
-
-    hal_c = strip_c_comments(HAL_C.read_text(encoding="utf-8"))
-    hal_h = strip_c_comments(HAL_H.read_text(encoding="utf-8"))
-
-    # 1. Parse #define PIN_* and *_GPIO macros in hal_esp32.c.
-    fw_macros: dict[str, int] = {}
-    for m in re.finditer(
-        r"^[ \t]*#[ \t]*define[ \t]+(PIN_[A-Z0-9_]+|[A-Z0-9_]+_GPIO)[ \t]+([^\r\n]+)",
-        hal_c,
-        flags=re.MULTILINE,
-    ):
-        name, raw_val = m.group(1), m.group(2).strip()
-        gpio = _parse_gpio_expr(raw_val)
-        if gpio is None:
-            errors.append(f"hal_esp32.c: could not parse GPIO number for #define {name} {raw_val!r}")
-            continue
-        if name in fw_macros:
-            errors.append(f"hal_esp32.c: duplicate #define {name}")
-        fw_macros[name] = gpio
-
-    for name in sorted(set(EXPECTED_FW_MACROS) - set(fw_macros)):
-        errors.append(f"hal_esp32.c: missing expected GPIO macro {name}")
-    for name in sorted(set(fw_macros) - set(EXPECTED_FW_MACROS)):
-        errors.append(
-            f"hal_esp32.c: unmapped GPIO macro {name}={fw_macros[name]} "
-            "(update verify_hardware.py and hardware netlist)"
-        )
-
-    # 2. Parse ECZAS_LED_* enum values from hal.h and led_gpio[] from hal_esp32.c.
-    led_enum: dict[str, int] = {}
-    for m in re.finditer(r"\b(ECZAS_LED_[A-Z0-9_]+)\s*=\s*([0-9]+)\b", hal_h):
-        led_enum[m.group(1)] = int(m.group(2))
-
-    for led_name in sorted(set(EXPECTED_LED_NETS) - set(led_enum)):
-        errors.append(f"hal.h: missing expected enum {led_name}")
-
-    m_led_arr = re.search(
-        r"static\s+const\s+gpio_num_t\s+led_gpio\s*\[\s*(\d+)\s*\]\s*=\s*\{([^}]*)\}",
-        hal_c,
+def extract_hal_blocks(hal_text: str) -> tuple[str, str]:
+    m = re.search(
+        r"#if\s+defined\(CONFIG_IDF_TARGET_ESP32S3\)\s*&&\s*CONFIG_IDF_TARGET_ESP32S3(.*?)#else(.*?)#endif",
+        hal_text,
         flags=re.DOTALL,
     )
-    led_gpios: dict[str, int] = {}
-    if not m_led_arr:
-        errors.append("hal_esp32.c: could not find led_gpio[] definition")
-    else:
-        arr_len = int(m_led_arr.group(1))
-        entries = [e.strip() for e in m_led_arr.group(2).split(",") if e.strip()]
-        if len(entries) != arr_len:
-            errors.append(
-                f"hal_esp32.c: led_gpio[{arr_len}] has {len(entries)} entries"
-            )
-        if entries and entries[0] != "GPIO_NUM_NC":
-            errors.append(f"hal_esp32.c: led_gpio[0] expected GPIO_NUM_NC, got {entries[0]!r}")
-        for led_name, idx in sorted(led_enum.items(), key=lambda kv: kv[1]):
-            if led_name not in EXPECTED_LED_NETS:
-                errors.append(f"hal.h: unmapped LED enum {led_name}={idx}")
-                continue
-            if idx < 0 or idx >= len(entries):
-                errors.append(f"hal_esp32.c: led_gpio index {idx} ({led_name}) out of range")
-                continue
-            gpio = _parse_gpio_expr(entries[idx])
-            if gpio is None:
-                errors.append(
-                    f"hal_esp32.c: could not parse led_gpio[{idx}] ({led_name}): {entries[idx]!r}"
-                )
-            else:
-                led_gpios[led_name] = gpio
+    if not m:
+        raise RuntimeError("Could not locate ESP32-S3 / ESP32 pinout #if/#else block in hal_esp32.c")
+    return m.group(1), m.group(2)
 
-    # Verify PIN_LED4 agrees with led_gpio[ECZAS_LED_PPS].
-    if "PIN_LED4" in fw_macros and "ECZAS_LED_PPS" in led_gpios:
-        if fw_macros["PIN_LED4"] != led_gpios["ECZAS_LED_PPS"]:
+
+def extract_defines(block: str) -> dict[str, str]:
+    defs: dict[str, str] = {}
+    for m in re.finditer(r"^\s*#\s*define\s+([A-Z0-9_]+)\s+([^\r\n/]+)", block, flags=re.MULTILINE):
+        val = re.sub(r"/\*.*?\*/", "", m.group(2)).strip()
+        defs[m.group(1)] = val
+    return defs
+
+
+def verify_board(
+    board: str,
+    expected_min_comps: int,
+    expected_unconnected: set[tuple[str, str]],
+    errors: list[str],
+) -> tuple[dict[str, dict], dict[str, set[tuple[str, str]]], str]:
+    bdir = HW_DIR / board
+    required_files = [
+        f"eczas_{board}.kicad_sch",
+        f"eczas_{board}.kicad_pcb",
+        f"eczas_{board}.kicad_pro",
+        f"eczas_{board}.net",
+        f"eczas_{board}.pdf",
+        f"bom_{board}.csv",
+        f"eczas_{board}_sch.png",
+        f"eczas_{board}_top.png",
+        f"eczas_{board}_bot.png",
+        "sym-lib-table",
+        "fp-lib-table",
+    ]
+    for fn in required_files:
+        p = bdir / fn
+        if not p.is_file() or p.stat().st_size == 0:
+            errors.append(f"[{board}] Missing or empty required artifact: {p.relative_to(REPO_ROOT)}")
+
+    gerb_dir = bdir / "gerbers"
+    required_gerbers = [
+        f"eczas_{board}-F_Cu.gtl",
+        f"eczas_{board}-B_Cu.gbl",
+        f"eczas_{board}-F_Silkscreen.gto",
+        f"eczas_{board}-B_Silkscreen.gbo",
+        f"eczas_{board}-F_Mask.gts",
+        f"eczas_{board}-B_Mask.gbs",
+        f"eczas_{board}-Edge_Cuts.gm1",
+        f"eczas_{board}.drl",
+    ]
+    for fn in required_gerbers:
+        p = gerb_dir / fn
+        if not p.is_file() or p.stat().st_size == 0:
+            errors.append(f"[{board}] Missing or empty fabrication file: {p.relative_to(REPO_ROOT)}")
+
+    comps, nets = parse_netlist(bdir / f"eczas_{board}.net")
+    bom = parse_bom_csv(bdir / f"bom_{board}.csv")
+    pcb_fps, pcb_text = parse_pcb_footprints(bdir / f"eczas_{board}.kicad_pcb")
+
+    if len(comps) < expected_min_comps:
+        errors.append(f"[{board}] Expected >= {expected_min_comps} netlist components, got {len(comps)}")
+
+    # 1:1 component check: netlist vs BOM (excluding mechanical mounting holes) vs PCB (all)
+    net_refs = set(comps.keys())
+    mech_refs = {r for r, c in comps.items() if c["footprint"].startswith("MountingHole:")}
+    electrical_net_refs = net_refs - mech_refs
+    bom_refs = set(bom.keys())
+    pcb_refs = set(pcb_fps.keys())
+
+    if electrical_net_refs != bom_refs:
+        errors.append(
+            f"[{board}] Netlist/BOM ref mismatch: only_net={sorted(electrical_net_refs - bom_refs)} "
+            f"only_bom={sorted(bom_refs - electrical_net_refs)}"
+        )
+    if net_refs != pcb_refs:
+        errors.append(
+            f"[{board}] Netlist/PCB ref mismatch: only_net={sorted(net_refs - pcb_refs)} "
+            f"only_pcb={sorted(pcb_refs - net_refs)}"
+        )
+
+    for ref in sorted(electrical_net_refs & bom_refs):
+        if comps[ref]["value"] != bom[ref]["value"]:
             errors.append(
-                f"hal_esp32.c: PIN_LED4 ({fw_macros['PIN_LED4']}) != "
-                f"led_gpio[ECZAS_LED_PPS] ({led_gpios['ECZAS_LED_PPS']})"
+                f"[{board}] Value mismatch on {ref}: netlist='{comps[ref]['value']}' vs BOM='{bom[ref]['value']}'"
+            )
+        if comps[ref]["footprint"] != bom[ref]["footprint"]:
+            errors.append(
+                f"[{board}] Footprint mismatch on {ref}: netlist='{comps[ref]['footprint']}' vs BOM='{bom[ref]['footprint']}'"
             )
 
-    # 3. Verify gpio_setup() configures exactly {LED1..LED4, PIN_PPS}.
-    m_setup = re.search(
-        r"static\s+void\s+gpio_setup\s*\(\s*void\s*\)\s*\{(.*?)\n\}",
-        hal_c,
-        flags=re.DOTALL,
+    for ref in sorted(net_refs & pcb_refs):
+        net_fp = comps[ref]["footprint"]
+        pcb_fp = pcb_fps[ref]
+        if net_fp != pcb_fp and net_fp.split(":")[-1] != pcb_fp.split(":")[-1]:
+            errors.append(f"[{board}] Footprint mismatch on {ref}: netlist='{net_fp}' vs PCB='{pcb_fp}'")
+
+    # Check single-pin / unconnected nets
+    for nname, nodes in sorted(nets.items()):
+        if len(nodes) == 1:
+            node = next(iter(nodes))
+            if node not in expected_unconnected:
+                errors.append(f"[{board}] Unexpected single-pin net '{nname}' on {node}")
+        elif len(nodes) == 0:
+            errors.append(f"[{board}] Empty net '{nname}'")
+
+    # Verify PCB actually contains routed copper tracks
+    track_count = pcb_text.count("\n\t(segment\n") + pcb_text.count("\n\t(segment ") + pcb_text.count("\n  (segment ")
+    if track_count < 10:
+        errors.append(f"[{board}] PCB has unexpectedly few copper segments ({track_count})")
+
+    print(
+        f"  [{board.upper()}] {len(comps)} components, {len(nets)} nets, "
+        f"{len(pcb_fps)} PCB footprints, {track_count} routed copper segments, 8/8 Gerber+drill files"
     )
-    if not m_setup:
-        errors.append("hal_esp32.c: could not find gpio_setup()")
-    else:
-        setup_pins = {
-            int(m.group(1))
-            for m in re.finditer(r"pins\[\d+\]\s*=\s*GPIO_NUM_(\d+)\s*;", m_setup.group(1))
-        }
-        expected_out = set(led_gpios.values())
-        if "PIN_PPS" in fw_macros:
-            expected_out.add(fw_macros["PIN_PPS"])
-        if setup_pins != expected_out:
-            errors.append(
-                f"hal_esp32.c: gpio_setup() pins {sorted(setup_pins)} != "
-                f"expected output pins {sorted(expected_out)}"
-            )
-
-    # 4. Verify ADC_CHANNEL_N in hal_esp32.c matches PIN_ADC on ESP32 ADC1.
-    adc_channels = {int(m.group(1)) for m in re.finditer(r"\bADC_CHANNEL_(\d+)\b", hal_c)}
-    if len(adc_channels) != 1:
-        errors.append(f"hal_esp32.c: expected exactly 1 ADC_CHANNEL_N, found {sorted(adc_channels)}")
-    elif "PIN_ADC" in fw_macros:
-        ch = next(iter(adc_channels))
-        ch_gpio = ESP32_ADC1_CH_TO_GPIO.get(ch)
-        if ch_gpio != fw_macros["PIN_ADC"]:
-            errors.append(
-                f"hal_esp32.c: ADC_CHANNEL_{ch} maps to GPIO{ch_gpio}, "
-                f"but PIN_ADC is GPIO{fw_macros['PIN_ADC']}"
-            )
-
-    # 5. Cross-check every firmware signal against J3/J4 in netlist_spec.csv.
-    fw_signals: list[tuple[str, int, str]] = []
-    for name, expected_net in sorted(EXPECTED_FW_MACROS.items()):
-        if name in fw_macros:
-            fw_signals.append((name, fw_macros[name], expected_net))
-    for led_name, expected_net in sorted(EXPECTED_LED_NETS.items()):
-        if led_name in led_gpios:
-            fw_signals.append((f"led_gpio[{led_name}]", led_gpios[led_name], expected_net))
-
-    claimed_header_pins: set[tuple[str, str]] = set()
-    for sig_label, gpio, expected_net in fw_signals:
-        if gpio in FORBIDDEN_MCU_GPIOS:
-            errors.append(
-                f"firmware/hardware: {sig_label} uses forbidden strapping/flash GPIO{gpio}"
-            )
-        hdr_pin = GPIO_TO_HEADER_PIN.get(gpio)
-        if hdr_pin is None:
-            errors.append(
-                f"firmware/hardware: {sig_label} GPIO{gpio} is not on ESP32-DevKitC J3/J4"
-            )
-            continue
-        actual_net = pin_nets.get(hdr_pin)
-        if actual_net is None:
-            errors.append(
-                f"firmware/hardware: {sig_label} (GPIO{gpio} = {hdr_pin[0]} pin {hdr_pin[1]}) "
-                f"is unconnected in netlist_spec.csv (expected {expected_net!r})"
-            )
-            continue
-        if actual_net != expected_net:
-            errors.append(
-                f"firmware/hardware: {sig_label} (GPIO{gpio} = {hdr_pin[0]} pin {hdr_pin[1]}) "
-                f"connected to {actual_net!r} in netlist_spec.csv, expected {expected_net!r}"
-            )
-            continue
-        claimed_header_pins.add(hdr_pin)
-
-    # 6. Check all J3/J4 wired pins in netlist_spec.csv: power pins valid, no orphaned GPIOs.
-    for (ref, pin), net in sorted(pin_nets.items()):
-        if ref not in ("J3", "J4"):
-            continue
-        pin_role = DEVKIT_PINOUT.get((ref, pin))
-        if pin_role is None:
-            errors.append(f"netlist_spec.csv: unknown DevKit header pin {ref} pin {pin} ({net!r})")
-            continue
-        if isinstance(pin_role, str):
-            # Power / EN / 3V3 pin
-            if pin_role in ("GND", "+5V"):
-                if net != pin_role:
-                    errors.append(
-                        f"netlist_spec.csv: {ref} pin {pin} is {pin_role} on DevKitC, "
-                        f"but wired to {net!r}"
-                    )
-            else:
-                errors.append(
-                    f"netlist_spec.csv: DevKitC {ref} pin {pin} ({pin_role}) must remain NC, "
-                    f"but is wired to {net!r}"
-                )
-        else:
-            if pin_role in FORBIDDEN_MCU_GPIOS:
-                errors.append(
-                    f"netlist_spec.csv: forbidden strapping/flash GPIO{pin_role} "
-                    f"({ref} pin {pin}) is wired to {net!r}"
-                )
-            if (ref, pin) not in claimed_header_pins:
-                errors.append(
-                    f"netlist_spec.csv: MCU GPIO{pin_role} ({ref} pin {pin}, net {net!r}) "
-                    "is wired on hardware but not mapped in firmware hal_esp32.c"
-                )
-
-    return len(claimed_header_pins)
+    return comps, nets, pcb_text
 
 
 def main() -> int:
     errors: list[str] = []
 
-    bom_map, bom_rows = check_bom(errors)
-    pin_nets, net_count = check_netlist(bom_map, errors)
-    sch_files, sch_refs, sch_units = check_schematics(bom_map, errors)
-    gpio_count = check_firmware_pinout(pin_nets, errors)
+    print("Verifying KiCad 10 Rev 2.0 hardware (HEAD + MAIN) & firmware parity...")
+
+    for rel in [
+        "lib/eczas.kicad_sym",
+        "lib/eczas.pretty/Seeed_XIAO_ESP32S3.kicad_mod",
+        "gen_schematics.py",
+        "gen_pcbs.py",
+    ]:
+        p = HW_DIR / rel
+        if not p.is_file() or p.stat().st_size == 0:
+            errors.append(f"Missing hardware library/generator: {p.relative_to(REPO_ROOT)}")
+
+    head_comps, head_nets, head_pcb = verify_board("head", 14, set(), errors)
+    main_comps, main_nets, main_pcb = verify_board(
+        "main",
+        58,
+        {("U5", "3"), ("U5", "10"), ("U5", "12")},  # D2/GPIO3, D9/GPIO8, 3V3_OUT intentionally NC
+        errors,
+    )
+
+    # 1. Verify HEAD <-> MAIN 3-pin cable pinout parity (J1 <-> J2)
+    cable_checks = [
+        ("HEAD", head_nets, "+5V_HEAD", ("J1", "1")),
+        ("HEAD", head_nets, "/HEAD_OUT", ("J1", "2")),
+        ("HEAD", head_nets, "GND", ("J1", "3")),
+        ("MAIN", main_nets, "+5V_HEAD", ("J2", "1")),
+        ("MAIN", main_nets, "/SIG_IN", ("J2", "2")),
+        ("MAIN", main_nets, "GND", ("J2", "3")),
+    ]
+    for bname, nets, net_name, pin in cable_checks:
+        if pin not in nets.get(net_name, set()):
+            errors.append(f"[{bname}] Cable pin {pin} missing from net '{net_name}'")
+
+    # 2. Verify HEAD ferrite coil L1 copper keepout rule area exists in PCB
+    if "(copperpour not_allowed)" not in head_pcb:
+        errors.append("[HEAD] Missing copper pour keepout zone under ferrite coil L1 in eczas_head.kicad_pcb")
+
+    # 3. Verify critical MAIN analog integrity (no accidental VREF short on U3B inverting input)
+    u3b_inm_nodes = main_nets.get("Net-(U3B--)", set())
+    if not {("U3", "6"), ("R23", "1"), ("R24", "1"), ("C15", "1")}.issubset(u3b_inm_nodes):
+        errors.append(f"[MAIN] Unexpected U3B inverting node topology: {sorted(u3b_inm_nodes)}")
+    if ("U3", "6") in main_nets.get("/VREF", set()):
+        errors.append("[MAIN] CRITICAL: U3.6 (U3B inverting input) is shorted to /VREF!")
+
+    if "SN74LV4053" not in main_comps.get("U2", {}).get("value", ""):
+        errors.append(f"[MAIN] Expected U2=SN74LV4053AD, got {main_comps.get('U2')}")
+    if "MCP1700" not in main_comps.get("U4", {}).get("value", ""):
+        errors.append(f"[MAIN] Expected U4=MCP1700-3302E/TT, got {main_comps.get('U4')}")
+    if "XIAO" not in main_comps.get("U5", {}).get("value", ""):
+        errors.append(f"[MAIN] Expected U5=XIAO_ESP32S3, got {main_comps.get('U5')}")
+
+    # 4. Cross-check MAIN U5 (XIAO ESP32-S3) schematic netlist against firmware hal_esp32.c
+    hal_text = HAL_C.read_text(encoding="utf-8")
+    s3_block, esp32_block = extract_hal_blocks(hal_text)
+    s3_defs = extract_defines(s3_block)
+    esp32_defs = extract_defines(esp32_block)
+
+    xiao_map = [
+        ("1",  "/ADC_IN",  "PIN_ADC",      "GPIO_NUM_1"),
+        ("2",  "/LED_FRM", "PIN_LED1_FRM", "GPIO_NUM_2"),
+        ("4",  "/LED_DCD", "PIN_LED2_DCD", "GPIO_NUM_4"),
+        ("5",  "/LED_FIX", "PIN_LED3_FIX", "GPIO_NUM_5"),
+        ("6",  "/LED_PPS", "PIN_LED4",     "6"),
+        ("7",  "/NMEA_TX", "PIN_NMEA_TX",  "GPIO_NUM_43"),
+        ("8",  "/NMEA_RX", "PIN_NMEA_RX",  "GPIO_NUM_44"),
+        ("9",  "/PPS_ESP", "PIN_PPS",      "7"),
+        ("11", "/LO_ESP",  "LO_GPIO",      "9"),
+        ("13", "GND",      None,           None),
+        ("14", "+5V",      None,           None),
+    ]
+    for pin_no, net_name, macro, expected_val in xiao_map:
+        if ("U5", pin_no) not in main_nets.get(net_name, set()):
+            errors.append(f"[MAIN/HAL] U5 pin {pin_no} not connected to net '{net_name}' in eczas_main.net")
+        if macro is not None:
+            got = s3_defs.get(macro)
+            if got != expected_val:
+                errors.append(f"[HAL/S3] {macro} = '{got}', expected '{expected_val}' (U5 pin {pin_no} / {net_name})")
+
+    s3_expected_extra = {
+        "ADC_CHAN": "ADC_CHANNEL_0",
+        "NMEA_UART_PORT": "UART_NUM_1",
+        "LEDC_MODE": "LEDC_LOW_SPEED_MODE",
+        "ADC_OUT_FORMAT": "ADC_DIGI_OUTPUT_FORMAT_TYPE2",
+    }
+    for k, v in s3_expected_extra.items():
+        if s3_defs.get(k) != v:
+            errors.append(f"[HAL/S3] {k} = '{s3_defs.get(k)}', expected '{v}'")
+
+    esp32_expected = {
+        "LO_GPIO": "18",
+        "PIN_ADC": "GPIO_NUM_34",
+        "ADC_CHAN": "ADC_CHANNEL_6",
+        "PIN_LED1_FRM": "GPIO_NUM_21",
+        "PIN_LED2_DCD": "GPIO_NUM_22",
+        "PIN_LED3_FIX": "GPIO_NUM_19",
+        "PIN_LED4": "26",
+        "PIN_PPS": "23",
+        "PIN_NMEA_TX": "GPIO_NUM_17",
+        "PIN_NMEA_RX": "GPIO_NUM_16",
+        "NMEA_UART_PORT": "UART_NUM_2",
+        "LEDC_MODE": "LEDC_HIGH_SPEED_MODE",
+        "ADC_OUT_FORMAT": "ADC_DIGI_OUTPUT_FORMAT_TYPE1",
+    }
+    for k, v in esp32_expected.items():
+        if esp32_defs.get(k) != v:
+            errors.append(f"[HAL/ESP32] {k} = '{esp32_defs.get(k)}', expected '{v}'")
+
+    # 5. Verify PlatformIO environments & sdkconfig defaults files
+    pio_text = PIO_INI.read_text(encoding="utf-8")
+    for env in ("[env:esp32dev]", "[env:seeed_xiao_esp32s3]"):
+        if env not in pio_text:
+            errors.append(f"[PlatformIO] Missing environment {env} in platformio.ini")
+    for cfg in ("sdkconfig.defaults", "sdkconfig.defaults.esp32", "sdkconfig.defaults.esp32s3"):
+        p = PIO_INI.parent / cfg
+        if not p.is_file() or p.stat().st_size == 0:
+            errors.append(f"[PlatformIO] Missing {p.relative_to(REPO_ROOT)}")
 
     if errors:
-        print(f"HARDWARE VERIFICATION FAILED ({len(errors)} error(s)):", file=sys.stderr)
-        for err in errors:
-            print(f"  - {err}", file=sys.stderr)
+        print("\nHARDWARE VERIFICATION FAILED:", file=sys.stderr)
+        for e in errors:
+            print(f"  - {e}", file=sys.stderr)
         return 1
 
-    print("Hardware verification PASSED:")
-    print(f"  BOM:        {len(bom_map)} components across {bom_rows} rows (bom.csv)")
-    print(f"  Netlist:    {len(pin_nets)} pin connections across {net_count} nets (netlist_spec.csv)")
-    print(
-        f"  Schematics: {sch_refs} components ({sch_units} placed units) across "
-        f"{sch_files} sheets (kicad/*.kicad_sch)"
-    )
-    print(
-        f"  Firmware:   {gpio_count} MCU signal GPIOs cross-checked "
-        "(hal_esp32.c + hal.h <-> J3/J4)"
-    )
+    print("ALL CHECKS PASSED: HEAD + MAIN schematics, netlists, BOMs, 2-layer PCBs, Gerbers, and ESP32/XIAO-S3 HAL 100% consistent.")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

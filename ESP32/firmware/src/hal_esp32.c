@@ -29,7 +29,9 @@ static bool pps_on_alarm(gptimer_handle_t timer,
                          void *user);
 
 /*
- * ESP32-DevKitC HAL. Every ESP-IDF call in the receiver lives in this file.
+ * ESP32 / ESP32-S3 HAL. Every ESP-IDF call in the receiver lives in this file.
+ * Supports both ESP32-DevKitC (esp32dev) and Seeed Studio XIAO ESP32-S3
+ * (seeed_xiao_esp32s3, Rev 2.0 KiCad 10 PCB).
  *
  * The PPS and ADC callbacks are IRAM. int64 multiply and divide in those
  * functions would call libgcc helpers that live in flash and fault when the
@@ -37,7 +39,7 @@ static bool pps_on_alarm(gptimer_handle_t timer,
  * the forced-inline helpers in hal_math.h. The slope is computed in double
  * on a task.
  *
- * ADC sample index is the count of channel-6 samples the DMA has delivered
+ * ADC sample index is the count of target-channel samples the DMA has delivered
  * (including the warmup frames and any frame the queue dropped). The stamp
  * is the GPTimer at callback entry, which is about one sample after the last
  * conversion. sample_to_local_us maps a demod Q16 index through
@@ -66,13 +68,39 @@ static bool pps_on_alarm(gptimer_handle_t timer,
 #endif
 
 #define LO_REQUEST_HZ 225989u
-#define LO_GPIO 18
 
-#define PIN_ADC GPIO_NUM_34
-#define PIN_PPS 23
-#define PIN_LED4 26
-#define PIN_NMEA_TX GPIO_NUM_17
-#define PIN_NMEA_RX GPIO_NUM_16
+#if defined(CONFIG_IDF_TARGET_ESP32S3) && CONFIG_IDF_TARGET_ESP32S3
+/* Seeed Studio XIAO ESP32-S3 (Rev 2.0 MAIN PCB pinout) */
+# define LO_GPIO        9          /* D10 -> R15 (100R) -> SN74LV4053AD LO */
+# define PIN_ADC        GPIO_NUM_1 /* D0  <- ADC1_CH0 (AF_OUT via R25/C16) */
+# define ADC_CHAN       ADC_CHANNEL_0
+# define PIN_LED1_FRM   GPIO_NUM_2 /* D1  -> LED1 FRM */
+# define PIN_LED2_DCD   GPIO_NUM_4 /* D3  -> LED2 DCD */
+# define PIN_LED3_FIX   GPIO_NUM_5 /* D4  -> LED3 FIX */
+# define PIN_LED4       6          /* D5  -> LED4 PPS (copy of 1PPS) */
+# define PIN_PPS        7          /* D8  -> R26 (100R) -> J5.3 1PPS */
+# define PIN_NMEA_TX    GPIO_NUM_43 /* D6 -> J5.2 NMEA TX */
+# define PIN_NMEA_RX    GPIO_NUM_44 /* D7 -> J5.4 NMEA RX */
+# define NMEA_UART_PORT UART_NUM_1
+# define LEDC_MODE      LEDC_LOW_SPEED_MODE
+# define ADC_OUT_FORMAT ADC_DIGI_OUTPUT_FORMAT_TYPE2
+#else
+/* ESP32-DevKitC / ESP32-WROOM-32 (Rev 1.0 pinout) */
+# define LO_GPIO        18
+# define PIN_ADC        GPIO_NUM_34
+# define ADC_CHAN       ADC_CHANNEL_6
+# define PIN_LED1_FRM   GPIO_NUM_21
+# define PIN_LED2_DCD   GPIO_NUM_22
+# define PIN_LED3_FIX   GPIO_NUM_19
+# define PIN_LED4       26
+# define PIN_PPS        23
+# define PIN_NMEA_TX    GPIO_NUM_17
+# define PIN_NMEA_RX    GPIO_NUM_16
+# define NMEA_UART_PORT UART_NUM_2
+# define LEDC_MODE      LEDC_HIGH_SPEED_MODE
+# define ADC_OUT_FORMAT ADC_DIGI_OUTPUT_FORMAT_TYPE1
+#endif
+
 #define PPS_PINS_MASK ((1u << PIN_PPS) | (1u << PIN_LED4))
 
 #define ADC_SLOTS 16
@@ -86,7 +114,13 @@ static bool pps_on_alarm(gptimer_handle_t timer,
 #define DIAG_CAP 4096u
 #define NMEA_CAP 256u
 
-_Static_assert(SOC_ADC_DIGI_RESULT_BYTES == 2, "ESP32 ADC DMA result is 2 bytes");
+_Static_assert(PIN_PPS < 32 && PIN_LED4 < 32,
+               "PPS and LED4 must reside in GPIO bank 0 for single-write W1TS/W1TC");
+#if defined(CONFIG_IDF_TARGET_ESP32S3) && CONFIG_IDF_TARGET_ESP32S3
+_Static_assert(SOC_ADC_DIGI_RESULT_BYTES == 4, "ESP32-S3 ADC DMA TYPE2 result is 4 bytes");
+#else
+_Static_assert(SOC_ADC_DIGI_RESULT_BYTES == 2, "ESP32 ADC DMA TYPE1 result is 2 bytes");
+#endif
 _Static_assert((ECZAS_ADC_FRAME * SOC_ADC_DIGI_RESULT_BYTES) % SOC_ADC_DIGI_DATA_BYTES_PER_CONV == 0,
                "ADC DMA frame must be a multiple of the converter word");
 
@@ -94,10 +128,10 @@ static const char *TAG = "eczas";
 
 static const gpio_num_t led_gpio[5] = {
     GPIO_NUM_NC,
-    GPIO_NUM_21, /* LED1 FRM */
-    GPIO_NUM_22, /* LED2 DCD */
-    GPIO_NUM_19, /* LED3 FIX */
-    GPIO_NUM_26  /* LED4, copy of 1PPS */
+    PIN_LED1_FRM,          /* LED1 FRM */
+    PIN_LED2_DCD,          /* LED2 DCD */
+    PIN_LED3_FIX,          /* LED3 FIX */
+    (gpio_num_t)PIN_LED4   /* LED4, copy of 1PPS */
 };
 
 static gptimer_handle_t g_timer;
@@ -228,7 +262,12 @@ void eczas_hal_diag_flush(void)
         portEXIT_CRITICAL(&diag_mux);
         if (n == 0)
             break;
+#if defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG) && CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+        (void)fwrite(tmp, 1, n, stdout);
+        (void)fflush(stdout);
+#else
         uart_write_bytes(UART_NUM_0, tmp, n);
+#endif
     }
 }
 
@@ -237,11 +276,11 @@ static void gpio_setup(void)
     gpio_num_t pins[5];
     int i;
 
-    pins[0] = GPIO_NUM_21;
-    pins[1] = GPIO_NUM_22;
-    pins[2] = GPIO_NUM_19;
-    pins[3] = GPIO_NUM_26;
-    pins[4] = GPIO_NUM_23;
+    pins[0] = PIN_LED1_FRM;
+    pins[1] = PIN_LED2_DCD;
+    pins[2] = PIN_LED3_FIX;
+    pins[3] = (gpio_num_t)PIN_LED4;
+    pins[4] = (gpio_num_t)PIN_PPS;
     for (i = 0; i < 5; i++) {
         gpio_config_t io;
         esp_err_t err;
@@ -271,24 +310,25 @@ static void uart_setup(void)
     ucfg.stop_bits = UART_STOP_BITS_1;
     ucfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
     ucfg.source_clk = UART_SCLK_DEFAULT;
-    err = uart_driver_install(UART_NUM_2, 256, 256, 0, NULL, 0);
+    err = uart_driver_install(NMEA_UART_PORT, 256, 256, 0, NULL, 0);
     if (err == ESP_OK)
-        err = uart_param_config(UART_NUM_2, &ucfg);
+        err = uart_param_config(NMEA_UART_PORT, &ucfg);
     if (err == ESP_OK)
-        err = uart_set_pin(UART_NUM_2, PIN_NMEA_TX, PIN_NMEA_RX,
+        err = uart_set_pin(NMEA_UART_PORT, PIN_NMEA_TX, PIN_NMEA_RX,
                            UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
     if (err != ESP_OK) {
         char text[64];
 
-        ESP_LOGE(TAG, "uart2 %d", (int)err);
-        snprintf(text, sizeof text, "UART2 setup failed (%d)", (int)err);
+        ESP_LOGE(TAG, "uart%d %d", (int)NMEA_UART_PORT, (int)err);
+        snprintf(text, sizeof text, "NMEA UART%d setup failed (%d)",
+                 (int)NMEA_UART_PORT, (int)err);
         eczas_hal_log_evt(text);
         return;
     }
     gpio_set_pull_mode(PIN_NMEA_RX, GPIO_PULLUP_ONLY);
     nmea_uart_ok = 1;
-    ESP_LOGI(TAG, "NMEA UART2 %d 8N1 TX %d RX %d", ECZAS_NMEA_BAUD,
-             (int)PIN_NMEA_TX, (int)PIN_NMEA_RX);
+    ESP_LOGI(TAG, "NMEA UART%d %d 8N1 TX %d RX %d", (int)NMEA_UART_PORT,
+             ECZAS_NMEA_BAUD, (int)PIN_NMEA_TX, (int)PIN_NMEA_RX);
 }
 
 static void lo_setup(void)
@@ -309,7 +349,7 @@ static void lo_setup(void)
     uint32_t duty_res;
 
     memset(&timer, 0, sizeof timer);
-    timer.speed_mode = LEDC_HIGH_SPEED_MODE;
+    timer.speed_mode = LEDC_MODE;
     timer.duty_resolution = LEDC_TIMER_1_BIT;
     timer.timer_num = LEDC_TIMER_0;
     timer.freq_hz = LO_REQUEST_HZ;
@@ -318,7 +358,7 @@ static void lo_setup(void)
 
     memset(&ch, 0, sizeof ch);
     ch.gpio_num = LO_GPIO;
-    ch.speed_mode = LEDC_HIGH_SPEED_MODE;
+    ch.speed_mode = LEDC_MODE;
     ch.channel = LEDC_CHANNEL_0;
     ch.intr_type = LEDC_INTR_DISABLE;
     ch.timer_sel = LEDC_TIMER_0;
@@ -326,17 +366,25 @@ static void lo_setup(void)
     ch.hpoint = 0;
     err_ch = ledc_channel_config(&ch);
 
+#if defined(CONFIG_IDF_TARGET_ESP32S3) && CONFIG_IDF_TARGET_ESP32S3
+    conf = REG_READ(LEDC_LSTIMER0_CONF_REG);
+    div = (conf >> LEDC_CLK_DIV_LSTIMER0_S) & LEDC_CLK_DIV_LSTIMER0_V;
+    lim = (conf >> LEDC_LSTIMER0_DUTY_RES_S) & LEDC_LSTIMER0_DUTY_RES_V;
+    tick = ((((REG_READ(LEDC_CONF_REG) >> LEDC_APB_CLK_SEL_S) &
+              LEDC_APB_CLK_SEL_V) == 1u) ? 1u : 0u);
+#else
     conf = REG_READ(LEDC_HSTIMER0_CONF_REG);
     div = (conf >> LEDC_DIV_NUM_HSTIMER0_S) & LEDC_DIV_NUM_HSTIMER0_V;
-    frac = div & 0xFFu;
-    integ = div >> 8;
     lim = (conf >> LEDC_HSTIMER0_DUTY_RES_S) & LEDC_HSTIMER0_DUTY_RES_V;
     tick = (conf & LEDC_TICK_SEL_HSTIMER0) ? 1u : 0u;
-    /* ESP-IDF 5.5.3 writes LEDC_TIMER_n_BIT straight into bits [4:0].
+#endif
+    frac = div & 0xFFu;
+    integ = div >> 8;
+    /* ESP-IDF 5.5.3 writes LEDC_TIMER_n_BIT straight into the duty_res field.
      * LEDC_TIMER_1_BIT is 1, and the counter range is [0, 2**field],
      * so a 1-bit timer is already 1. The field is not (bits - 1). */
     duty_res = lim;
-    got = ledc_get_freq(LEDC_HIGH_SPEED_MODE, LEDC_TIMER_0);
+    got = ledc_get_freq(LEDC_MODE, LEDC_TIMER_0);
     prec = (lim < 16u) ? (1u << lim) : 0u;
     hw = 0;
     if (frac == 0u && integ != 0u && prec != 0u)
@@ -647,7 +695,7 @@ void eczas_hal_nmea_send(void)
     if (!nmea_pending || nmea_len == 0)
         return;
     if (nmea_uart_ok)
-        uart_write_bytes(UART_NUM_2, nmea_buf, nmea_len);
+        uart_write_bytes(NMEA_UART_PORT, nmea_buf, nmea_len);
     nmea_pending = 0;
 }
 
@@ -687,9 +735,33 @@ static void IRAM_ATTR timer_words(uint32_t *lo, uint32_t *hi)
     *hi = parts.w[1];
 }
 
-/* TYPE1 (ESP32): bits [11:0] data, [15:12] channel. Stride is
+#if defined(CONFIG_IDF_TARGET_ESP32S3) && CONFIG_IDF_TARGET_ESP32S3
+/* TYPE2 (ESP32-S3, 4 bytes): bits [11:0] data, [12] rsv, [16:13] channel, [17] unit (0=ADC1). */
+static int IRAM_ATTR parse_adc_ch(const uint8_t *buf, uint32_t nbytes, int16_t *out, int cap)
+{
+    uint32_t step = SOC_ADC_DIGI_RESULT_BYTES;
+    uint32_t i;
+    int n = 0;
+
+    if (step < 4u)
+        step = 4u;
+    for (i = 0; i + step <= nbytes && n < cap; i += step) {
+        uint32_t raw = (uint32_t)buf[i] |
+                       ((uint32_t)buf[i + 1] << 8) |
+                       ((uint32_t)buf[i + 2] << 16) |
+                       ((uint32_t)buf[i + 3] << 24);
+        uint32_t unit = (raw >> 17) & 0x1u;
+        uint32_t chan = (raw >> 13) & 0xFu;
+
+        if (unit == 0u && chan == (uint32_t)ADC_CHAN)
+            out[n++] = (int16_t)(raw & 0x0FFFu);
+    }
+    return n;
+}
+#else
+/* TYPE1 (ESP32, 2 bytes): bits [11:0] data, [15:12] channel. Stride is
  * SOC_ADC_DIGI_RESULT_BYTES, as in the IDF continuous-read example. */
-static int IRAM_ATTR parse_ch6(const uint8_t *buf, uint32_t nbytes, int16_t *out, int cap)
+static int IRAM_ATTR parse_adc_ch(const uint8_t *buf, uint32_t nbytes, int16_t *out, int cap)
 {
     uint32_t step = SOC_ADC_DIGI_RESULT_BYTES;
     uint32_t i;
@@ -700,11 +772,12 @@ static int IRAM_ATTR parse_ch6(const uint8_t *buf, uint32_t nbytes, int16_t *out
     for (i = 0; i + step <= nbytes && n < cap; i += step) {
         uint16_t raw = (uint16_t)buf[i] | ((uint16_t)buf[i + 1] << 8);
 
-        if (((raw >> 12) & 0xF) == ADC_CHANNEL_6)
+        if (((raw >> 12) & 0xF) == ADC_CHAN)
             out[n++] = (int16_t)(raw & 0x0FFF);
     }
     return n;
 }
+#endif
 
 static bool IRAM_ATTR adc_done(adc_continuous_handle_t handle,
                                const adc_continuous_evt_data_t *edata,
@@ -724,15 +797,23 @@ static bool IRAM_ATTR adc_done(adc_continuous_handle_t handle,
     (void)user;
     timer_words(&t_lo, &t_hi);
     seen = __atomic_fetch_add(&frames_seen, 1u, __ATOMIC_RELAXED) + 1u;
-    if (!edata || !edata->conv_frame_buffer || edata->size < 2u) {
+    if (!edata || !edata->conv_frame_buffer || edata->size < SOC_ADC_DIGI_RESULT_BYTES) {
         __atomic_fetch_add(&empty_frames, 1u, __ATOMIC_RELAXED);
         return false;
     }
-    if (__atomic_load_n(&raw_seen, __ATOMIC_RELAXED) == 0u && edata->size >= 4u) {
+    if (__atomic_load_n(&raw_seen, __ATOMIC_RELAXED) == 0u &&
+        edata->size >= 2u * SOC_ADC_DIGI_RESULT_BYTES) {
         const uint8_t *b = edata->conv_frame_buffer;
 
+#if defined(CONFIG_IDF_TARGET_ESP32S3) && CONFIG_IDF_TARGET_ESP32S3
+        raw0 = (uint32_t)b[0] | ((uint32_t)b[1] << 8) |
+               ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+        raw1 = (uint32_t)b[4] | ((uint32_t)b[5] << 8) |
+               ((uint32_t)b[6] << 16) | ((uint32_t)b[7] << 24);
+#else
         raw0 = (uint32_t)b[0] | ((uint32_t)b[1] << 8);
         raw1 = (uint32_t)b[2] | ((uint32_t)b[3] << 8);
+#endif
         __atomic_store_n(&raw_seen, 1u, __ATOMIC_RELEASE);
     }
     /* Parse straight into the free slot. A second copy is what made gcc
@@ -740,8 +821,8 @@ static bool IRAM_ATTR adc_done(adc_continuous_handle_t handle,
     w = __atomic_load_n(&q_w, __ATOMIC_RELAXED);
     r = __atomic_load_n(&q_r, __ATOMIC_ACQUIRE);
     next = (w + 1u) % ADC_SLOTS;
-    n = parse_ch6(edata->conv_frame_buffer, edata->size,
-                  next == r ? isr_samples : slots[w].s, ECZAS_ADC_FRAME);
+    n = parse_adc_ch(edata->conv_frame_buffer, edata->size,
+                     next == r ? isr_samples : slots[w].s, ECZAS_ADC_FRAME);
     if (n <= 0) {
         __atomic_fetch_add(&empty_frames, 1u, __ATOMIC_RELAXED);
         return false;
@@ -804,7 +885,7 @@ int eczas_hal_start_adc(void)
 
     memset(&pattern, 0, sizeof pattern);
     pattern.atten = ADC_ATTEN_DB_12;
-    pattern.channel = ADC_CHANNEL_6;
+    pattern.channel = ADC_CHAN;
     pattern.unit = ADC_UNIT_1;
     pattern.bit_width = ADC_BITWIDTH_12;
     memset(&cfg, 0, sizeof cfg);
@@ -812,7 +893,7 @@ int eczas_hal_start_adc(void)
     cfg.adc_pattern = &pattern;
     cfg.sample_freq_hz = 40000;
     cfg.conv_mode = ADC_CONV_SINGLE_UNIT_1;
-    cfg.format = ADC_DIGI_OUTPUT_FORMAT_TYPE1;
+    cfg.format = ADC_OUT_FORMAT;
     err = adc_continuous_config(g_adc, &cfg);
     if (err != ESP_OK) {
         adc_fail("config", err);
@@ -833,7 +914,7 @@ int eczas_hal_start_adc(void)
         adc_fail("start", err);
         return -1;
     }
-    ESP_LOGI(TAG, "ADC1 ch6 GPIO%d 40 kHz frame %d", (int)PIN_ADC, ECZAS_ADC_FRAME);
+    ESP_LOGI(TAG, "ADC1 ch%d GPIO%d 40 kHz frame %d", (int)ADC_CHAN, (int)PIN_ADC, ECZAS_ADC_FRAME);
     return 0;
 }
 
@@ -1012,8 +1093,8 @@ void eczas_hal_adc_housekeeping(void)
     if (!empty_evt && queued == 0u && empty >= 8u && seen > (uint32_t)ADC_WARMUP_FRAMES + 8u) {
         char text[80];
 
-        snprintf(text, sizeof text, "adc no ch6 samples raw 0x%04lx 0x%04lx",
-                 (unsigned long)raw0, (unsigned long)raw1);
+        snprintf(text, sizeof text, "adc no ch%d samples raw 0x%04lx 0x%04lx",
+                 (int)ADC_CHAN, (unsigned long)raw0, (unsigned long)raw1);
         if (eczas_hal_log_evt(text) == 0)
             empty_evt = 1;
     }

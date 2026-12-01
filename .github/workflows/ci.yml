@@ -53,7 +53,7 @@ jobs:
         run: ./ESP32/tools/ci_host.sh
 
   firmware-esp32:
-    name: ESP32 Firmware (PlatformIO / ESP-IDF)
+    name: ESP32 / XIAO ESP32-S3 Firmware (PlatformIO / ESP-IDF)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -68,34 +68,27 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: pio-${{ hashFiles('ESP32/firmware/platformio.ini', 'ESP32/firmware/sdkconfig.defaults') }}
+          key: pio-${{ hashFiles('ESP32/firmware/platformio.ini', 'ESP32/firmware/sdkconfig.defaults', 'ESP32/firmware/sdkconfig.defaults.*') }}
           restore-keys: |
             pio-
 
       - name: Install PlatformIO
         run: pip install --upgrade platformio
 
-      - name: Build ESP32 firmware
+      - name: Build ESP32-DevKitC firmware (esp32dev)
         working-directory: ESP32/firmware
         run: pio run -e esp32dev
 
+      - name: Build Seeed Studio XIAO ESP32-S3 firmware (seeed_xiao_esp32s3)
+        working-directory: ESP32/firmware
+        run: pio run -e seeed_xiao_esp32s3
+
   hardware-check:
-    name: Hardware Verification & Schematic Determinism
+    name: Hardware Verification (KiCad 10 HEAD + MAIN & Firmware Parity)
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify BOM, netlist, schematic, and firmware GPIO consistency
+      - name: Verify schematics, netlists, BOMs, 2-layer PCBs, Gerbers, and firmware GPIO parity
         run: python3 ESP32/hardware/verify_hardware.py
-
-      - name: Install KiCad 8 symbol library
-        run: |
-          sudo add-apt-repository -y ppa:kicad/kicad-8.0-releases
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends kicad-symbols
-
-      - name: Verify deterministic schematic generation
-        run: |
-          python3 ESP32/hardware/gen_schematic.py
-          git diff --exit-code ESP32/hardware/kicad

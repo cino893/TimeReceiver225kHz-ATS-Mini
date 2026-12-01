@@ -23,8 +23,8 @@ antenna head (225 kHz LC + JFET) -- cable -- mixer (74HC4053, LO on GPIO18)
 | `core/` | C11 library. CRC-8, RS(15,9), scramble, frame codec, streaming demodulator. No ESP-IDF or FreeRTOS headers. Static library on the host, ESP-IDF component in the firmware. |
 | `app/` | FIX, sanity check, timekeeper, 1PPS schedule, NMEA RMC, `STS` / `FRM` / `EVT`, LED logic. Hardware access is the function table in `app/include/eczas_app/hal.h`. |
 | `host/` | Signal synthesizer, WAV I/O, simulated HAL, and the `eczas-host` binary. |
-| `firmware/` | ESP32-DevKitC HAL only: ADC, LEDC local oscillator, GPTimer 1PPS, UART. |
-| `hardware/` | KiCad 8 schematic (variant A, no PCB), deterministic generator (`gen_schematic.py`), netlist check (`check_netlist.py`), BOM/schematic/firmware verifier (`verify_hardware.py`), BOM, PDF, PNG renders. |
+| `firmware/` | Dual-target ESP32-S3 (`seeed_xiao_esp32s3`) / ESP32-DevKitC (`esp32dev`) HAL only: ADC, LEDC local oscillator, GPTimer 1PPS, NMEA UART. |
+| `hardware/` | Rev 2.0 KiCad 10 two-board projects (`head/` + `main/` schematics, 2-layer PCBs, Gerbers, BOMs, PDFs, preview PNGs), Python generators (`gen_schematics.py`, `gen_pcbs.py`), and stdlib verifier (`verify_hardware.py`). |
 | `tests/` | 26 ctest targets (core codec/RS/CRC/demod/edge, host synth/WAV, app FIX/holdover/NMEA/timing, header-only firmware `lo_check`/`hal_math`, and `cli_pty`). Recordings are not committed. |
 | `tools/ci_host.sh` | Header check, clang Release `-Werror` build when clang is on PATH, gcc Release and ASan/UBSan builds, all 26 ctests, `selftest --quick`. |
 
@@ -88,14 +88,15 @@ row S15 runs instead of SKIP.
 
 ## Firmware build
 
-ESP32-DevKitC, PlatformIO `espressif32@6.13.0` / ESP-IDF 5.5.3,
-`board = esp32dev`, `framework = espidf`. Pinout, flash, monitor, and
-the boot lines are in `firmware/README.md`.
+Dual-target PlatformIO `espressif32@6.13.0` / ESP-IDF 5.5.3 (`framework = espidf`): `seeed_xiao_esp32s3` (Rev 2.0 KiCad 10 PCB) and legacy `esp32dev` (ESP32-DevKitC V4). Pinouts, flash, monitor, and boot lines are in `firmware/README.md`.
 
 ```
-cd ESP32/firmware && pio run -e esp32dev
-pio run -e esp32dev -t upload
-pio device monitor
+cd ESP32/firmware
+pio run -e seeed_xiao_esp32s3        # Rev 2.0 default PCB
+pio run -e seeed_xiao_esp32s3 -t upload
+pio device monitor -e seeed_xiao_esp32s3
+
+pio run -e esp32dev                  # legacy Rev 1.0 DevKitC
 ```
 
 `firmware/CMakeLists.txt` adds `../core` and `../app`. Wi-Fi and
