@@ -14,6 +14,7 @@ import {
   crc32Bytes,
   parseSsbPatchFile,
   buildSsbPatchCommands,
+  buildUsbAudioToggleCommands,
 } from '../site/parser.js';
 
 test('parses real STS line with UTC lock and fix=1', () => {
@@ -297,4 +298,15 @@ test('site defaults to ATS-Mini V4 manifest and keeps XIAO manifest intact', () 
   const xiaoManifest = JSON.parse(fs.readFileSync(new URL('../site/manifest.json', import.meta.url), 'utf8'));
   assert.equal(xiaoManifest.builds[0].chipFamily, 'ESP32-S3');
   assert.equal(xiaoManifest.builds[0].parts[0].path, './firmware/eczas-xiao-esp32s3-merged.bin');
+});
+
+test('H1: USB Audio toggle never sends MODE RADIO on ATS-Mini V4, keeps XIAO behavior intact', () => {
+  // ATS-Mini V4: only AUDIO USB ON / OFF (never MODE RADIO)
+  assert.deepEqual(buildUsbAudioToggleCommands(true, true, 'time'), ['AUDIO USB ON']);
+  assert.deepEqual(buildUsbAudioToggleCommands(true, false, 'time'), ['AUDIO USB OFF']);
+
+  // XIAO ESP32-S3: switches to MODE RADIO if needed before AUDIO USB ON
+  assert.deepEqual(buildUsbAudioToggleCommands(false, true, 'time'), ['MODE RADIO', 'AUDIO USB ON']);
+  assert.deepEqual(buildUsbAudioToggleCommands(false, true, 'radio'), ['AUDIO USB ON']);
+  assert.deepEqual(buildUsbAudioToggleCommands(false, false, 'radio'), ['AUDIO USB OFF']);
 });

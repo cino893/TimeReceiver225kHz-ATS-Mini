@@ -159,6 +159,12 @@ void wifi_server_get_ntp_clock(net_ntp_clock_t *clk)
     cur_posix_us = snap.posix_us + delta_us;
     clk->unix_sec = cur_posix_us / 1000000LL;
     clk->unix_usec = (uint32_t)(cur_posix_us % 1000000LL);
+    if (clk->ref_unix_sec > 0 && clk->unix_sec > clk->ref_unix_sec) {
+        int64_t age = clk->unix_sec - clk->ref_unix_sec;
+        clk->holdover_age_s = (age > 0xFFFFFFFFLL) ? 0xFFFFFFFFu : (uint32_t)age;
+    } else {
+        clk->holdover_age_s = 0u;
+    }
 }
 
 static void refresh_sta_rssi(void)
@@ -275,7 +281,7 @@ void wifi_server_get_status_snapshot(net_status_snapshot_t *snap)
     snap->audio_pin = tu.audio_pin ? 1 : 0;
     snap->audio_usb = tu.audio_usb ? 1 : 0;
     snap->dnr = tu.dnr ? 1 : 0;
-    snap->ntp_stratum = clk.has_fix ? 1 : 16;
+    snap->ntp_stratum = net_proto_ntp_is_synced(&clk) ? 1 : 16;
     snap->wifi_rssi = __atomic_load_n(&s_rssi, __ATOMIC_ACQUIRE);
     safe_copy_str(snap->wifi_state, sizeof snap->wifi_state,
                   state_name(__atomic_load_n(&s_state, __ATOMIC_ACQUIRE)));

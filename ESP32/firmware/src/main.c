@@ -16,6 +16,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -29,6 +30,7 @@
  * eczas_app_*. */
 
 static eczas_demod_t g_demod;
+static eczas_demod_config_t g_demod_cfg;
 static eczas_app_t g_app;
 static am_radio_dsp_t g_am_dsp;
 static uint8_t g_ulaw_pkt[AM_RADIO_PACKET_SAMPLES];
@@ -274,7 +276,7 @@ static void sync_wifi_time_snapshot(int force)
         wifi_ui_info_t wui;
         wifi_server_get_ui_info(&wui);
         ats_mini_update_time(upd.posix_us, upd.has_fix != 0,
-                             upd.frm_recent != 0, upd.cnr_db);
+                             upd.frm_recent != 0, upd.cnr_db, upd.f_if_hz);
         ats_mini_sync_system_state((ats_wifi_state_t)wui.state,
                                    wui.ip,
                                    wui.ssid,
@@ -288,6 +290,29 @@ static void sync_wifi_time_snapshot(int force)
 }
 
 #ifdef BOARD_ATS_MINI_V4
+/* C3 + M6: Single-owner ADC2 pause via dsp_task + full recovery if Wi-Fi fails to start. */
+static void ats_wifi_apply(int enable, const char *ssid, const char *pass)
+{
+    if (enable) {
+        int rc;
+        (void)eczas_hal_request_adc_pause(1, 200);
+        ats_mini_set_wifi_paused(true);
+        rc = (ssid != NULL) ? wifi_server_set_credentials(ssid, pass)
+                            : wifi_server_start();
+        if (rc != 0) {
+            wifi_server_stop();
+            if (eczas_hal_request_adc_pause(0, 200) == 0)
+                ats_mini_set_wifi_paused(false);
+        }
+    } else {
+        wifi_server_stop();
+        if (eczas_hal_request_adc_pause(0, 200) == 0)
+            ats_mini_set_wifi_paused(false);
+    }
+    sync_wifi_time_snapshot(1);
+    wifi_server_emit_status();
+}
+
 static void poll_ats_board_requests(void)
 {
     ats_board_ctrl_req_t req;
@@ -296,17 +321,7 @@ static void poll_ats_board_requests(void)
         return;
 
     if (req.has_wifi_req) {
-        if (req.wifi_on) {
-            eczas_hal_stop_adc();
-            ats_mini_set_wifi_paused(true);
-            (void)wifi_server_start();
-        } else {
-            wifi_server_stop();
-            if (eczas_hal_start_adc() == 0)
-                ats_mini_set_wifi_paused(false);
-        }
-        sync_wifi_time_snapshot(1);
-        wifi_server_emit_status();
+        ats_wifi_apply(req.wifi_on ? 1 : 0, NULL, NULL);
     }
     if (req.has_dnr_req) {
         __atomic_store_n(&g_cfg_dnr, req.dnr_on ? 1 : 0, __ATOMIC_RELEASE);
@@ -339,28 +354,30 @@ static void poll_usb_commands(void)
             switch (wcmd.kind) {
             case NET_WIFI_CMD_ON:
 #ifdef BOARD_ATS_MINI_V4
-                /* ESP32-S3 cannot run ADC2 continuous DMA concurrently with Wi-Fi. */
-                eczas_hal_stop_adc();
-                ats_mini_set_wifi_paused(true);
-#endif
+                ats_wifi_apply(1, NULL, NULL);
+                continue;
+#else
                 (void)wifi_server_start();
                 sync_wifi_time_snapshot(1);
                 break;
-            case NET_WIFI_CMD_OFF:
-                wifi_server_stop();
-#ifdef BOARD_ATS_MINI_V4
-                if (eczas_hal_start_adc() == 0)
-                    ats_mini_set_wifi_paused(false);
 #endif
+            case NET_WIFI_CMD_OFF:
+#ifdef BOARD_ATS_MINI_V4
+                ats_wifi_apply(0, NULL, NULL);
+                continue;
+#else
+                wifi_server_stop();
                 break;
+#endif
             case NET_WIFI_CMD_SET:
 #ifdef BOARD_ATS_MINI_V4
-                eczas_hal_stop_adc();
-                ats_mini_set_wifi_paused(true);
-#endif
+                ats_wifi_apply(1, wcmd.ssid, wcmd.pass);
+                continue;
+#else
                 (void)wifi_server_set_credentials(wcmd.ssid, wcmd.pass);
                 sync_wifi_time_snapshot(1);
                 break;
+#endif
             case NET_WIFI_CMD_STATUS:
                 break;
             default:
@@ -378,8 +395,14 @@ static void poll_usb_commands(void)
             (void)eczas_hal_set_rx_mode(ECZAS_RX_MODE_NARROWBAND);
             break;
         case AM_CMD_MODE_RADIO:
+#ifdef BOARD_ATS_MINI_V4
+            /* H1: ATS-Mini uses SI4732 hardware AM/SSB modes; keep demod in narrowband mode */
+            (void)eczas_hal_diag_write_line(
+                "INF ATS-Mini uses SI4732 AM/SSB modes; MODE RADIO ignored\n");
+#else
             __atomic_store_n(&g_cfg_mode, ECZAS_RX_MODE_WIDEBAND_RADIO, __ATOMIC_RELEASE);
             (void)eczas_hal_set_rx_mode(ECZAS_RX_MODE_WIDEBAND_RADIO);
+#endif
             break;
         case AM_CMD_AUDIO_PIN_ON:
             __atomic_store_n(&g_cfg_audio_pin, 1, __ATOMIC_RELEASE);
@@ -453,9 +476,11 @@ static void drain_adc(void)
                 int32_t mean = sum / n;
                 uint64_t sq = 0;
                 for (int i = 0; i < n; i++) { int32_t d = buf[i] - mean; sq += (uint64_t)(d * d); }
-                uint32_t rms = (uint32_t)(sq / (uint64_t)n);
-                uint32_t pct = (rms >= 360000u) ? 100u : (rms / 3600u);
-                if (pct == 0u && rms >= 400u) pct = 1u;
+                /* M5: True linear RMS calibrated to 12-bit half-scale audio swing (600 counts = 100%) */
+                float rms = sqrtf((float)sq / (float)n);
+                uint32_t pct = (uint32_t)((rms * 100.0f) / 600.0f + 0.5f);
+                if (pct > 100u) pct = 100u;
+                if (pct == 0u && rms >= 6.0f) pct = 1u;
                 ats_mini_update_adc_rms((uint8_t)pct);
             }
         }
@@ -501,16 +526,15 @@ static void drain_adc(void)
         }
 #ifdef BOARD_ATS_MINI_V4
         else if (audio_usb) {
+            /* C1: ATS-Mini ADC2 runs natively at 8 kS/s — 1:1 audio without 5:1 decimation! */
             static ats_audio_decim_t s_ats_dec;
             static int s_ats_dec_init;
             if (!s_ats_dec_init) { ats_audio_decim_init(&s_ats_dec); s_ats_dec_init = 1; }
             for (int i = 0; i < n; i++) {
-                int16_t pcm = 0;
-                if (ats_audio_decim_push(&s_ats_dec, buf[i], dnr != 0, &pcm)) {
-                    wifi_server_push_audio_pcm(pcm);
-                    g_ulaw_pkt[g_ulaw_len++] = am_ulaw_encode(pcm);
-                    if (g_ulaw_len >= AM_RADIO_PACKET_SAMPLES) flush_usb_audio_packet();
-                }
+                int16_t pcm = ats_audio_process_8k_sample(&s_ats_dec, buf[i], dnr != 0);
+                wifi_server_push_audio_pcm(pcm);
+                g_ulaw_pkt[g_ulaw_len++] = am_ulaw_encode(pcm);
+                if (g_ulaw_len >= AM_RADIO_PACKET_SAMPLES) flush_usb_audio_packet();
             }
         } else { g_ulaw_len = 0u; }
 #endif
@@ -532,8 +556,19 @@ static void dsp_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(1000));
     }
     for (;;) {
-        drain_adc();
-        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
+        int resumed = 0;
+        int paused = eczas_hal_dsp_service_pause(&resumed);
+        if (resumed) {
+            /* C3: ADC resumed after Wi-Fi pause — reset demodulator & sample counter
+             * so pre-pause sample indices cannot map across the pause gap. */
+            passed = 0;
+            g_ulaw_len = 0u;
+            (void)eczas_demod_init(&g_demod, &g_demod_cfg,
+                                   enq_dcd, enq_frame, enq_stats, NULL);
+        }
+        if (!paused)
+            drain_adc();
+        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(paused ? 50 : 500));
     }
 }
 
@@ -652,7 +687,6 @@ static int evq_init(void)
 
 void app_main(void)
 {
-    eczas_demod_config_t dcfg;
     int demod_ok;
 
     if (eczas_hal_bringup() != 0) {
@@ -669,13 +703,13 @@ void app_main(void)
         return;
     }
 
-    eczas_demod_config_init(&dcfg);
-    dcfg.fs_in = 40000;
-    dcfg.f_if_hz = 988.70f;
-    dcfg.acq_hz = 60.0f;
-    dcfg.lpf_hz = ECZAS_LPF_DEFAULT_HZ;
-    dcfg.mode = ECZAS_DEMOD_BOTH;
-    demod_ok = (eczas_demod_init(&g_demod, &dcfg,
+    eczas_demod_config_init(&g_demod_cfg);
+    g_demod_cfg.fs_in = ECZAS_ADC_FS_HZ;
+    g_demod_cfg.f_if_hz = 988.70f;
+    g_demod_cfg.acq_hz = 60.0f;
+    g_demod_cfg.lpf_hz = ECZAS_LPF_DEFAULT_HZ;
+    g_demod_cfg.mode = ECZAS_DEMOD_BOTH;
+    demod_ok = (eczas_demod_init(&g_demod, &g_demod_cfg,
                                  enq_dcd, enq_frame, enq_stats, NULL) == 0);
     if (!demod_ok)
         ESP_LOGE(TAG, "demod init failed");

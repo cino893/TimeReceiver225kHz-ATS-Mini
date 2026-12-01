@@ -28,7 +28,7 @@ static const char *const PL_MENU_LABELS[ATS_MENU_COUNT] = {
     "Zakładka e-CzasPL",
     "Tryb pracy",
     "Serwer HTTP + Wi-Fi",
-    "Wycinanie szumów",
+    "Filtr szumów USB",
     "Audio przez USB",
     "Głośnik wewnętrzny",
     "Głośność",
@@ -36,13 +36,14 @@ static const char *const PL_MENU_LABELS[ATS_MENU_COUNT] = {
     "Częstotliwość LW",
     "Jasność ekranu",
     "Obrót ekranu",
+    "Enkoder",
     "Powrót"
 };
 
 /* Dedicated e-CzasPL tab items (checkboxes + quick views) in Flash .rodata */
 static const char *const PL_ECZAS_TAB_LABELS[ATS_ECZAS_TAB_COUNT] = {
     "Serwer HTTP + Wi-Fi",
-    "Wycinanie szumów (DNR)",
+    "Odszumianie (USB/PCM)",
     "Audio przez USB",
     "Głośnik wewnętrzny",
     "Widok Zegara Atomowego",
@@ -72,17 +73,25 @@ int8_t ats_encoder_update_quad(ats_encoder_t *enc, bool a_high, bool b_high)
     uint8_t idx = (uint8_t)((enc->prev_ab << 2) | cur);
     enc->prev_ab = cur;
     int8_t step = QUAD_LUT[idx];
+    int8_t thresh = enc->half_step ? 2 : 4;
     if (step == 0) {
+        if (cur == 3u) {
+            enc->accum = 0;
+        }
         return 0;
     }
     enc->accum = (int8_t)(enc->accum + step);
-    if (enc->accum >= 4) {
+    if (enc->accum >= thresh) {
         enc->accum = 0;
         return 1;
     }
-    if (enc->accum <= -4) {
+    if (enc->accum <= -thresh) {
         enc->accum = 0;
         return -1;
+    }
+    /* Rest-state (AB=11) resync prevents partial contact bounce from drifting detent phase */
+    if (cur == 3u) {
+        enc->accum = 0;
     }
     return 0;
 }
@@ -165,11 +174,11 @@ static uint32_t adjust_volume(ats_ui_state_t *ui, int8_t delta)
     return (uint32_t)ATS_ACT_RADIO_APPLY;
 }
 
-static uint32_t adjust_bfo(ats_ui_state_t *ui, int8_t delta)
+static uint32_t adjust_bfo(ats_ui_state_t *ui, int8_t delta, int16_t min_hz, int16_t max_hz)
 {
-    int b = (int)ui->bfo_hz + (int)delta * 10;
-    if (b < ATS_BFO_UI_MIN_HZ) b = ATS_BFO_UI_MIN_HZ;
-    if (b > ATS_BFO_UI_MAX_HZ) b = ATS_BFO_UI_MAX_HZ;
+    int b = (int)ui->bfo_hz + (int)delta * ATS_BFO_UI_STEP_HZ;
+    if (b < (int)min_hz) b = (int)min_hz;
+    if (b > (int)max_hz) b = (int)max_hz;
     ui->bfo_hz = (int16_t)b;
     ui->dirty_radio = true;
     return (uint32_t)ATS_ACT_RADIO_APPLY;
@@ -218,15 +227,16 @@ uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta)
         } else {
             switch ((ats_menu_item_t)ui->menu_cursor) {
                 case ATS_MENU_VOLUME:    act = adjust_volume(ui, delta); break;
-                case ATS_MENU_BFO:       act = adjust_bfo(ui, delta); break;
+                case ATS_MENU_BFO:       act = adjust_bfo(ui, delta, ATS_BFO_UI_MIN_HZ, ATS_BFO_UI_MAX_HZ); break;
                 case ATS_MENU_LW_FREQ:   act = adjust_lw_freq(ui, delta); break;
                 case ATS_MENU_BACKLIGHT: act = adjust_backlight(ui, delta); break;
                 default: break;
             }
         }
     } else if (ui->view == ATS_VIEW_ANTENNA) {
-        act = (ui->mode == ATS_MODE_LW_TUNE) ? adjust_lw_freq(ui, delta)
-                                             : adjust_bfo(ui, delta);
+        act = (ui->mode == ATS_MODE_LW_TUNE)
+                  ? adjust_lw_freq(ui, delta)
+                  : adjust_bfo(ui, delta, ATS_BFO_ANT_MIN_HZ, ATS_BFO_ANT_MAX_HZ);
     } else {
         /* Screens 1 (Clock) & 2 (Jedynka AM): rotate adjusts volume directly */
         act = adjust_volume(ui, delta);
@@ -276,6 +286,10 @@ static uint32_t handle_menu_click(ats_ui_state_t *ui)
             return (uint32_t)ATS_ACT_NONE;
         case ATS_MENU_MODE:
             ui->mode = (ats_radio_mode_t)(((int)ui->mode + 1) % ATS_MODE_COUNT);
+            /* H2: Default speaker OFF when entering e-CzasPL mode to keep RF quiet */
+            if (ui->mode == ATS_MODE_ECZAS_SSB) {
+                ui->speaker_on = false;
+            }
             ui->dirty_radio = true;
             return (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_MODE_CHANGED);
         case ATS_MENU_WIFI:
@@ -301,6 +315,9 @@ static uint32_t handle_menu_click(ats_ui_state_t *ui)
             ui->rotate_180 = !ui->rotate_180;
             ui->dirty_rotation = true;
             return (uint32_t)ATS_ACT_ROTATION_APPLY;
+        case ATS_MENU_ENCODER:
+            ui->enc_half_step = !ui->enc_half_step;
+            return (uint32_t)ATS_ACT_ENCODER_APPLY;
         case ATS_MENU_BACK:
         default:
             ui->menu_editing = false;
@@ -374,8 +391,8 @@ static uint16_t clamp_lw_freq(uint16_t f)
 
 static int16_t clamp_bfo_hz(int16_t b)
 {
-    if (b < SI4732_BFO_MIN_HZ) return (int16_t)SI4732_BFO_MIN_HZ;
-    if (b > SI4732_BFO_MAX_HZ) return (int16_t)SI4732_BFO_MAX_HZ;
+    if (b < ATS_BFO_UI_MIN_HZ) return (int16_t)ATS_BFO_UI_MIN_HZ;
+    if (b > ATS_BFO_UI_MAX_HZ) return (int16_t)ATS_BFO_UI_MAX_HZ;
     return b;
 }
 
@@ -403,7 +420,7 @@ void ats_prefs_from_ui(const ats_ui_state_t *ui, ats_mini_prefs_t *out)
     out->speaker_on = ui->speaker_on ? 1u : 0u;
     out->backlight_pct = clamp_backlight_pct(ui->backlight_pct);
     out->rotate_180 = ui->rotate_180 ? 1u : 0u;
-    out->reserved = 0u;
+    out->enc_half_step = ui->enc_half_step ? 1u : 0u;
     out->crc32 = si4732_crc32((const uint8_t *)out, offsetof(ats_mini_prefs_t, crc32));
 }
 
@@ -428,6 +445,7 @@ bool ats_prefs_apply_to_ui(const ats_mini_prefs_t *prefs, ats_ui_state_t *ui)
     ui->speaker_on = (prefs->speaker_on != 0u);
     ui->backlight_pct = clamp_backlight_pct(prefs->backlight_pct);
     ui->rotate_180 = (prefs->rotate_180 != 0u);
+    ui->enc_half_step = (prefs->enc_half_step != 0u);
     /* Intentionally NEVER touches ui->wifi_on, ui->dnr_on, or ui->usb_audio_on */
     ui->dirty_radio = true;
     ui->dirty_backlight = true;
@@ -549,14 +567,10 @@ void ats_audio_decim_init(ats_audio_decim_t *st)
     st->dnr_env = 512;
 }
 
-bool ats_audio_decim_push(ats_audio_decim_t *st, int16_t raw_adc, bool dnr_on, int16_t *pcm_out)
+int16_t ats_audio_process_8k_sample(ats_audio_decim_t *st, int16_t raw_adc, bool dnr_on)
 {
-    if (st == NULL || pcm_out == NULL) return false;
-    st->acc += (int32_t)raw_adc;
-    if (++st->count < 5u) return false;
-    int32_t avg = st->acc / 5;
-    st->acc = 0;
-    st->count = 0u;
+    if (st == NULL) return 0;
+    int32_t avg = (int32_t)raw_adc;
     st->dc_q8 += ((avg << 8) - st->dc_q8) >> 6;
     int32_t ac = (avg - (st->dc_q8 >> 8)) * 12;
     if (dnr_on) {
@@ -568,7 +582,18 @@ bool ats_audio_decim_push(ats_audio_decim_t *st, int16_t raw_adc, bool dnr_on, i
     }
     if (ac > 32767) ac = 32767;
     if (ac < -32768) ac = -32768;
-    *pcm_out = (int16_t)ac;
+    return (int16_t)ac;
+}
+
+bool ats_audio_decim_push(ats_audio_decim_t *st, int16_t raw_adc, bool dnr_on, int16_t *pcm_out)
+{
+    if (st == NULL || pcm_out == NULL) return false;
+    st->acc += (int32_t)raw_adc;
+    if (++st->count < 5u) return false;
+    int32_t avg = st->acc / 5;
+    st->acc = 0;
+    st->count = 0u;
+    *pcm_out = ats_audio_process_8k_sample(st, (int16_t)avg, dnr_on);
     return true;
 }
 

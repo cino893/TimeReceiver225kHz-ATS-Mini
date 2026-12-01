@@ -62,12 +62,22 @@ static void test_si4732_builders_and_parsers(void)
     CHECK(si4732_build_hard_mute(buf, true, false) == 6u);
     CHECK(buf[5] == 0x02u);
 
+    /* C2: Verified AN332 / pu2clr SSB_MODE (0x0101) bit layout */
+    CHECK(SI4732_ECZAS_BFO_DEFAULT == -11);
+    CHECK(SI4732_ECZAS_FIXED_VOL == 58u);
     CHECK(si4732_build_ssb_mode(buf, 1u, true, true) == 6u);
     uint16_t mode_val = (uint16_t)(((uint16_t)buf[4] << 8) | buf[5]);
-    CHECK((mode_val & (1u << 12)) != 0u);
-    CHECK((mode_val & (1u << 7)) != 0u);
-    CHECK((mode_val & (1u << 4)) != 0u);
-    CHECK((mode_val & 0x0Fu) == 1u);
+    CHECK(mode_val == 0x9011u);
+    CHECK((mode_val & SI4732_SSB_MODE_DSP_AFCDIS) != 0u);  /* bit 15 = 1 (SSB, AFC off) */
+    CHECK((mode_val & SI4732_SSB_MODE_AVCEN) != 0u);       /* bit 12 = 1 */
+    CHECK(((mode_val >> SI4732_SSB_MODE_SBCUTFLT_SH) & 0x0Fu) == 1u); /* bits 7:4 = 1 */
+    CHECK((mode_val & SI4732_SSB_MODE_AUDIOBW_MASK) == 1u);/* bits 3:0 = 1 (2.2 kHz) */
+
+    CHECK(si4732_build_ssb_mode(buf, 1u, false, true) == 6u);
+    CHECK((uint16_t)(((uint16_t)buf[4] << 8) | buf[5]) == 0x8011u);
+
+    CHECK(si4732_build_ssb_mode(buf, 1u, false, false) == 6u);
+    CHECK((uint16_t)(((uint16_t)buf[4] << 8) | buf[5]) == 0x8001u);
 
     const uint8_t rev_ok[9] = {0x80u, 32u, '3', '0', 0x01u, 0x02u, '4', '0', 'A'};
     si4732_rev_t rev;
@@ -122,17 +132,17 @@ static int glyph_popcount(const ats_glyph_t *g)
 
 static void test_polish_utf8_font(void)
 {
-    /* All 18 Polish diacritic letters + degree, micro, right/left arrows */
-    static const char *pl_all = "ĄĆĘŁŃÓŚŹŻąćęłńóśźż°µ→←";
-    static const uint32_t expected_cps[22] = {
+    /* All 18 Polish diacritic letters + degree, plus-minus (M9), micro, right/left arrows */
+    static const char *pl_all = "ĄĆĘŁŃÓŚŹŻąćęłńóśźż°±µ→←";
+    static const uint32_t expected_cps[23] = {
         0x0104u, 0x0106u, 0x0118u, 0x0141u, 0x0143u, 0x00D3u, 0x015Au, 0x0179u, 0x017Bu,
         0x0105u, 0x0107u, 0x0119u, 0x0142u, 0x0144u, 0x00F3u, 0x015Bu, 0x017Au, 0x017Cu,
-        0x00B0u, 0x00B5u, 0x2192u, 0x2190u
+        0x00B0u, 0x00B1u, 0x00B5u, 0x2192u, 0x2190u
     };
 
     const ats_glyph_t *qmark = ats_font_lookup('?');
     const char *p = pl_all;
-    for (int i = 0; i < 22; ++i) {
+    for (int i = 0; i < 23; ++i) {
         uint32_t cp = ats_utf8_next(&p);
         CHECK(cp == expected_cps[i]);
         const ats_glyph_t *g = ats_font_lookup(cp);
@@ -170,19 +180,34 @@ static void test_polish_weekday_sakamoto(void)
 static void test_encoder_hardware_and_screens(void)
 {
     ats_encoder_t enc;
-    ats_encoder_init(&enc, false, false, false);
+    ats_encoder_init(&enc, true, true, false); /* real pull-up detent rest state AB=11 */
 
-    /* One full CW detent: 00 -> 10 -> 11 -> 01 -> 00 */
+    /* H6: One full CW detent from rest 11: 11 -> 01 -> 00 -> 10 -> 11 */
+    CHECK(ats_encoder_update_quad(&enc, false, true) == 0);
+    CHECK(ats_encoder_update_quad(&enc, false, false) == 0);
     CHECK(ats_encoder_update_quad(&enc, true, false) == 0);
-    CHECK(ats_encoder_update_quad(&enc, true, true) == 0);
+    CHECK(ats_encoder_update_quad(&enc, true, true) == 1);
+
+    /* One full CCW detent from rest 11: 11 -> 10 -> 00 -> 01 -> 11 */
+    CHECK(ats_encoder_update_quad(&enc, true, false) == 0);
+    CHECK(ats_encoder_update_quad(&enc, false, false) == 0);
+    CHECK(ats_encoder_update_quad(&enc, false, true) == 0);
+    CHECK(ats_encoder_update_quad(&enc, true, true) == -1);
+
+    /* H6: Rest-state (11) bounce resync — repeated single-edge glitches never drift */
+    for (int i = 0; i < 10; ++i) {
+        CHECK(ats_encoder_update_quad(&enc, false, true) == 0);
+        CHECK(ats_encoder_update_quad(&enc, true, true) == 0);
+    }
+    CHECK(enc.accum == 0);
+
+    /* H6: Half-step encoder mode (±2 transitions per detent) */
+    enc.half_step = true;
     CHECK(ats_encoder_update_quad(&enc, false, true) == 0);
     CHECK(ats_encoder_update_quad(&enc, false, false) == 1);
-
-    /* One full CCW detent: 00 -> 01 -> 11 -> 10 -> 00 */
-    CHECK(ats_encoder_update_quad(&enc, false, true) == 0);
-    CHECK(ats_encoder_update_quad(&enc, true, true) == 0);
     CHECK(ats_encoder_update_quad(&enc, true, false) == 0);
-    CHECK(ats_encoder_update_quad(&enc, false, false) == -1);
+    CHECK(ats_encoder_update_quad(&enc, true, true) == 1);
+    enc.half_step = false;
 
     /* Short press (120 ms) with bounce rejection */
     CHECK(ats_encoder_update_btn(&enc, true, 100u) == ATS_BTN_NONE);
@@ -198,15 +223,17 @@ static void test_encoder_hardware_and_screens(void)
     CHECK(ats_encoder_update_btn(&enc, false, 1800u) == ATS_BTN_NONE);
     CHECK(ats_encoder_update_btn(&enc, false, 1850u) == ATS_BTN_NONE);
 
-    /* Boot defaults: ALL optional toggles strictly OFF (WYŁ) */
+    /* Boot defaults: ALL optional toggles strictly OFF (WYŁ), default BFO = -11 Hz */
     ats_ui_state_t ui;
     ats_ui_init(&ui);
     CHECK(ui.view == ATS_VIEW_CLOCK);
     CHECK(ui.mode == ATS_MODE_JEDYNKA_AM);
+    CHECK(ui.bfo_hz == -11);
     CHECK(ui.wifi_on == false);
     CHECK(ui.dnr_on == false);
     CHECK(ui.usb_audio_on == false);
     CHECK(ui.speaker_on == true);
+    CHECK(ui.enc_half_step == false);
     CHECK(ats_ui_effective_freq_khz(&ui) == 225u);
     (void)ats_ui_take_actions(&ui);
 
@@ -221,10 +248,18 @@ static void test_encoder_hardware_and_screens(void)
     (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
     CHECK(ui.view == ATS_VIEW_ANTENNA);
 
-    /* Antenna screen: rotate adjusts BFO +/-10 Hz */
+    /* H3: Antenna screen adjusts BFO in +/-5 Hz steps clamped to +/-100 Hz */
     act = ats_ui_on_rotate(&ui, 2);
     CHECK((act & ATS_ACT_RADIO_APPLY) != 0u);
-    CHECK(ui.bfo_hz == SI4732_ECZAS_BFO_DEFAULT + 20);
+    CHECK(ui.bfo_hz == SI4732_ECZAS_BFO_DEFAULT + 2 * ATS_BFO_UI_STEP_HZ);
+    for (int i = 0; i < 40; ++i) {
+        (void)ats_ui_on_rotate(&ui, 1);
+    }
+    CHECK(ui.bfo_hz == ATS_BFO_ANT_MAX_HZ);
+    for (int i = 0; i < 60; ++i) {
+        (void)ats_ui_on_rotate(&ui, -1);
+    }
+    CHECK(ui.bfo_hz == ATS_BFO_ANT_MIN_HZ);
 
     (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
     CHECK(ui.view == ATS_VIEW_CLOCK);
@@ -292,11 +327,16 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
     CHECK(ui.view == ATS_VIEW_MENU);
 
-    /* In MENU: cycle Tryb pracy, toggle Wi-Fi checkbox, edit numeric items */
+    /* In MENU: cycle Tryb pracy (AM -> LW -> e-CzasPL defaults speaker OFF — H2!) */
     (void)ats_ui_on_rotate(&ui, 1); /* ATS_MENU_MODE */
+    ui.speaker_on = true;
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.mode == ATS_MODE_LW_TUNE);
+    CHECK(ui.speaker_on == true);
     CHECK((act & ATS_ACT_MODE_CHANGED) != 0u);
+    act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(ui.mode == ATS_MODE_ECZAS_SSB);
+    CHECK(ui.speaker_on == false); /* H2: entering e-CzasPL turns speaker off by default */
 
     (void)ats_ui_on_rotate(&ui, 1); /* ATS_MENU_WIFI */
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
@@ -332,6 +372,17 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK(ui.rotate_180 == false);
     CHECK(ui.dirty_rotation == true);
     CHECK(act == (uint32_t)ATS_ACT_ROTATION_APPLY);
+
+    /* H6: Move to Enkoder (ATS_MENU_ENCODER = 11) and toggle Pełny <-> Półkrok */
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.menu_cursor == ATS_MENU_ENCODER);
+    CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_ENCODER), "Enkoder") == 0);
+    CHECK(ui.enc_half_step == false);
+    act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(ui.enc_half_step == true);
+    CHECK(act == (uint32_t)ATS_ACT_ENCODER_APPLY);
+    act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(ui.enc_half_step == false);
 
     /* Move to Powrót and click -> exits menu back to prev_view (ANTENNA) */
     (void)ats_ui_on_rotate(&ui, 1);
@@ -383,6 +434,19 @@ static void test_audio_decimator_and_dnr(void)
         (void)ats_audio_decim_push(&dec_dnr, 3900, true, &p_dnr);
     }
     CHECK(abs((int)p_dnr) < abs((int)p_raw));
+
+    /* C1: Direct 1:1 8 kS/s audio conditioner (ATS-Mini V4 RTC oneshot mode) */
+    ats_audio_decim_t d8_clean, d8_dnr;
+    ats_audio_decim_init(&d8_clean);
+    ats_audio_decim_init(&d8_dnr);
+    /* Settle DC blocker (tau=64 samples) & DNR envelope (tau=32 samples) over 64 ms */
+    for (int i = 0; i < 512; ++i) {
+        (void)ats_audio_process_8k_sample(&d8_clean, 2000, false);
+        (void)ats_audio_process_8k_sample(&d8_dnr, 2000, true);
+    }
+    int16_t s_raw = ats_audio_process_8k_sample(&d8_clean, 3900, false);
+    int16_t s_dnr = ats_audio_process_8k_sample(&d8_dnr, 3900, true);
+    CHECK(abs((int)s_dnr) < abs((int)s_raw));
 }
 
 static uint32_t render_full_frame_checksum(const ats_ui_state_t *ui,
@@ -485,6 +549,26 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     uint32_t h_tab_dnr_on = render_full_frame_checksum(&ui, &tel, false, &non_bg);
     CHECK(h_tab_dnr_off != h_tab_dnr_on);
 
+    /* H4: Honest clock screen in AM mode vs no-patch SSB mode (distinct frames!) */
+    ats_ui_state_t ui_h4;
+    ats_ui_init(&ui_h4);
+    ats_ui_telemetry_t tel_h4;
+    memset(&tel_h4, 0, sizeof(tel_h4));
+    tel_h4.si4732_ok = true;
+    tel_h4.patch_loaded = false;
+    ui_h4.view = ATS_VIEW_CLOCK;
+    ui_h4.mode = ATS_MODE_JEDYNKA_AM;
+    uint32_t h_clk_am = render_full_frame_checksum(&ui_h4, &tel_h4, false, &non_bg);
+    CHECK(non_bg > 3000);
+    ui_h4.mode = ATS_MODE_ECZAS_SSB;
+    uint32_t h_clk_nopatch = render_full_frame_checksum(&ui_h4, &tel_h4, false, &non_bg);
+    CHECK(non_bg > 3000);
+    CHECK(h_clk_am != h_clk_nopatch);
+
+    /* M7: Honest DNR labels clarify USB/PCM scope */
+    CHECK(strstr(ats_menu_item_label_pl(ATS_MENU_DNR), "USB") != NULL);
+    CHECK(strstr(ats_eczas_tab_label_pl(ATS_ECZAS_DNR), "USB") != NULL);
+
     /* Telemetry line format matches site/parser.js (including rot=) */
     char line[256];
     size_t len = ats_format_telemetry_line(line, sizeof(line), &ui, &tel);
@@ -514,6 +598,7 @@ static void test_nvs_prefs_serialization_and_safety(void)
     src.speaker_on = false;
     src.backlight_pct = 50u;
     src.rotate_180 = true;
+    src.enc_half_step = true;
     /* Enable all optional runtime toggles in source — they MUST NOT be persisted! */
     src.wifi_on = true;
     src.dnr_on = true;
@@ -522,6 +607,7 @@ static void test_nvs_prefs_serialization_and_safety(void)
     ats_mini_prefs_t prefs;
     ats_prefs_from_ui(&src, &prefs);
     CHECK(prefs.magic == ATS_PREFS_MAGIC);
+    CHECK(prefs.version == 2u);
     CHECK(prefs.version == ATS_PREFS_VERSION);
 
     /* Apply into fresh boot UI state */
@@ -538,26 +624,27 @@ static void test_nvs_prefs_serialization_and_safety(void)
     CHECK(dst.speaker_on == false);
     CHECK(dst.backlight_pct == 50u);
     CHECK(dst.rotate_180 == true);
+    CHECK(dst.enc_half_step == true);
     CHECK(dst.dirty_radio && dst.dirty_backlight && dst.dirty_rotation);
     /* Explicit proof: optional toggles stay strictly OFF at boot! */
     CHECK(dst.wifi_on == false);
     CHECK(dst.dnr_on == false);
     CHECK(dst.usb_audio_on == false);
 
-    /* Reject CRC corruption, bad magic, and wrong version */
+    /* Reject CRC corruption, bad magic, and old v1 version (H3 BFO sign migration!) */
     ats_mini_prefs_t bad = prefs;
     bad.crc32 ^= 0x00000001u;
     ats_ui_state_t untouched;
     ats_ui_init(&untouched);
     CHECK(!ats_prefs_apply_to_ui(&bad, &untouched));
-    CHECK(untouched.volume == 45u && untouched.rotate_180 == false);
+    CHECK(untouched.volume == 45u && untouched.rotate_180 == false && untouched.bfo_hz == -11);
 
     bad = prefs;
     bad.magic = 0xDEADBEEFu;
     CHECK(!ats_prefs_apply_to_ui(&bad, &untouched));
 
     bad = prefs;
-    bad.version = 99u;
+    bad.version = 1u; /* old v1 prefs with +11 Hz BFO must be rejected */
     bad.crc32 = si4732_crc32((const uint8_t *)&bad, offsetof(ats_mini_prefs_t, crc32));
     CHECK(!ats_prefs_apply_to_ui(&bad, &untouched));
 
@@ -580,7 +667,7 @@ static void test_nvs_prefs_serialization_and_safety(void)
     CHECK(ats_prefs_apply_to_ui(&oob, &clamped));
     CHECK(clamped.mode == ATS_MODE_JEDYNKA_AM);
     CHECK(clamped.lw_freq_khz == 279u);
-    CHECK(clamped.bfo_hz == SI4732_BFO_MAX_HZ);
+    CHECK(clamped.bfo_hz == ATS_BFO_UI_MAX_HZ);
     CHECK(clamped.volume == SI4732_VOL_MAX);
     CHECK(clamped.speaker_on == true);
     CHECK(clamped.backlight_pct == 10u);
@@ -594,7 +681,7 @@ static void test_nvs_prefs_serialization_and_safety(void)
     oob.crc32 = si4732_crc32((const uint8_t *)&oob, offsetof(ats_mini_prefs_t, crc32));
     CHECK(ats_prefs_apply_to_ui(&oob, &clamped));
     CHECK(clamped.lw_freq_khz == 153u);
-    CHECK(clamped.bfo_hz == SI4732_BFO_MIN_HZ);
+    CHECK(clamped.bfo_hz == ATS_BFO_UI_MIN_HZ);
     CHECK(clamped.backlight_pct == 100u);
 }
 

@@ -5,6 +5,7 @@
 
 #include "driver/gpio.h"
 #include "esp_adc/adc_oneshot.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -31,13 +32,34 @@ static ats_ui_telemetry_t s_tel;
 static ats_encoder_t s_enc;
 static adc_oneshot_unit_handle_t s_adc1;
 
-/* Patch buffer (loaded from NVS or streamed via Web Serial PATCH commands) */
+/* H6: IRAM-safe GPIO ANYEDGE quadrature decoder so fast knob turns / LCD redraws never drop steps */
+static const int8_t DRAM_ATTR ENC_ISR_QUAD_LUT[16] = {
+     0, -1,  1,  0,
+     1,  0,  0, -1,
+    -1,  0,  0,  1,
+     0,  1, -1,  0
+};
+static uint8_t DRAM_ATTR s_enc_isr_prev_ab = 3u;
+static int8_t DRAM_ATTR s_enc_isr_accum = 0;
+static int32_t DRAM_ATTR s_enc_isr_steps = 0;
+static int32_t DRAM_ATTR s_enc_isr_half_step = 0;
+
+/* Active SSB patch buffer (single-owner read/write inside ats_ui_task — M2 race-free!) */
 static uint8_t s_patch_buf[SI4732_MAX_PATCH_BYTES];
 static size_t s_patch_len;
+
+/* M2: Dynamic staging buffer allocated ONLY during active PATCH BEGIN..END (0 B steady-state SRAM) */
+static uint8_t *s_patch_rx_buf;
 static bool s_patch_rx_active;
 static size_t s_patch_rx_expected;
 static size_t s_patch_rx_pos;
 static uint32_t s_patch_rx_crc;
+
+/* M2: Deferred NVS commit/clear handoff from app_task -> ats_ui_task (never blocks app_task or holds s_lock) */
+static uint8_t *s_patch_commit_buf;
+static size_t s_patch_commit_len;
+static uint32_t s_patch_commit_crc;
+static bool s_patch_clear_req;
 
 static uint32_t s_adc_rms_atomic;
 static bool s_ui_redraw_req = true;
@@ -127,6 +149,8 @@ static bool patch_save_to_nvs(const uint8_t *buf, size_t len, uint32_t crc)
     if (nvs_open(PATCH_NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
         return false;
     }
+    /* M1: Erase prior 15.9 KB blob first so overwriting an existing patch never fails with NO_FREE_PAGES */
+    (void)nvs_erase_key(h, "blob");
     bool ok = (nvs_set_blob(h, "blob", buf, len) == ESP_OK) &&
               (nvs_set_u32(h, "crc32", crc) == ESP_OK) &&
               (nvs_commit(h) == ESP_OK);
@@ -142,28 +166,74 @@ static void patch_clear_nvs(void)
         (void)nvs_commit(h);
         nvs_close(h);
     }
-    s_patch_len = 0u;
+}
+
+static void IRAM_ATTR enc_gpio_isr(void *arg)
+{
+    (void)arg;
+    uint8_t cur = (uint8_t)(((gpio_get_level((gpio_num_t)ATS_PIN_ENC_A) != 0) ? 2u : 0u) |
+                            ((gpio_get_level((gpio_num_t)ATS_PIN_ENC_B) != 0) ? 1u : 0u));
+    uint8_t idx = (uint8_t)((s_enc_isr_prev_ab << 2) | cur);
+    s_enc_isr_prev_ab = cur;
+    int8_t step = ENC_ISR_QUAD_LUT[idx];
+    int8_t thresh = (__atomic_load_n(&s_enc_isr_half_step, __ATOMIC_RELAXED) != 0) ? 2 : 4;
+    if (step == 0) {
+        if (cur == 3u) {
+            s_enc_isr_accum = 0;
+        }
+        return;
+    }
+    s_enc_isr_accum = (int8_t)(s_enc_isr_accum + step);
+    if (s_enc_isr_accum >= thresh) {
+        s_enc_isr_accum = 0;
+        (void)__atomic_fetch_add(&s_enc_isr_steps, 1, __ATOMIC_RELAXED);
+    } else if (s_enc_isr_accum <= -thresh) {
+        s_enc_isr_accum = 0;
+        (void)__atomic_fetch_add(&s_enc_isr_steps, -1, __ATOMIC_RELAXED);
+    } else if (cur == 3u) {
+        /* Rest-state resync on detent AB=11 */
+        s_enc_isr_accum = 0;
+    }
 }
 
 static void encoder_gpio_init(void)
 {
-    const gpio_num_t pins[3] = {
+    const gpio_num_t quad_pins[2] = {
         (gpio_num_t)ATS_PIN_ENC_A,
         (gpio_num_t)ATS_PIN_ENC_B,
-        (gpio_num_t)ATS_PIN_ENC_SW,
     };
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 2; ++i) {
         gpio_config_t io;
         memset(&io, 0, sizeof(io));
-        io.pin_bit_mask = 1ULL << (unsigned)pins[i];
+        io.pin_bit_mask = 1ULL << (unsigned)quad_pins[i];
         io.mode = GPIO_MODE_INPUT;
         io.pull_up_en = GPIO_PULLUP_ENABLE;
+        io.intr_type = GPIO_INTR_ANYEDGE;
         (void)gpio_config(&io);
     }
-    ats_encoder_init(&s_enc,
-                     gpio_get_level((gpio_num_t)ATS_PIN_ENC_A) != 0,
-                     gpio_get_level((gpio_num_t)ATS_PIN_ENC_B) != 0,
-                     gpio_get_level((gpio_num_t)ATS_PIN_ENC_SW) == 0);
+    gpio_config_t sw;
+    memset(&sw, 0, sizeof(sw));
+    sw.pin_bit_mask = 1ULL << (unsigned)ATS_PIN_ENC_SW;
+    sw.mode = GPIO_MODE_INPUT;
+    sw.pull_up_en = GPIO_PULLUP_ENABLE;
+    sw.intr_type = GPIO_INTR_DISABLE;
+    (void)gpio_config(&sw);
+
+    bool a0 = gpio_get_level((gpio_num_t)ATS_PIN_ENC_A) != 0;
+    bool b0 = gpio_get_level((gpio_num_t)ATS_PIN_ENC_B) != 0;
+    ats_encoder_init(&s_enc, a0, b0, gpio_get_level((gpio_num_t)ATS_PIN_ENC_SW) == 0);
+    s_enc_isr_prev_ab = (uint8_t)((a0 ? 2u : 0u) | (b0 ? 1u : 0u));
+    s_enc_isr_accum = 0;
+    __atomic_store_n(&s_enc_isr_steps, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&s_enc_isr_half_step, s_ui.enc_half_step ? 1 : 0, __ATOMIC_RELAXED);
+
+    esp_err_t isr_err = gpio_install_isr_service(0);
+    if (isr_err == ESP_OK || isr_err == ESP_ERR_INVALID_STATE) {
+        (void)gpio_isr_handler_add((gpio_num_t)ATS_PIN_ENC_A, enc_gpio_isr, NULL);
+        (void)gpio_isr_handler_add((gpio_num_t)ATS_PIN_ENC_B, enc_gpio_isr, NULL);
+    } else {
+        ESP_LOGW(TAG, "gpio_install_isr_service failed: %s", esp_err_to_name(isr_err));
+    }
 }
 
 static void vbat_adc_init(void)
@@ -326,13 +396,14 @@ static void unix_to_ymdhms(int64_t sec, int *year, int *month, int *day,
     *day = (int)d;
 }
 
-void ats_mini_update_time(int64_t posix_us, bool has_fix, bool frame_sync, float cnr_db)
+void ats_mini_update_time(int64_t posix_us, bool has_fix, bool frame_sync, float cnr_db, float f_if_hz)
 {
     if (!s_lock) return;
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) != pdTRUE) return;
     s_tel.fix_ok = has_fix;
     s_tel.frame_sync = frame_sync;
     s_tel.cnr_db = cnr_db;
+    s_tel.f_if_hz = f_if_hz;
     if (posix_us > 1700000000000000LL) {
         int64_t sec = posix_us / 1000000LL;
         int uy = 0, um = 0, ud = 0, uh = 0, umin = 0, usec = 0;
@@ -385,6 +456,18 @@ static bool ci_prefix(const char *s, const char *pfx)
     return true;
 }
 
+static void patch_rx_abort_locked(void)
+{
+    s_patch_rx_active = false;
+    s_patch_rx_expected = 0u;
+    s_patch_rx_pos = 0u;
+    s_patch_rx_crc = 0u;
+    if (s_patch_rx_buf != NULL) {
+        free(s_patch_rx_buf);
+        s_patch_rx_buf = NULL;
+    }
+}
+
 static void handle_patch_cmd(const char *args)
 {
     char msg[128];
@@ -395,23 +478,30 @@ static void handle_patch_cmd(const char *args)
         return;
     }
     if (ci_prefix(args, "CLEAR")) {
-        patch_clear_nvs();
-        s_tel.patch_loaded = false;
-        if (s_ui.mode == ATS_MODE_ECZAS_SSB) {
-            s_ui.mode = ATS_MODE_JEDYNKA_AM;
+        patch_rx_abort_locked();
+        if (s_patch_commit_buf != NULL) {
+            free(s_patch_commit_buf);
+            s_patch_commit_buf = NULL;
+            s_patch_commit_len = 0u;
         }
-        s_ui.dirty_radio = true;
+        s_patch_clear_req = true;
         s_ui_redraw_req = true;
-        prefs_mark_dirty_locked();
         (void)eczas_hal_diag_write_line("PATCH ok cleared\n");
         return;
     }
     if (ci_prefix(args, "BEGIN ")) {
         unsigned long len = 0ul;
         unsigned long crc = 0ul;
+        patch_rx_abort_locked();
         if (sscanf(args + 6, "%lu %lx", &len, &crc) == 2 &&
             len >= SI4732_PATCH_CHUNK_BYTES && len <= SI4732_MAX_PATCH_BYTES &&
             (len % SI4732_PATCH_CHUNK_BYTES) == 0u) {
+            /* M2: Allocate staging buffer ONLY during active upload (0 B steady-state SRAM) */
+            s_patch_rx_buf = (uint8_t *)malloc((size_t)len);
+            if (!s_patch_rx_buf) {
+                (void)eczas_hal_diag_write_line("PATCH err oom\n");
+                return;
+            }
             s_patch_rx_active = true;
             s_patch_rx_expected = (size_t)len;
             s_patch_rx_pos = 0u;
@@ -423,14 +513,14 @@ static void handle_patch_cmd(const char *args)
         return;
     }
     if (ci_prefix(args, "DATA ")) {
-        if (!s_patch_rx_active) {
+        if (!s_patch_rx_active || !s_patch_rx_buf) {
             (void)eczas_hal_diag_write_line("PATCH err not_started\n");
             return;
         }
         size_t rem = s_patch_rx_expected - s_patch_rx_pos;
-        int n = si4732_hex_decode(args + 5, s_patch_buf + s_patch_rx_pos, rem);
+        int n = si4732_hex_decode(args + 5, s_patch_rx_buf + s_patch_rx_pos, rem);
         if (n <= 0) {
-            s_patch_rx_active = false;
+            patch_rx_abort_locked();
             (void)eczas_hal_diag_write_line("PATCH err bad_hex\n");
             return;
         }
@@ -441,27 +531,29 @@ static void handle_patch_cmd(const char *args)
         return;
     }
     if (ci_prefix(args, "END")) {
-        if (!s_patch_rx_active || s_patch_rx_pos != s_patch_rx_expected) {
-            s_patch_rx_active = false;
+        if (!s_patch_rx_active || !s_patch_rx_buf || s_patch_rx_pos != s_patch_rx_expected) {
+            patch_rx_abort_locked();
             (void)eczas_hal_diag_write_line("PATCH err len_mismatch\n");
             return;
         }
-        s_patch_rx_active = false;
-        if (!si4732_patch_validate(s_patch_buf, s_patch_rx_pos, s_patch_rx_crc, true)) {
+        if (!si4732_patch_validate(s_patch_rx_buf, s_patch_rx_pos, s_patch_rx_crc, true)) {
+            patch_rx_abort_locked();
             (void)eczas_hal_diag_write_line("PATCH err crc_or_format\n");
             return;
         }
-        if (!patch_save_to_nvs(s_patch_buf, s_patch_rx_pos, s_patch_rx_crc)) {
-            (void)eczas_hal_diag_write_line("PATCH err nvs_write\n");
-            return;
+        /* M2: Hand off validated buffer to ats_ui_task for non-blocking NVS save & atomic swap */
+        if (s_patch_commit_buf != NULL) {
+            free(s_patch_commit_buf);
         }
-        s_patch_len = s_patch_rx_pos;
-        s_tel.patch_loaded = true;
-        s_ui.mode = ATS_MODE_ECZAS_SSB;
-        s_ui.dirty_radio = true;
+        s_patch_commit_buf = s_patch_rx_buf;
+        s_patch_commit_len = s_patch_rx_pos;
+        s_patch_commit_crc = s_patch_rx_crc;
+        s_patch_rx_buf = NULL;
+        s_patch_rx_active = false;
+        s_patch_rx_expected = 0u;
+        s_patch_rx_pos = 0u;
+        s_patch_clear_req = false;
         s_ui_redraw_req = true;
-        prefs_mark_dirty_locked();
-        (void)eczas_hal_diag_write_line("PATCH ok saved_and_active\n");
         return;
     }
 }
@@ -492,10 +584,12 @@ static void handle_cfg_reset_locked(void)
     ats_ui_init(&s_ui);
     if (s_patch_len > 0u) {
         s_ui.mode = ATS_MODE_ECZAS_SSB;
+        s_ui.speaker_on = false;
     }
     s_ui.wifi_on = keep_wifi;
     s_ui.dnr_on = keep_dnr;
     s_ui.usb_audio_on = keep_usb;
+    __atomic_store_n(&s_enc_isr_half_step, s_ui.enc_half_step ? 1 : 0, __ATOMIC_RELAXED);
     s_prefs_dirty = false;
     s_ui_redraw_req = true;
     (void)eczas_hal_diag_write_line("CFG ok reset\n");
@@ -528,15 +622,21 @@ int ats_mini_handle_cmd(const char *raw_line)
         handled = 1;
     } else if (ci_prefix(raw_line, "RADIO MODE ")) {
         const char *m = raw_line + 11;
-        if (ci_prefix(m, "SSB") || ci_prefix(m, "ECZAS")) s_ui.mode = ATS_MODE_ECZAS_SSB;
-        else if (ci_prefix(m, "AM")) s_ui.mode = ATS_MODE_JEDYNKA_AM;
-        else if (ci_prefix(m, "LW")) s_ui.mode = ATS_MODE_LW_TUNE;
+        if (ci_prefix(m, "SSB") || ci_prefix(m, "ECZAS")) {
+            s_ui.mode = ATS_MODE_ECZAS_SSB;
+            s_ui.speaker_on = false;
+        } else if (ci_prefix(m, "AM")) {
+            s_ui.mode = ATS_MODE_JEDYNKA_AM;
+        } else if (ci_prefix(m, "LW")) {
+            s_ui.mode = ATS_MODE_LW_TUNE;
+        }
         s_ui.dirty_radio = true;
         s_ui_redraw_req = true;
         prefs_mark_dirty_locked();
         handled = 1;
     } else if (ci_prefix(raw_line, "RADIO ECZAS")) {
         s_ui.mode = ATS_MODE_ECZAS_SSB;
+        s_ui.speaker_on = false;
         s_ui.dirty_radio = true;
         s_ui_redraw_req = true;
         prefs_mark_dirty_locked();
@@ -637,9 +737,9 @@ static void ats_ui_task(void *arg)
 
     for (;;) {
         uint32_t now_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
-        int8_t rot = ats_encoder_update_quad(&s_enc,
-                                             gpio_get_level((gpio_num_t)ATS_PIN_ENC_A) != 0,
-                                             gpio_get_level((gpio_num_t)ATS_PIN_ENC_B) != 0);
+        int32_t isr_steps = __atomic_exchange_n(&s_enc_isr_steps, 0, __ATOMIC_ACQ_REL);
+        if (isr_steps > 16) isr_steps = 16;
+        if (isr_steps < -16) isr_steps = -16;
         ats_btn_event_t bev = ats_encoder_update_btn(&s_enc,
                                                      gpio_get_level((gpio_num_t)ATS_PIN_ENC_SW) == 0,
                                                      now_ms);
@@ -649,13 +749,21 @@ static void ats_ui_task(void *arg)
         bool do_rot = false;
         bool do_draw = false;
         bool do_save_prefs = false;
+        bool do_patch_clear = false;
+        uint8_t *commit_buf = NULL;
+        size_t commit_len = 0u;
+        uint32_t commit_crc = 0u;
         ats_ui_state_t ui_snap;
         ats_ui_telemetry_t tel_snap;
 
         if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(10)) == pdTRUE) {
             now_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
-            if (rot != 0) {
-                (void)ats_ui_on_rotate(&s_ui, rot);
+            if (isr_steps != 0) {
+                int8_t dir = (isr_steps > 0) ? 1 : -1;
+                int32_t cnt = (isr_steps > 0) ? isr_steps : -isr_steps;
+                for (int32_t k = 0; k < cnt; ++k) {
+                    (void)ats_ui_on_rotate(&s_ui, dir);
+                }
                 s_ui_redraw_req = true;
             }
             if (bev != ATS_BTN_NONE) {
@@ -675,11 +783,26 @@ static void ats_ui_task(void *arg)
                 s_ctrl_req.has_usb_audio_req = true;
                 s_ctrl_req.usb_audio_on = s_ui.usb_audio_on;
             }
+            if ((acts & (uint32_t)ATS_ACT_ENCODER_APPLY) != 0u) {
+                __atomic_store_n(&s_enc_isr_half_step, s_ui.enc_half_step ? 1 : 0, __ATOMIC_RELAXED);
+            }
             if ((acts & (uint32_t)(ATS_ACT_RADIO_APPLY | ATS_ACT_BACKLIGHT_APPLY |
                                    ATS_ACT_ROTATION_APPLY | ATS_ACT_MODE_CHANGED |
-                                   ATS_ACT_SPEAKER_TOGGLE)) != 0u) {
+                                   ATS_ACT_SPEAKER_TOGGLE | ATS_ACT_ENCODER_APPLY)) != 0u) {
                 s_prefs_dirty = true;
                 s_prefs_dirty_since_ms = now_ms;
+            }
+            /* M2: Pick up deferred NVS patch commit / clear work to execute outside s_lock */
+            if (s_patch_clear_req) {
+                do_patch_clear = true;
+                s_patch_clear_req = false;
+            } else if (s_patch_commit_buf != NULL) {
+                commit_buf = s_patch_commit_buf;
+                commit_len = s_patch_commit_len;
+                commit_crc = s_patch_commit_crc;
+                s_patch_commit_buf = NULL;
+                s_patch_commit_len = 0u;
+                s_patch_commit_crc = 0u;
             }
             do_radio = s_ui.dirty_radio;
             do_bl = s_ui.dirty_backlight;
@@ -704,6 +827,46 @@ static void ats_ui_task(void *arg)
         } else {
             vTaskDelay(pdMS_TO_TICKS(2));
             continue;
+        }
+
+        if (do_patch_clear) {
+            patch_clear_nvs();
+            s_patch_len = 0u;
+            if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+                s_tel.patch_loaded = false;
+                if (s_ui.mode == ATS_MODE_ECZAS_SSB) {
+                    s_ui.mode = ATS_MODE_JEDYNKA_AM;
+                }
+                s_ui.dirty_radio = true;
+                s_ui_redraw_req = true;
+                prefs_mark_dirty_locked();
+                ui_snap = s_ui;
+                tel_snap = s_tel;
+                xSemaphoreGive(s_lock);
+            }
+            do_radio = true;
+        } else if (commit_buf != NULL) {
+            bool saved = patch_save_to_nvs(commit_buf, commit_len, commit_crc);
+            if (saved && commit_len <= sizeof(s_patch_buf)) {
+                memcpy(s_patch_buf, commit_buf, commit_len);
+                s_patch_len = commit_len;
+                if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+                    s_tel.patch_loaded = true;
+                    s_ui.mode = ATS_MODE_ECZAS_SSB;
+                    s_ui.speaker_on = false;
+                    s_ui.dirty_radio = true;
+                    s_ui_redraw_req = true;
+                    prefs_mark_dirty_locked();
+                    ui_snap = s_ui;
+                    tel_snap = s_tel;
+                    xSemaphoreGive(s_lock);
+                }
+                do_radio = true;
+                (void)eczas_hal_diag_write_line("PATCH ok saved_and_active\n");
+            } else {
+                (void)eczas_hal_diag_write_line("PATCH err nvs_write\n");
+            }
+            free(commit_buf);
         }
 
         if (do_radio) {
@@ -769,6 +932,7 @@ int ats_mini_board_start(void)
     patch_load_from_nvs();
     if (s_patch_len > 0u) {
         s_ui.mode = ATS_MODE_ECZAS_SSB;
+        s_ui.speaker_on = false;
         s_tel.patch_loaded = true;
     }
     (void)prefs_load_from_nvs();

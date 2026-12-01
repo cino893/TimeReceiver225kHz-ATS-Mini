@@ -36,6 +36,7 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 # have to be in IRAM too, or a cache-off ISR faults.
 CONFIG_GPTIMER_CTRL_FUNC_IN_IRAM=y
 CONFIG_ADC_CONTINUOUS_ISR_IRAM_SAFE=y
+CONFIG_ADC_ONESHOT_CTRL_FUNC_IN_IRAM=y
 CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
 
 # Idle-task watchdog. The dsp task blocks on the ADC notify, so idle runs

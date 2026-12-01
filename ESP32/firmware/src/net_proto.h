@@ -15,8 +15,11 @@
  * runs on ESP32-S3 and on Host CTest (GCC/Clang/ASan/UBSan/cppcheck).
  */
 
-#define NET_PROTO_NTP_PACKET_LEN    48u
-#define NET_PROTO_NTP_UNIX_OFFSET   2208988800ULL /* 1900-01-01 to 1970-01-01 */
+#define NET_PROTO_NTP_PACKET_LEN      48u
+#define NET_PROTO_NTP_UNIX_OFFSET     2208988800ULL /* 1900-01-01 to 1970-01-01 */
+#define NET_PROTO_NTP_BASE_DISP_Q16   328u          /* ~5.0 ms in 16.16 fixed-point s */
+#define NET_PROTO_NTP_DRIFT_PPM       20u           /* 20 ppm quartz holdover drift */
+#define NET_PROTO_NTP_MAX_HOLDOVER_S  3600u         /* Drop to Stratum 16 after 1 h */
 
 #define NET_PROTO_WAV_HEADER_LEN    44u
 #define NET_PROTO_WAV_DATA_SIZE     0x7FFFF000u   /* ~2.14 GB streaming WAV */
@@ -29,11 +32,12 @@
 #define NET_WIFI_PASS_MAX           63u
 
 typedef struct net_ntp_clock {
-    int64_t unix_sec;     /* UTC seconds since 1970-01-01 (<=0 if unset) */
-    uint32_t unix_usec;   /* 0..999999 */
-    int has_fix;          /* 1 = atomic lock (Stratum 1), 0 = unsync (Stratum 16) */
-    uint8_t leap_ind;     /* 0=none, 1=+1s, 2=-1s (forced to 3 when !has_fix) */
-    int64_t ref_unix_sec; /* Last valid e-CzasPL frame unix_sec (<=0 uses unix_sec) */
+    int64_t unix_sec;         /* UTC seconds since 1970-01-01 (<=0 if unset) */
+    uint32_t unix_usec;       /* 0..999999 */
+    int has_fix;              /* 1 = atomic lock (Stratum 1), 0 = unsync (Stratum 16) */
+    uint8_t leap_ind;         /* 0=none, 1=+1s, 2=-1s (forced to 3 when !has_fix) */
+    int64_t ref_unix_sec;     /* Last valid e-CzasPL frame unix_sec (<=0 uses unix_sec) */
+    uint32_t holdover_age_s;  /* Seconds since last verified e-CzasPL fix (0=auto from ref) */
 } net_ntp_clock_t;
 
 typedef struct pcm_ringbuf {
@@ -76,6 +80,12 @@ typedef struct net_wifi_cmd {
     char ssid[NET_WIFI_SSID_MAX + 1u];
     char pass[NET_WIFI_PASS_MAX + 1u];
 } net_wifi_cmd_t;
+
+/* Compute effective holdover age (seconds since last verified e-CzasPL fix). */
+uint32_t net_proto_ntp_holdover_age(const net_ntp_clock_t *clk);
+
+/* Returns 1 if NTP clock is synchronized (Stratum 1), 0 if unsync / expired holdover. */
+int net_proto_ntp_is_synced(const net_ntp_clock_t *clk);
 
 /* Build an RFC 5905 NTPv4 server reply (48 bytes) in big-endian byte order.
  * Returns NET_PROTO_NTP_PACKET_LEN (48) on success, or -1 if malformed. */

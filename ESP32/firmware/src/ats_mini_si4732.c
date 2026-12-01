@@ -3,6 +3,7 @@
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -37,6 +38,34 @@ static bool si4732_wait_cts(uint32_t timeout_ms)
         elapsed += 2u;
     }
     return false;
+}
+
+static bool si4732_wait_cts_fast(uint32_t timeout_ms)
+{
+    uint32_t max_us = timeout_ms * 1000u;
+    uint32_t elapsed_us = 0u;
+    while (elapsed_us <= max_us) {
+        uint8_t status = 0u;
+        if (i2c_master_receive(s_dev, &status, 1u, 50) == ESP_OK) {
+            if ((status & SI4732_STATUS_CTS) != 0u) {
+                return (status & SI4732_STATUS_ERR) == 0u;
+            }
+        }
+        esp_rom_delay_us(200u);
+        elapsed_us += 200u;
+    }
+    return false;
+}
+
+static bool si4732_send_cmd_fast(const uint8_t *cmd, size_t len, uint32_t cts_ms)
+{
+    if (!s_dev || !cmd || len == 0u) {
+        return false;
+    }
+    if (i2c_master_transmit(s_dev, cmd, len, 100) != ESP_OK) {
+        return false;
+    }
+    return si4732_wait_cts_fast(cts_ms);
 }
 
 static bool si4732_send_cmd(const uint8_t *cmd, size_t len, uint32_t cts_ms)
@@ -127,11 +156,17 @@ static bool si4732_boot_ssb(const uint8_t *patch_buf, size_t patch_len)
     }
     delay_ms(20u);
 
-    /* Download user-supplied 8-byte patch frames into SI4732 RAM */
+    /* Download user-supplied 8-byte patch frames into SI4732 RAM at 400 kHz I2C
+     * with fast 200 us CTS polling (yielding every 16 chunks to feed WDT). */
+    size_t chunk_idx = 0u;
     for (size_t off = 0u; off < patch_len; off += SI4732_PATCH_CHUNK_BYTES) {
-        if (!si4732_send_cmd(patch_buf + off, SI4732_PATCH_CHUNK_BYTES, 120u)) {
+        if (!si4732_send_cmd_fast(patch_buf + off, SI4732_PATCH_CHUNK_BYTES, 120u)) {
             ESP_LOGE(TAG, "SSB patch chunk failed at offset %u", (unsigned)off);
             return false;
+        }
+        chunk_idx++;
+        if ((chunk_idx & 0x0Fu) == 0u) {
+            vTaskDelay(1);
         }
     }
     delay_ms(20u);
@@ -204,15 +239,24 @@ int ats_si4732_init(void)
     memset(&dcfg, 0, sizeof(dcfg));
     dcfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
     dcfg.device_address = addr;
-    dcfg.scl_speed_hz = 100000u;
+    dcfg.scl_speed_hz = 400000u; /* SI4732 supports 400 kHz Fast-mode I2C */
     if (i2c_master_bus_add_device(s_bus, &dcfg, &s_dev) != ESP_OK) {
         ESP_LOGE(TAG, "i2c_master_bus_add_device failed");
         s_ok = false;
         return -1;
     }
 
-    if (!si4732_boot_am()) {
-        ESP_LOGE(TAG, "SI4732 AM power-up failed");
+    bool booted = false;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        if (si4732_boot_am()) {
+            booted = true;
+            break;
+        }
+        ESP_LOGW(TAG, "SI4732 AM boot retry %d/3", attempt + 1);
+        delay_ms(20u);
+    }
+    if (!booted) {
+        ESP_LOGE(TAG, "SI4732 AM power-up failed after 3 attempts");
         s_ok = false;
         return -1;
     }
@@ -236,14 +280,22 @@ int ats_si4732_init(void)
 int ats_si4732_apply(const ats_ui_state_t *ui, const uint8_t *patch_buf, size_t patch_len)
 {
     uint8_t cmd[6];
-    if (!ui || !s_ok) {
+    if (!ui || !s_dev) {
         return -1;
     }
 
     bool want_ssb = (ui->mode == ATS_MODE_ECZAS_SSB) &&
                     (patch_buf != NULL && patch_len >= SI4732_PATCH_CHUNK_BYTES);
-    if (!s_powered_up || want_ssb != s_ssb_active) {
-        bool ok = want_ssb ? si4732_boot_ssb(patch_buf, patch_len) : si4732_boot_am();
+    if (!s_ok || !s_powered_up || want_ssb != s_ssb_active) {
+        bool ok = false;
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            ok = want_ssb ? si4732_boot_ssb(patch_buf, patch_len) : si4732_boot_am();
+            if (ok) {
+                break;
+            }
+            ESP_LOGW(TAG, "SI4732 %s boot retry %d/3", want_ssb ? "SSB" : "AM", attempt + 1);
+            delay_ms(20u);
+        }
         if (!ok && want_ssb) {
             ok = si4732_boot_am();
         }
@@ -251,20 +303,40 @@ int ats_si4732_apply(const ats_ui_state_t *ui, const uint8_t *patch_buf, size_t 
             s_ok = false;
             return -1;
         }
+        s_ok = true;
         s_applied_mode = ATS_MODE_COUNT;
         s_applied_freq = 0u;
     }
 
-    uint16_t freq = want_ssb ? SI4732_ECZAS_SSB_KHZ : ats_ui_effective_freq_khz(ui);
+    /* H4: NEVER tune AM mode to 224 kHz! Without SSB patch, fall back to 225 kHz AM. */
+    uint16_t freq;
+    if (s_ssb_active) {
+        freq = SI4732_ECZAS_SSB_KHZ;
+    } else if (ui->mode == ATS_MODE_ECZAS_SSB) {
+        freq = SI4732_ECZAS_AM_KHZ;
+    } else {
+        freq = ats_ui_effective_freq_khz(ui);
+    }
+
     if (s_applied_mode != ui->mode || s_applied_freq != freq) {
-        size_t n = want_ssb ? si4732_build_ssb_tune_freq(cmd, freq, true)
-                            : si4732_build_am_tune_freq(cmd, freq);
-        if (!si4732_send_cmd(cmd, n, 250u)) {
+        bool tuned = false;
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            size_t n = s_ssb_active ? si4732_build_ssb_tune_freq(cmd, freq, true)
+                                    : si4732_build_am_tune_freq(cmd, freq);
+            if (si4732_send_cmd(cmd, n, 250u)) {
+                tuned = true;
+                break;
+            }
+            ESP_LOGW(TAG, "SI4732 tune %u kHz retry %d/3", (unsigned)freq, attempt + 1);
+            delay_ms(15u);
+        }
+        if (!tuned) {
+            s_ok = false;
             return -1;
         }
         if (!si4732_wait_stc(150u)) {
             ESP_LOGW(TAG, "SI4732 STC timeout after tuning to %u kHz (%s)",
-                     (unsigned)freq, want_ssb ? "SSB" : "AM");
+                     (unsigned)freq, s_ssb_active ? "SSB" : "AM");
         }
         s_applied_mode = ui->mode;
         s_applied_freq = freq;
@@ -275,7 +347,12 @@ int ats_si4732_apply(const ats_ui_state_t *ui, const uint8_t *patch_buf, size_t 
         (void)si4732_send_cmd(cmd, n, 80u);
     }
 
-    size_t vn = si4732_build_volume(cmd, ui->volume);
+    /* H2: Pin RX_VOLUME to calibrated level (58/63) in active e-CzasPL SSB mode
+     * so turning down listening volume cannot starve LOUT -> IO11 ADC. */
+    uint8_t rx_vol = (ui->mode == ATS_MODE_ECZAS_SSB && s_ssb_active)
+                         ? SI4732_ECZAS_FIXED_VOL
+                         : ui->volume;
+    size_t vn = si4732_build_volume(cmd, rx_vol);
     (void)si4732_send_cmd(cmd, vn, 80u);
     size_t mn = si4732_build_hard_mute(cmd, false, false);
     (void)si4732_send_cmd(cmd, mn, 80u);

@@ -75,8 +75,9 @@ static int test_ntp_stratum1_and_leap(void)
         return fail("NTP Precision must be -10");
     if (get_be32(resp + 4u) != 0u)
         return fail("NTP Root Delay must be 0");
-    if (get_be32(resp + 8u) != 328u)
-        return fail("NTP Root Dispersion mismatch");
+    /* H5: 3 s holdover age -> 328 + round(3 * 20e-6 * 65536) = 332 */
+    if (get_be32(resp + 8u) != 332u)
+        return fail("NTP Root Dispersion mismatch for 3s holdover");
     if (memcmp(resp + 12u, "ECZ\0", 4u) != 0)
         return fail("NTP Reference ID must be 'ECZ\\0'");
 
@@ -115,6 +116,33 @@ static int test_ntp_stratum1_and_leap(void)
     if (net_proto_build_ntp_reply(req, sizeof req, &clk, resp) != 48 ||
         resp[0] != 0x24u)
         return fail("NTP mode=1 VN=3 client should be accepted");
+
+    /* H5: Holdover dispersion growth (5 ms + 20 ppm * age_s) & expiry (>3600 s -> Stratum 16) */
+    clk.leap_ind = 0u;
+    clk.holdover_age_s = 0u;
+    clk.ref_unix_sec = clk.unix_sec;
+    req[0] = (0u << 6) | (4u << 3) | 3u;
+    if (net_proto_build_ntp_reply(req, sizeof req, &clk, resp) != 48 ||
+        resp[1] != 1u || get_be32(resp + 8u) != 328u)
+        return fail("NTP 0s holdover must yield base 328 (5 ms) dispersion");
+
+    clk.holdover_age_s = 1000u; /* +20 ms -> +1311 in 16.16 s => 1639 */
+    if (net_proto_build_ntp_reply(req, sizeof req, &clk, resp) != 48 ||
+        resp[1] != 1u || get_be32(resp + 8u) != 1639u || !net_proto_ntp_is_synced(&clk))
+        return fail("NTP 1000s holdover dispersion mismatch");
+
+    clk.holdover_age_s = 3600u; /* +72 ms -> +4719 in 16.16 s => 5047 */
+    if (net_proto_build_ntp_reply(req, sizeof req, &clk, resp) != 48 ||
+        resp[1] != 1u || get_be32(resp + 8u) != 5047u || !net_proto_ntp_is_synced(&clk))
+        return fail("NTP 3600s boundary holdover should still be Stratum 1");
+
+    clk.holdover_age_s = 3601u; /* > 1 hour -> MUST drop to unsync Stratum 16 / LI=3 */
+    if (net_proto_build_ntp_reply(req, sizeof req, &clk, resp) != 48 ||
+        (resp[0] >> 6) != 3u || resp[1] != 16u ||
+        memcmp(resp + 12u, "INIT", 4u) != 0 ||
+        get_be32(resp + 8u) != 0x00010000u ||
+        net_proto_ntp_is_synced(&clk))
+        return fail("NTP >3600s holdover must drop to unsync Stratum 16 / LI=3");
 
     return 0;
 }

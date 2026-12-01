@@ -18,8 +18,14 @@
 # define ECZAS_HAL_ISR_INLINE static inline
 #endif
 
-/* 1e6 / 40000. Slope used until the regression has two distinct points. */
+/* Nominal sample period in microseconds used until the regression has two
+ * distinct points: 125.0 us at 8 kS/s (ATS-Mini V4 RTC oneshot), 25.0 us at
+ * 40 kS/s (XIAO ESP32-S3 ADC1 DMA and host unit tests). */
+#ifdef BOARD_ATS_MINI_V4
+#define ECZAS_HAL_REG_NOMINAL_US_PER_SAMPLE 125.0
+#else
 #define ECZAS_HAL_REG_NOMINAL_US_PER_SAMPLE 25.0
+#endif
 
 /* (*hi:*lo) += delta, exact across the 32-bit carry. */
 ECZAS_HAL_ISR_INLINE void eczas_u64_split_add(uint32_t *lo, uint32_t *hi,

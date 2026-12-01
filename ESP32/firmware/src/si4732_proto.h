@@ -45,12 +45,21 @@ extern "C" {
 #define SI4732_AM_DEEMPHASIS_50US     0x0001u /* 50 us de-emphasis (Europe) */
 #define SI4732_AM_AVC_MAX_GAIN_LW     0x7800u /* High clean AVC gain for weak 225 kHz LW */
 
+/* AN332 / pu2clr SSB_MODE (0x0101) explicit bitfield masks & shifts */
+#define SI4732_SSB_MODE_AUDIOBW_MASK  0x000Fu /* bits 3:0  AUDIOBW (1 = 2.2 kHz) */
+#define SI4732_SSB_MODE_SBCUTFLT_SH   4u      /* bits 7:4  SBCUTFLT (1 = cutoff filter ON) */
+#define SI4732_SSB_MODE_AVC_DIV_SH    8u      /* bits 11:8 AVC_DIVIDER (0 = default) */
+#define SI4732_SSB_MODE_AVCEN         (1u << 12) /* bit 12  AVCEN (1 = AVC enabled) */
+#define SI4732_SSB_MODE_SMUTESEL      (1u << 13) /* bit 13  SMUTESEL (0 = RSSI) */
+#define SI4732_SSB_MODE_DSP_AFCDIS    (1u << 15) /* bit 15  DSP_AFCDIS (1 = SSB, AFC OFF) */
+
 /* Frequency & parameter limits */
 #define SI4732_LW_MIN_KHZ        150u
 #define SI4732_LW_MAX_KHZ        30000u
 #define SI4732_ECZAS_AM_KHZ      225u
 #define SI4732_ECZAS_SSB_KHZ     224u
-#define SI4732_ECZAS_BFO_DEFAULT 11   /* ~989 Hz beat from 225 kHz carrier at 224 kHz USB */
+#define SI4732_ECZAS_BFO_DEFAULT (-11) /* 1000 + (-11) = 989 Hz ≈ 988.70 Hz beat at 224 kHz USB */
+#define SI4732_ECZAS_FIXED_VOL   58u   /* Calibrated LOUT level driving IO11 ADC in e-CzasPL mode */
 #define SI4732_BFO_MIN_HZ        (-16000)
 #define SI4732_BFO_MAX_HZ        (16000)
 #define SI4732_VOL_MAX           63u
@@ -90,7 +99,7 @@ size_t si4732_build_am_avc_max_gain(uint8_t out[6], uint16_t gain);
 size_t si4732_build_am_tune_freq(uint8_t out[6], uint16_t freq_khz);
 size_t si4732_build_ssb_tune_freq(uint8_t out[6], uint16_t freq_khz, bool upper_sideband);
 size_t si4732_build_ssb_bfo(uint8_t out[6], int16_t bfo_hz);
-size_t si4732_build_ssb_mode(uint8_t out[6], uint8_t bw_idx, bool avc_en, bool disable_cutoff);
+size_t si4732_build_ssb_mode(uint8_t out[6], uint8_t bw_idx, bool avc_en, bool cutoff_en);
 size_t si4732_build_volume(uint8_t out[6], uint8_t vol_0_63);
 size_t si4732_build_hard_mute(uint8_t out[6], bool mute_left, bool mute_right);
 size_t si4732_build_am_rsq_status(uint8_t out[2], bool clear_int);

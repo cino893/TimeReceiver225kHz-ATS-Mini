@@ -45,6 +45,26 @@ static void put_ntp_ts(uint8_t *dst, int64_t unix_sec, uint32_t unix_usec)
     put_be32(dst + 4u, frac_ntp);
 }
 
+uint32_t net_proto_ntp_holdover_age(const net_ntp_clock_t *clk)
+{
+    if (!clk)
+        return 0u;
+    if (clk->holdover_age_s > 0u)
+        return clk->holdover_age_s;
+    if (clk->ref_unix_sec > 0 && clk->unix_sec > clk->ref_unix_sec) {
+        int64_t diff = clk->unix_sec - clk->ref_unix_sec;
+        return (diff > 0xFFFFFFFFLL) ? 0xFFFFFFFFu : (uint32_t)diff;
+    }
+    return 0u;
+}
+
+int net_proto_ntp_is_synced(const net_ntp_clock_t *clk)
+{
+    if (!clk || !clk->has_fix || clk->unix_sec <= 0)
+        return 0;
+    return (net_proto_ntp_holdover_age(clk) <= NET_PROTO_NTP_MAX_HOLDOVER_S) ? 1 : 0;
+}
+
 int net_proto_build_ntp_reply(const uint8_t *req_pkt, size_t req_len,
                               const net_ntp_clock_t *clk,
                               uint8_t out_pkt[NET_PROTO_NTP_PACKET_LEN])
@@ -55,6 +75,7 @@ int net_proto_build_ntp_reply(const uint8_t *req_pkt, size_t req_len,
     uint8_t stratum;
     uint8_t poll;
     uint32_t root_disp;
+    uint32_t age_s;
     int64_t ref_sec;
 
     if (!req_pkt || !clk || !out_pkt || req_len < NET_PROTO_NTP_PACKET_LEN)
@@ -68,11 +89,15 @@ int net_proto_build_ntp_reply(const uint8_t *req_pkt, size_t req_len,
         return -1;
 
     memset(out_pkt, 0, NET_PROTO_NTP_PACKET_LEN);
+    age_s = net_proto_ntp_holdover_age(clk);
 
-    if (clk->has_fix && clk->unix_sec > 0) {
+    if (net_proto_ntp_is_synced(clk)) {
+        /* H5: Honest RFC 5905 Root Dispersion = 5 ms + 20 ppm * holdover_age_s (16.16 s) */
+        uint64_t drift_q16 = ((uint64_t)age_s * (uint64_t)NET_PROTO_NTP_DRIFT_PPM * 65536ULL +
+                              500000ULL) / 1000000ULL;
         li = (clk->leap_ind <= 2u) ? clk->leap_ind : 0u;
         stratum = 1u;
-        root_disp = 328u; /* ~5.0 ms in 16.16 fixed-point seconds */
+        root_disp = NET_PROTO_NTP_BASE_DISP_Q16 + (uint32_t)drift_q16;
         out_pkt[12] = (uint8_t)'E';
         out_pkt[13] = (uint8_t)'C';
         out_pkt[14] = (uint8_t)'Z';
