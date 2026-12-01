@@ -7,7 +7,7 @@ Two standalone KiCad 10 projects with 2-layer production PCBs and ready-to-order
 
 Analog sections (`U1–U4`, `J2`) are placed on the left half of `main` and digital/MCU sections (`U5`, `D1–D4`, `J5`) on the right half over a solid bottom-layer `GND` plane, keeping digital return currents away from the analog front end (star ground reference at `U4`).
 
-> **Legacy Rev 1.0 compatibility:** The firmware (`ESP32/firmware`) still maintains the `[env:esp32dev]` build environment for hand-wired ESP32-DevKitC V4 setups (GPIO18 LO, GPIO34 ADC, GPIO23 1PPS, GPIO17/16 UART2 NMEA). All Rev 2.0 KiCad 10 schematics, PCBs, and Gerbers target **Seeed Studio XIAO ESP32-S3** (`[env:seeed_xiao_esp32s3]`).
+All Rev 2.0 KiCad 10 schematics, PCBs, Gerbers, and firmware (`ESP32/firmware`, `[env:seeed_xiao_esp32s3]`) target **Seeed Studio XIAO ESP32-S3**.
 
 ## Board previews
 
@@ -145,7 +145,7 @@ python3 ESP32/hardware/verify_hardware.py
 - Presence of all KiCad 10 project/schematic/PCB/netlist/PDF/BOM/PNG/lib-table files and 8/8 Gerber+drill fabrication files per board.
 - Exact 1:1 component, value, and footprint parity between netlist, BOM (excluding mechanical M3 mounting holes), and PCB footprints.
 - Cable pinout parity (`J1` ↔ `J2`), `L1` copper pour keepout zone on `head`, analog stage integrity (`U3B` inverting node, `SN74LV4053AD`, `MCP1700`, `XIAO_ESP32S3`), and routed copper tracks.
-- Exact 1:1 pinout parity between `main/eczas_main.net` (`U5`) and `ESP32/firmware/src/hal_esp32.c` (plus legacy `esp32dev` macros and PlatformIO environments/sdkconfig defaults).
+- Exact 1:1 pinout parity between `main/eczas_main.net` (`U5`) and `ESP32/firmware/src/hal_esp32.c`, plus PlatformIO `[env:seeed_xiao_esp32s3]` and consolidated `sdkconfig.defaults` checks.
 
 To regenerate schematics, PCBs, Gerbers, BOMs, and PNGs locally with KiCad 10 installed:
 
