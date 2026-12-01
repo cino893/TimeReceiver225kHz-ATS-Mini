@@ -877,8 +877,14 @@ def build_main_pcb() -> Path:
         "D4":  (73.0, 46.5,  0, (0.0, -2.0)),
 
         # 1PPS resistor R26 + 4-pin PPS/NMEA output header J5 on right edge
-        "R26": (80.0, 31.5,  0, (0.0, -2.0)),
-        "J5":  (86.0, 37.0,  0, (0.0, -3.0)),
+        "R26": (80.0, 34.5,  0, (0.0, -2.0)),
+        "J5":  (86.0, 38.0,  0, (0.0, -3.0)),
+
+        # Rev 2.2 Hardware AM Audio Output (D2/GPIO3 -> R34 -> C31 -> C32 -> J6)
+        "R34": (84.0, 21.5,  0, (0.0, -2.0)),
+        "C31": (84.0, 25.5,  0, (0.0, -2.0)),
+        "C32": (84.0, 29.5,  0, (0.0, -2.0)),
+        "J6":  (89.5, 24.0,  0, (0.0, -2.8)),
     }
 
     net_map, pad_map = place_footprints(board, comps, nets, placements)
@@ -918,14 +924,15 @@ def build_main_pcb() -> Path:
         raise RuntimeError(f"MAIN failed to route nets: {failed}")
 
     # Silkscreen markings & analog/digital partition line (all >= 0.85 mm, zero collisions)
-    add_silk_text(board, "e-CzasPL MAIN Rev 2.1 (XIAO ESP32-S3)", 10.0, 2.2, size=1.0, bold=True)
+    add_silk_text(board, "e-CzasPL MAIN Rev 2.2 (XIAO ESP32-S3)", 10.0, 2.2, size=1.0, bold=True)
     add_silk_line(board, 63.0, 5.0, 63.0, 52.0, 0.12)
     add_silk_text(board, "ANALOG", 61.0, 53.0, size=0.85, horiz_just=pcbnew.GR_TEXT_H_ALIGN_RIGHT)
     add_silk_text(board, "DIGITAL", 65.0, 53.0, size=0.85)
     add_silk_text(board, "USB-C", 74.0, 2.4, size=0.85, bold=True, horiz_just=pcbnew.GR_TEXT_H_ALIGN_CENTER)
     add_silk_text(board, "J2: 1=+5V 2=SIG 3=GND", 26.0, 6.0, size=0.85, layer=pcbnew.B_SilkS, horiz_just=pcbnew.GR_TEXT_H_ALIGN_CENTER)
-    add_silk_text(board, "J5: 1=GND 2=TX 3=PPS 4=RX", 70.0, 48.0, size=0.85, layer=pcbnew.B_SilkS, horiz_just=pcbnew.GR_TEXT_H_ALIGN_CENTER)
-    add_silk_text(board, "e-CzasPL 225 kHz Receiver — 2-Layer PCB — Star GND at U4", W / 2, H - 2.2, size=0.95, layer=pcbnew.B_SilkS, horiz_just=pcbnew.GR_TEXT_H_ALIGN_CENTER)
+    add_silk_text(board, "J5: 1=GND 2=TX 3=PPS 4=RX", 70.0, 48.5, size=0.85, layer=pcbnew.B_SilkS, horiz_just=pcbnew.GR_TEXT_H_ALIGN_CENTER)
+    add_silk_text(board, "J6: 1=AUD 2=GND", 70.0, 45.5, size=0.85, layer=pcbnew.B_SilkS, horiz_just=pcbnew.GR_TEXT_H_ALIGN_CENTER)
+    add_silk_text(board, "e-CzasPL 225 kHz Radio+Clock — 2-Layer PCB — Star GND at U4", W / 2, H - 2.2, size=0.95, layer=pcbnew.B_SilkS, horiz_just=pcbnew.GR_TEXT_H_ALIGN_CENTER)
 
     # Fill B.Cu GND zone
     filler = pcbnew.ZONE_FILLER(board)

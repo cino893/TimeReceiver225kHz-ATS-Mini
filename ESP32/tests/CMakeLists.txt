@@ -52,3 +52,14 @@ target_link_libraries(core_edge PRIVATE eczas_hostsim m)
 target_include_directories(core_edge PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(core_edge PRIVATE c_std_11)
 add_test(NAME core_edge COMMAND core_edge)
+
+# Pure-C simultaneous wideband AM radio + clock DDC DSP module tests.
+add_executable(am_radio_dsp
+    ${CMAKE_SOURCE_DIR}/firmware/test/test_am_radio_dsp.c
+    ${CMAKE_SOURCE_DIR}/firmware/src/am_radio_dsp.c)
+target_link_libraries(am_radio_dsp PRIVATE m)
+target_include_directories(am_radio_dsp PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/firmware/src)
+target_compile_features(am_radio_dsp PRIVATE c_std_11)
+add_test(NAME am_radio_dsp COMMAND am_radio_dsp)

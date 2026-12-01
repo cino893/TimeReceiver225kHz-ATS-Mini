@@ -395,7 +395,7 @@ def verify_board(
 def main() -> int:
     errors: list[str] = []
 
-    print("Verifying KiCad 10 Rev 2.1 hardware (HEAD + MAIN), JLCPCB PCBA packages & firmware parity...")
+    print("Verifying KiCad 10 Rev 2.2 hardware (HEAD + MAIN), JLCPCB PCBA packages & firmware parity...")
 
     for rel in [
         "lib/eczas.kicad_sym",
@@ -411,8 +411,8 @@ def main() -> int:
     head_comps, head_nets, head_pcb, head_fps, head_bom = verify_board("head", 14, set(), errors)
     main_comps, main_nets, main_pcb, main_fps, main_bom = verify_board(
         "main",
-        58,
-        {("U5", "3"), ("U5", "10"), ("U5", "12")},  # D2/GPIO3, D9/GPIO8, 3V3_OUT intentionally NC
+        62,
+        {("U5", "10"), ("U5", "12")},  # D9/GPIO8, 3V3_OUT intentionally NC (D2/GPIO3 = AUDIO_PWM in Rev 2.2)
         errors,
     )
 
@@ -423,7 +423,7 @@ def main() -> int:
     )
     verify_jlcpcb_package(
         "main", 94.0, 56.0, main_fps, main_bom,
-        {"J2", "J5", "U5", "TP1", "TP2", "TP3", "TP4", "H1", "H2", "H3", "H4"},
+        {"J2", "J5", "J6", "U5", "TP1", "TP2", "TP3", "TP4", "H1", "H2", "H3", "H4"},
         errors,
     )
 
@@ -464,22 +464,47 @@ def main() -> int:
     if "TC33X" not in main_comps.get("RV1", {}).get("footprint", ""):
         errors.append(f"[MAIN] Expected RV1 SMD TC33X footprint, got {main_comps.get('RV1')}")
 
+    # Rev 2.2 broadband U3A MFB LPF + wideband C15 + hardware audio output (R34/C31/C32/J6)
+    rev22_vals = {
+        "R17": "1k",
+        "R19": "2k2",
+        "R18": "10k",
+        "C14": "10n",
+        "C13": "470p",
+        "C15": "47p C0G",
+        "R34": "1k",
+        "C31": "10n",
+        "C32": "10u",
+        "J6":  "AUDIO_OUT",
+    }
+    for ref, exp_val in rev22_vals.items():
+        got_val = main_comps.get(ref, {}).get("value", "")
+        if got_val != exp_val:
+            errors.append(f"[MAIN/Rev2.2] Expected {ref}='{exp_val}', got '{got_val}'")
+    if not {("U5", "3"), ("R34", "1")}.issubset(main_nets.get("/AUDIO_PWM", set())):
+        errors.append(f"[MAIN/Rev2.2] /AUDIO_PWM missing U5.3 or R34.1: {sorted(main_nets.get('/AUDIO_PWM', set()))}")
+    if not {("R34", "2"), ("C31", "1"), ("C32", "1")}.issubset(main_nets.get("/AUDIO_FILT", set())):
+        errors.append(f"[MAIN/Rev2.2] /AUDIO_FILT missing R34.2/C31.1/C32.1: {sorted(main_nets.get('/AUDIO_FILT', set()))}")
+    if ("J6", "2") not in main_nets.get("GND", set()):
+        errors.append("[MAIN/Rev2.2] J6 pin 2 not connected to GND")
+
     # 4. Cross-check MAIN U5 (XIAO ESP32-S3) schematic netlist against firmware hal_esp32.c
     hal_text = HAL_C.read_text(encoding="utf-8")
     hal_defs = extract_defines(hal_text)
 
     xiao_map = [
-        ("1",  "/ADC_IN",  "PIN_ADC",      "GPIO_NUM_1"),
-        ("2",  "/LED_FRM", "PIN_LED1_FRM", "GPIO_NUM_2"),
-        ("4",  "/LED_DCD", "PIN_LED2_DCD", "GPIO_NUM_4"),
-        ("5",  "/LED_FIX", "PIN_LED3_FIX", "GPIO_NUM_5"),
-        ("6",  "/LED_PPS", "PIN_LED4",     "6"),
-        ("7",  "/NMEA_TX", "PIN_NMEA_TX",  "GPIO_NUM_43"),
-        ("8",  "/NMEA_RX", "PIN_NMEA_RX",  "GPIO_NUM_44"),
-        ("9",  "/PPS_ESP", "PIN_PPS",      "7"),
-        ("11", "/LO_ESP",  "LO_GPIO",      "9"),
-        ("13", "GND",      None,           None),
-        ("14", "+5V",      None,           None),
+        ("1",  "/ADC_IN",    "PIN_ADC",       "GPIO_NUM_1"),
+        ("2",  "/LED_FRM",   "PIN_LED1_FRM",  "GPIO_NUM_2"),
+        ("3",  "/AUDIO_PWM", "PIN_AUDIO_OUT", "GPIO_NUM_3"),
+        ("4",  "/LED_DCD",   "PIN_LED2_DCD",  "GPIO_NUM_4"),
+        ("5",  "/LED_FIX",   "PIN_LED3_FIX",  "GPIO_NUM_5"),
+        ("6",  "/LED_PPS",   "PIN_LED4",      "6"),
+        ("7",  "/NMEA_TX",   "PIN_NMEA_TX",   "GPIO_NUM_43"),
+        ("8",  "/NMEA_RX",   "PIN_NMEA_RX",   "GPIO_NUM_44"),
+        ("9",  "/PPS_ESP",   "PIN_PPS",       "7"),
+        ("11", "/LO_ESP",    "LO_GPIO",       "9"),
+        ("13", "GND",        None,            None),
+        ("14", "+5V",        None,            None),
     ]
     for pin_no, net_name, macro, expected_val in xiao_map:
         if ("U5", pin_no) not in main_nets.get(net_name, set()):

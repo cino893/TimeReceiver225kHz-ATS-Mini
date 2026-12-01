@@ -4,7 +4,7 @@
 [![Web Flasher](https://img.shields.io/badge/Web%20Flasher-Wgraj%201%20klikiem-2563eb?logo=espressif&logoColor=white)](https://cino893.github.io/TimeReceiver225kHz-ESP32-source/)
 [![Latest Release](https://img.shields.io/github/v/release/cino893/TimeReceiver225kHz-ESP32-source?label=Wydanie&color=16a34a)](https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest)
 
-Otwarty odbiornik, dekoder DSP i kompletny dwupłytkowy projekt sprzętu **Rev 2.1 (KiCad 10 + gotowe PCBA JLCPCB)** dla polskiego systemu dystrybucji czasu urzędowego **e-CzasPL (PCSK-225, 225 kHz, Solec Kujawski)** na mikrokontrolerze **Seeed Studio XIAO ESP32-S3**. Generuje impuls **1PPS** (100 ms HIGH), ramki **NMEA `$GPRMC`** (UTC) oraz diagnostykę na żywo (`STS` / `FRM` / `EVT`) przez natywny port USB-C.
+Otwarty odbiornik, dekoder DSP i kompletny dwupłytkowy projekt sprzętu **Rev 2.2 (KiCad 10 + gotowe PCBA JLCPCB)** do **jednoczesnego odbioru zegara atomowego e-CzasPL (PM, PCSK-225) oraz Polskiego Radia Program I (Jedynka, AM na 225 kHz, Solec Kujawski)** na pojedynczym mikrokontrolerze **Seeed Studio XIAO ESP32-S3**. Generuje impuls **1PPS** (100 ms HIGH), ramki **NMEA `$GPRMC`** (UTC), **sprzętowe wyjście audio AM na pinie `D2/GPIO3` (`J6 AUDIO_OUT`)**, opcjonalny **strumień audio 8 kHz przez USB-C** do Web Audio oraz diagnostykę na żywo (`STS` / `FRM` / `EVT` / `CFG`).
 
 ---
 
@@ -19,18 +19,21 @@ Otwarty odbiornik, dekoder DSP i kompletny dwupłytkowy projekt sprzętu **Rev 2
 
 ---
 
-## Podgląd sprzętu Rev 2.1 (`HEAD` + `MAIN`)
+## Podgląd sprzętu Rev 2.2 (`HEAD` + `MAIN`)
 
 | Płytka antenowa `HEAD` (`45 × 28 mm`) | Płytka główna `MAIN` (`94 × 56 mm`) |
 | --- | --- |
 | ![Płytka HEAD top](ESP32/hardware/head/eczas_head_top.png) | ![Płytka MAIN top](ESP32/hardware/main/eczas_main_top.png) |
-| Antena ferrytowa `L1` (~1,5 mH) + obwód LC 225 kHz + wtórnik JFET `MMBFJ310` (**9 SMD JLCPCB**, strefa `NO GND` pod cewką) | Wzmacniacz RF `MCP6022` + mieszacz `74HC4053D` + filtr 1 kHz MFB + LDO `+3.3VA` + 4 diody LED + **Seeed Studio XIAO ESP32-S3** (**47 SMD JLCPCB**) |
+| Antena ferrytowa `L1` (~1,5 mH) + obwód LC 225 kHz + wtórnik JFET `MMBFJ310` (**9 SMD JLCPCB**, strefa `NO GND` pod cewką) | Wzmacniacz RF `MCP6022` + mieszacz `74HC4053D` + szerokopasmowy filtr IF 15,6 kHz MFB + wyjście audio `J6` (`D2/GPIO3`) + LDO `+3.3VA` + 4 diody LED + **Seeed Studio XIAO ESP32-S3** (**50 SMD JLCPCB**) |
 
 ### Najważniejsze cechy architektury
-- **Seeed Studio XIAO ESP32-S3** (`seeed_xiao_esp32s3`, ESP-IDF 5.5.3 / PlatformIO `espressif32@6.13.0`) — Wi-Fi i Bluetooth skompilowane poza obrazem (cisza radiowa na 225 kHz), ADC DMA 40 kS/s (`D0`/`GPIO1`), heterodyna LEDC 225,989 kHz (`D10`/`GPIO9`), sprzętowy 1PPS GPTimer (`D8`/`GPIO7`), dedykowany UART NMEA (`D6`/`GPIO43`), diagnostyka przez natywny USB-Serial/JTAG.
-- **KiCad 10 Rev 2.1 z wynikiem `0/0 ERC` i `0/0 DRC`** na obu płytkach, automatycznie sprawdzany w CI skryptem [`ESP32/hardware/verify_hardware.py`](ESP32/hardware/verify_hardware.py).
-- **26 z 33 pozycji BOM to części JLCPCB Basic** (jednostronny montaż SMD `Top` — **zero lutowania SMD w domu**, tylko 4 proste połączenia THT!).
-- **Czysty, przenośny kod C11 (`core/` + `app/`)** — dekoder koherentny i różnicowy, CRC-8, Reed-Solomon RS(15,9), 2-godzinny holdover, obsługa sekund przestępnych i 26 testów automatycznych (w tym testy na prawdziwych nagraniach radiowych 225 kHz).
+- **Jednoczesny odbiór Zegara 225 kHz + Polskiego Radia Jedynka AM (Rev 2.2):** dwa tryby przełączane w locie przez USB-Serial (`MODE TIME` / `MODE RADIO`):
+  - **Tryb `TIME`** (domyślny po starcie, maksymalna czułość): `LO = 225,989 kHz`, `IF = 988,7 Hz`, próbki trafiają prosto do `eczas_core`.
+  - **Tryb `RADIO` (szerokopasmowy):** `LO = 215,054 kHz` (dokładny całkowity dzielnik LEDC `186.0`, `IF = 9,95 kHz ± 4,5 kHz` wolne od aliasingu przy `fs = 40 kS/s`); moduł `am_radio_dsp` równolegle wykonuje DDC zegara (`9,95 kHz → 988,7 Hz`) oraz synchroniczną detekcję obwiedni AM (`8 kS/s`, ortogonalną do modulacji fazy `±1 rad` e-CzasPL) na sprzętowe wyjście `J6 AUDIO_OUT (D2/GPIO3)` (PWM 312,5 kHz + filtr RC) i opcjonalny strumień `AUD <base64>` (G.711 µ-law, domyślnie WYŁ) prosto do toru Web Audio z odszumianiem DSP DNR i AI mowy (oba domyślnie WYŁ).
+- **Seeed Studio XIAO ESP32-S3** (`seeed_xiao_esp32s3`, ESP-IDF 5.5.3 / PlatformIO `espressif32@6.13.0`) — Wi-Fi i Bluetooth skompilowane poza obrazem (cisza radiowa na 225 kHz), ADC DMA 40 kS/s (`D0`/`GPIO1`), heterodyna LEDC (`D10`/`GPIO9`), wyjście audio PWM (`D2`/`GPIO3`), sprzętowy 1PPS GPTimer (`D8`/`GPIO7`), dedykowany UART NMEA (`D6`/`GPIO43`), diagnostyka i sterowanie przez natywny USB-Serial/JTAG.
+- **KiCad 10 Rev 2.2 z wynikiem `0/0 ERC` i `0/0 DRC`** na obu płytkach, automatycznie sprawdzany w CI skryptem [`ESP32/hardware/verify_hardware.py`](ESP32/hardware/verify_hardware.py).
+- **26 z 32 pozycji BOM to części JLCPCB Basic** (jednostronny montaż SMD `Top` — **zero lutowania SMD w domu**, tylko 4 proste połączenia THT!).
+- **Czysty, przenośny kod C11 (`core/` + `app/` + `am_radio_dsp`)** — dekoder koherentny i różnicowy, CRC-8, Reed-Solomon RS(15,9), 2-godzinny holdover, obsługa sekund przestępnych i 27 testów automatycznych (w tym testy na prawdziwych nagraniach radiowych 225 kHz).
 
 ---
 
@@ -94,7 +97,7 @@ Pełny spis dokumentacji znajduje się w **[`doc/README.md`](doc/README.md)**, a
 
 ## English summary
 
-Open-source **e-CzasPL 225 kHz** (PCSK-225, Solec Kujawski, Poland) long-wave atomic time receiver for **Seeed Studio XIAO ESP32-S3** with a **Rev 2.1 KiCad 10** two-board hardware design (`HEAD` 45×28 mm ferrite front-end + `MAIN` 94×56 mm RF/IF & MCU board, `0/0 ERC` & `0/0 DRC`, 26/33 JLCPCB Basic parts for turnkey single-sided PCBA). Outputs **1PPS** (100 ms high), **NMEA `$GPRMC`** (UTC), and live `STS`/`FRM`/`EVT` diagnostics over native USB-Serial/JTAG.
+Open-source **e-CzasPL 225 kHz** (PCSK-225, Solec Kujawski, Poland) long-wave atomic time & **simultaneous Polskie Radio Program I (Jedynka) AM audio** receiver for **Seeed Studio XIAO ESP32-S3** with a **Rev 2.2 KiCad 10** two-board hardware design (`HEAD` 45×28 mm ferrite front-end + `MAIN` 94×56 mm 15.6 kHz wideband RF/IF & MCU board with `J6 AUDIO_OUT` on `D2/GPIO3`, `0/0 ERC` & `0/0 DRC`, 26/32 JLCPCB Basic parts for turnkey single-sided PCBA). Outputs **1PPS** (100 ms high), **NMEA `$GPRMC`** (UTC), hardware PWM audio, opt-in 8 kHz G.711 µ-law USB audio (`AUD <base64>`), and live `STS`/`FRM`/`EVT`/`CFG` diagnostics over native USB-Serial/JTAG.
 
 - **1-Click Browser Web Flasher & Live Monitor (PL/EN):** <https://cino893.github.io/TimeReceiver225kHz-ESP32-source/>
 - **Prebuilt Firmware & Turnkey JLCPCB PCBA Bundles:** <https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest>

@@ -64,12 +64,15 @@ function createNoisy225kHzBuffer(audioCtx) {
 export function createAudioMonitor({ onStateChange } = {}) {
   let ctx = null;
   let running = false;
+  let mode = 'idle'; // 'idle' | 'demo' | 'live'
   let dspEnabled = false;
   let aiEnabled = false;
   let aiTimer = null;
+  let nextPlayTime = 0;
 
   // Węzły grafu audio
-  let source = null;
+  let inputBus = null;
+  let demoSource = null;
   let dspBypassGain = null;
   let dspWetGain = null;
   let aiBypassGain = null;
@@ -81,7 +84,7 @@ export function createAudioMonitor({ onStateChange } = {}) {
 
   function notify() {
     if (typeof onStateChange === 'function') {
-      onStateChange({ running, dspEnabled, aiEnabled });
+      onStateChange({ running, mode, dspEnabled, aiEnabled });
     }
   }
 
@@ -132,8 +135,13 @@ export function createAudioMonitor({ onStateChange } = {}) {
     aiGateGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.03);
   }
 
-  async function startDemo() {
-    if (running) return;
+  async function ensureGraph() {
+    if (ctx && inputBus) {
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      return;
+    }
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) {
       throw new Error('Web Audio API is not supported in this browser');
@@ -144,9 +152,8 @@ export function createAudioMonitor({ onStateChange } = {}) {
       await ctx.resume();
     }
 
-    source = ctx.createBufferSource();
-    source.buffer = createNoisy225kHzBuffer(ctx);
-    source.loop = true;
+    inputBus = ctx.createGain();
+    inputBus.gain.value = 1.0;
 
     // --- Stopień 1: DSP (DNR: pasmo mowy + Auto-Notch + redukcja szumu) ---
     dspBypassGain = ctx.createGain();
@@ -191,10 +198,10 @@ export function createAudioMonitor({ onStateChange } = {}) {
     comp.attack.value = 0.01;
     comp.release.value = 0.15;
 
-    source.connect(dspBypassGain);
+    inputBus.connect(dspBypassGain);
     dspBypassGain.connect(stage1Out);
 
-    source.connect(hp);
+    inputBus.connect(hp);
     hp.connect(lp);
     lp.connect(notch100);
     notch100.connect(notch989);
@@ -231,7 +238,7 @@ export function createAudioMonitor({ onStateChange } = {}) {
     aiHissCut.gain.value = -9;
 
     masterGain = ctx.createGain();
-    masterGain.gain.value = 0.35;
+    masterGain.gain.value = 0.45;
 
     stage1Out.connect(aiAnalyser);
     stage1Out.connect(aiBypassGain);
@@ -246,27 +253,29 @@ export function createAudioMonitor({ onStateChange } = {}) {
 
     masterGain.connect(ctx.destination);
 
-    running = true;
-    applyRouting();
-    source.start(0);
-    aiTimer = window.setInterval(stepAiDenoiser, 35);
-    notify();
+    if (aiTimer === null) {
+      aiTimer = window.setInterval(stepAiDenoiser, 35);
+    }
   }
 
-  async function stopDemo() {
+  function stopDemoSource() {
+    if (demoSource) {
+      try {
+        demoSource.stop();
+      } catch {
+        // już zatrzymane
+      }
+      demoSource.disconnect();
+      demoSource = null;
+    }
+  }
+
+  async function closeGraph() {
     if (aiTimer !== null) {
       window.clearInterval(aiTimer);
       aiTimer = null;
     }
-    if (source) {
-      try {
-        source.stop();
-      } catch {
-        // już zatrzymane
-      }
-      source.disconnect();
-      source = null;
-    }
+    stopDemoSource();
     if (ctx) {
       try {
         await ctx.close();
@@ -275,8 +284,68 @@ export function createAudioMonitor({ onStateChange } = {}) {
       }
       ctx = null;
     }
+    inputBus = null;
     running = false;
+    mode = 'idle';
+    nextPlayTime = 0;
     notify();
+  }
+
+  async function startDemo() {
+    if (mode === 'demo' && running) return;
+    await ensureGraph();
+    stopDemoSource();
+    demoSource = ctx.createBufferSource();
+    demoSource.buffer = createNoisy225kHzBuffer(ctx);
+    demoSource.loop = true;
+    demoSource.connect(inputBus);
+    running = true;
+    mode = 'demo';
+    applyRouting();
+    demoSource.start(0);
+    notify();
+  }
+
+  async function stopDemo() {
+    if (mode === 'demo') {
+      await closeGraph();
+    }
+  }
+
+  async function startLive() {
+    if (mode === 'live' && running) return;
+    await ensureGraph();
+    stopDemoSource();
+    running = true;
+    mode = 'live';
+    nextPlayTime = ctx.currentTime + 0.08;
+    applyRouting();
+    notify();
+  }
+
+  async function stopLive() {
+    if (mode === 'live') {
+      await closeGraph();
+    }
+  }
+
+  function pushLivePcm(pcmFloat32, sampleRate = 8000) {
+    if (!ctx || !inputBus || mode !== 'live' || !running || !pcmFloat32 || pcmFloat32.length === 0) {
+      return;
+    }
+    const buf = ctx.createBuffer(1, pcmFloat32.length, sampleRate);
+    buf.getChannelData(0).set(pcmFloat32);
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(inputBus);
+
+    const now = ctx.currentTime;
+    if (nextPlayTime < now + 0.015 || nextPlayTime > now + 0.35) {
+      nextPlayTime = now + 0.06;
+    }
+    src.start(nextPlayTime);
+    nextPlayTime += buf.duration;
   }
 
   function setDspEnabled(val) {
@@ -294,8 +363,11 @@ export function createAudioMonitor({ onStateChange } = {}) {
   return {
     startDemo,
     stopDemo,
+    startLive,
+    stopLive,
+    pushLivePcm,
     setDspEnabled,
     setAiEnabled,
-    getState: () => ({ running, dspEnabled, aiEnabled }),
+    getState: () => ({ running, mode, dspEnabled, aiEnabled }),
   };
 }

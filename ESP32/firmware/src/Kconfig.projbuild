@@ -27,4 +27,29 @@ config ECZAS_NMEA_BAUD_4800
 
 endchoice
 
+choice ECZAS_DEFAULT_RX_MODE
+    prompt "Default receiver mode at boot"
+    default ECZAS_DEFAULT_RX_MODE_NARROWBAND
+    help
+        Narrowband (LO 225.9887 kHz, IF 988.70 Hz) maximizes indoor atomic-clock
+        sensitivity. Wideband Radio (LO 215.0538 kHz, IF 9946.24 Hz) receives
+        Polskie Radio Program I (Jedynka AM) and e-CzasPL clock simultaneously.
+        Can be switched live at runtime via USB commands (MODE TIME / MODE RADIO).
+
+config ECZAS_DEFAULT_RX_MODE_NARROWBAND
+    bool "Narrowband atomic clock (225.989 kHz LO)"
+
+config ECZAS_DEFAULT_RX_MODE_WIDEBAND_RADIO
+    bool "Wideband clock + Polskie Radio Jedynka AM (215.054 kHz LO)"
+
+endchoice
+
+config ECZAS_AUDIO_PIN_DEFAULT
+    bool "Enable analog PWM audio on D2 (GPIO3 / J6) in RADIO mode by default"
+    default y
+    help
+        Drives LEDC_CHANNEL_1 (8-bit 312.5 kHz PWM) on GPIO3 (XIAO D2) through
+        the Rev 2.2 R34/C31/C32 RC low-pass filter to J6 AUDIO_OUT when in
+        WIDEBAND_RADIO mode. Can be toggled live via AUDIO PIN ON / OFF.
+
 endmenu

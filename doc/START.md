@@ -1,6 +1,6 @@
 # Start w 10 minut — poradnik dla początkujących (e-CzasPL 225 kHz)
 
-Ten poradnik prowadzi krok po kroku od pustego biurka do działającego **odbiornika atomowego czasu urzędowego e-CzasPL (225 kHz, Solec Kujawski)** opartego o **Seeed Studio XIAO ESP32-S3** i dwie gotowe płytki **Rev 2.1** (`HEAD` + `MAIN`).
+Ten poradnik prowadzi krok po kroku od pustego biurka do działającego **odbiornika atomowego czasu urzędowego e-CzasPL i Polskiego Radia Program I (Jedynka, 225 kHz, Solec Kujawski)** opartego o **Seeed Studio XIAO ESP32-S3** i dwie gotowe płytki **Rev 2.2** (`HEAD` + `MAIN`).
 
 > **Zero lutowania SMD i zero instalowania programów na komputerze.**
 > Płytki zamawiasz gotowe (zmontowane fabrycznie w JLCPCB), w domu wykonujesz tylko **4 proste połączenia**, a oprogramowanie wgrywasz **1 kliknięciem** w przeglądarce Chrome lub Edge!
@@ -17,7 +17,7 @@ Ten poradnik prowadzi krok po kroku od pustego biurka do działającego **odbior
 
 Pobierz dwa gotowe archiwa z zakładki **[GitHub Releases](https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest)**:
 - **[`eczas-head-jlcpcb-pcba.zip`](https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-head-jlcpcb-pcba.zip)** — płytka antenowa `HEAD` (45 × 28 mm, 9 elementów SMD),
-- **[`eczas-main-jlcpcb-pcba.zip`](https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-main-jlcpcb-pcba.zip)** — płytka główna `MAIN` (94 × 56 mm, 47 elementów SMD).
+- **[`eczas-main-jlcpcb-pcba.zip`](https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-main-jlcpcb-pcba.zip)** — płytka główna `MAIN` (94 × 56 mm, 50 elementów SMD — w tym szerokopasmowy filtr 15,6 kHz i wyjście audio `J6`).
 
 Rozpakuj oba pliki ZIP. W każdym środku znajdziesz **3 pliki do wgrania na [jlcpcb.com](https://jlcpcb.com/)** (plus schemat PDF do podglądu):
 
@@ -25,7 +25,7 @@ Rozpakuj oba pliki ZIP. W każdym środku znajdziesz **3 pliki do wgrania na [jl
 2. **Klik 2 (Montaż SMD):** Włącz przełącznik **PCB Assembly** → wybierz **Economic** → **Assemble top side** → **Confirm**.
 3. **Klik 3 (BOM i CPL):** Wgraj `bom_jlcpcb.csv` (Add BOM File) oraz `cpl_jlcpcb.csv` (Add CPL File) → kliknij **Process BOM & CPL** → sprawdź podgląd 3D i złóż zamówienie.
 
-> **Dlaczego to takie tanie?** Aż **26 z 33 pozycji BOM** to części **JLCPCB Basic** (0 USD opłaty przygotowawczej), a wszystkie elementy SMD leżą wyłącznie po jednej stronie płytki (`Top`). Pełna tabela części i numerów LCSC jest w [`ESP32/hardware/README.md`](../ESP32/hardware/README.md).
+> **Dlaczego to takie tanie?** Aż **26 z 32 pozycji BOM** to części **JLCPCB Basic** (0 USD opłaty przygotowawczej), a wszystkie elementy SMD leżą wyłącznie po jednej stronie płytki (`Top`). Pełna tabela części i numerów LCSC jest w [`ESP32/hardware/README.md`](../ESP32/hardware/README.md).
 
 ### C. Antena / cewka ferrytowa ~1,5 mH — **bez ręcznego nawijania!**
 
@@ -56,6 +56,7 @@ Jeśli Twoja gotowa cewka ma inną indukcyjność (zmierzoną miernikiem LCR lub
 - **2× listwa żeńska goldpin 1×7 (raster 2,54 mm)** — pod moduł Seeed Studio XIAO ESP32-S3 (`U5`), żeby można go było łatwo wypiąć.
 - **2× listwa goldpin 1×3 (raster 2,54 mm)** dla złączy `J1` i `J2` (albo wlutuj przewód bezpośrednio w płytki).
 - *(Opcjonalnie)* **1× listwa goldpin 1×4 (raster 2,54 mm)** dla `J5` (`PPS_NMEA`), jeśli planujesz podłączyć wyjście `1PPS` / `NMEA` np. do Raspberry Pi, serwera NTP lub innego projektu.
+- *(Opcjonalnie)* **1× listwa goldpin 1×2 (raster 2,54 mm)** dla `J6` (`AUDIO_OUT`, pin `D2/GPIO3`), jeśli chcesz podłączyć mały wzmacniacz / aktywny głośniczek do słuchania **Polskiego Radia Jedynka AM** bezpośrednio z płytki (możesz też słuchać w przeglądarce przez USB-C w sekcji *Polskie Radio Jedynka AM*!).
 - **Kabel USB-C z transmisją danych** (uwaga: kable dołączane do powerbanków lub słuchawek często mają tylko żyły zasilania i komputer nie wykryje płytki!).
 
 ---
