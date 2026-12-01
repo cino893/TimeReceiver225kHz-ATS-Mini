@@ -2,6 +2,8 @@
 * text=auto
 
 # Explicit LF line endings for shell scripts, source, build, config, and docs.
+.gitattributes text eol=lf
+.gitignore text eol=lf
 *.sh text eol=lf
 *.c text eol=lf
 *.h text eol=lf
