@@ -160,7 +160,7 @@ def verify_jlcpcb_package(
                 )
             for fn in sorted(expected_gerbers & names):
                 src = gerb_dir / fn
-                if src.is_file() and zf.read(fn) != src.read_bytes():
+                if src.is_file() and zf.read(fn).replace(b"\r\n", b"\n") != src.read_bytes().replace(b"\r\n", b"\n"):
                     errors.append(f"[{board}/jlcpcb] ZIP entry '{fn}' out of sync with gerbers/{fn}")
     except zipfile.BadZipFile as exc:
         errors.append(f"[{board}/jlcpcb] Invalid ZIP archive {zip_path.name}: {exc}")

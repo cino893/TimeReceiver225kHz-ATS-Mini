@@ -214,7 +214,8 @@ def build_gerber_zip(board: str, gerber_dir: pathlib.Path, out_zip: pathlib.Path
             zi = zipfile.ZipInfo(filename=fn, date_time=FIXED_ZIP_DATE)
             zi.compress_type = zipfile.ZIP_DEFLATED
             zi.external_attr = 0o100644 << 16
-            zf.writestr(zi, src.read_bytes())
+            # Normalize CRLF -> LF so Gerber ZIPs are deterministic across Windows and Linux
+            zf.writestr(zi, src.read_bytes().replace(b"\r\n", b"\n"))
     return expected
 
 
