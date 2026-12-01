@@ -1,5 +1,6 @@
 #include "wavio.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -89,6 +90,23 @@ static int rd_s16_le(FILE *f, int16_t *x, size_t n)
     return 0;
 }
 
+static int file_remaining(FILE *f, unsigned long *rem)
+{
+    long cur;
+    long end;
+
+    cur = ftell(f);
+    if (cur < 0)
+        return -1;
+    if (fseek(f, 0, SEEK_END) != 0)
+        return -1;
+    end = ftell(f);
+    if (end < cur || fseek(f, cur, SEEK_SET) != 0)
+        return -1;
+    *rem = (unsigned long)(end - cur);
+    return 0;
+}
+
 int eczas_wav_write(const char *path, int32_t sample_rate,
                     const int16_t *x, size_t n)
 {
@@ -97,9 +115,11 @@ int eczas_wav_write(const char *path, int32_t sample_rate,
     unsigned long riff_size;
     int rc = -1;
 
-    if (!path || !x || sample_rate <= 0)
+    if (!path || (!x && n > 0))
         return -1;
-    if (n > 0x7FFFFFFFu / 2u)
+    if (sample_rate <= 0 || (unsigned long)sample_rate > 0x7FFFFFFFul / 2ul)
+        return -1;
+    if (n > (0x7FFFFFFFu - 36u) / 2u)
         return -1;
 
     data_bytes = (unsigned long)n * 2ul;
@@ -160,25 +180,29 @@ int eczas_wav_read(const char *path, int32_t *sample_rate,
     for (;;) {
         unsigned long sz;
         unsigned long skip;
+        unsigned long rem;
 
         if (rd_full(f, tag, 4) || rd_u32(f, &sz))
             goto done;
 
         if (memcmp(tag, "fmt ", 4) == 0) {
             unsigned block;
-            long extra;
+            unsigned long extra;
 
-            if (sz < 16)
+            if (sz < 16ul || sz > 0x7FFFFFFFul)
                 goto done;
             if (rd_u16(f, &audio_format) || rd_u16(f, &channels)
                 || rd_u32(f, &rate) || rd_u32(f, &chunk)
                 || rd_u16(f, &block) || rd_u16(f, &bits))
                 goto done;
-            extra = (long)sz - 16;
-            if (extra > 0 && fseek(f, extra, SEEK_CUR) != 0)
-                goto done;
-            if (sz & 1ul) {
-                if (fseek(f, 1, SEEK_CUR) != 0)
+            extra = sz - 16ul;
+            skip = extra + (sz & 1ul);
+            if (skip > 0) {
+                if (skip > (unsigned long)LONG_MAX)
+                    goto done;
+                if (file_remaining(f, &rem) != 0 || skip > rem)
+                    goto done;
+                if (fseek(f, (long)skip, SEEK_CUR) != 0)
                     goto done;
             }
             have_fmt = 1;
@@ -192,12 +216,18 @@ int eczas_wav_read(const char *path, int32_t *sample_rate,
                 goto done;
             if (sz & 1ul)
                 goto done;
+            if (file_remaining(f, &rem) != 0 || sz > rem)
+                goto done;
+            if (sz / 2ul > SIZE_MAX / sizeof(int16_t))
+                goto done;
             nsamp = (size_t)(sz / 2ul);
-            buf = (int16_t *)malloc(nsamp * sizeof(int16_t));
-            if (!buf && nsamp)
-                goto done;
-            if (nsamp && rd_s16_le(f, buf, nsamp) != 0)
-                goto done;
+            if (nsamp > 0) {
+                buf = (int16_t *)malloc(nsamp * sizeof(int16_t));
+                if (!buf)
+                    goto done;
+                if (rd_s16_le(f, buf, nsamp) != 0)
+                    goto done;
+            }
             *sample_rate = (int32_t)rate;
             *out = buf;
             *n = nsamp;
@@ -206,9 +236,15 @@ int eczas_wav_read(const char *path, int32_t *sample_rate,
             goto done;
         }
 
-        skip = sz + (sz & 1ul);
-        if (fseek(f, (long)skip, SEEK_CUR) != 0)
+        if (sz > 0x7FFFFFFEul || sz > (unsigned long)LONG_MAX - 1ul)
             goto done;
+        skip = sz + (sz & 1ul);
+        if (skip > 0) {
+            if (file_remaining(f, &rem) != 0 || skip > rem)
+                goto done;
+            if (fseek(f, (long)skip, SEEK_CUR) != 0)
+                goto done;
+        }
     }
 
 done:
@@ -222,7 +258,7 @@ int eczas_raw_write(const char *path, const int16_t *x, size_t n)
     FILE *f;
     int rc;
 
-    if (!path || !x)
+    if (!path || (!x && n > 0))
         return -1;
     f = fopen(path, "wb");
     if (!f)
@@ -237,7 +273,7 @@ int eczas_raw_read(const char *path, int16_t **out, size_t *n)
 {
     FILE *f;
     long sz;
-    int16_t *buf;
+    int16_t *buf = NULL;
     size_t nsamp;
 
     if (!path || !out || !n)
@@ -257,16 +293,22 @@ int eczas_raw_read(const char *path, int16_t **out, size_t *n)
         fclose(f);
         return -1;
     }
-    nsamp = (size_t)sz / 2u;
-    buf = (int16_t *)malloc(nsamp * sizeof(int16_t));
-    if (!buf && nsamp) {
+    if ((unsigned long)sz / 2ul > SIZE_MAX / sizeof(int16_t)) {
         fclose(f);
         return -1;
     }
-    if (nsamp && rd_s16_le(f, buf, nsamp) != 0) {
-        free(buf);
-        fclose(f);
-        return -1;
+    nsamp = (size_t)sz / 2u;
+    if (nsamp > 0) {
+        buf = (int16_t *)malloc(nsamp * sizeof(int16_t));
+        if (!buf) {
+            fclose(f);
+            return -1;
+        }
+        if (rd_s16_le(f, buf, nsamp) != 0) {
+            free(buf);
+            fclose(f);
+            return -1;
+        }
     }
     fclose(f);
     *out = buf;
