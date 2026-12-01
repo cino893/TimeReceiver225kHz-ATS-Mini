@@ -14,6 +14,8 @@
 #define APP_HOLDOVER_US (24LL * 3600LL * 1000000LL)
 #define APP_PPS_WIDTH_US 100000LL
 #define APP_LED1_US 500000LL
+/* A refit this close to a 1PPS edge must not move that edge across `now`. */
+#define APP_PULSE_GUARD_US 1000LL
 
 static int64_t i64_abs(int64_t v)
 {
@@ -41,7 +43,8 @@ static void copy_pos(char *dst, size_t n, const char *src, const char *fallback)
 {
     const char *s = (src && src[0]) ? src : fallback;
 
-    snprintf(dst, n, "%s", s);
+    /* The config array may be full with no terminator. */
+    snprintf(dst, n, "%.*s", (int)(n - 1), s);
 }
 
 void eczas_app_config_init(eczas_app_config_t *cfg)
@@ -111,26 +114,37 @@ static int64_t leap_M(const eczas_app_t *app)
     return eczas_tk_local_for_posix_us(&app->tk, app->leap_posix * 1000000LL);
 }
 
+/* The fit's local axis drops the leap second the same way POSIX does:
+ * a frame at or after an announced leap is fitted at local - shift
+ * (insert +1 s, delete -1 s). Adding the shift maps fit back to local.
+ */
+static int64_t leap_shift_us(const eczas_app_t *app, int64_t unix_sec)
+{
+    if (app->leap_insert && unix_sec >= app->leap_posix)
+        return 1000000LL;
+    if (app->leap_delete && unix_sec >= app->leap_posix)
+        return -1000000LL;
+    return 0;
+}
+
 int64_t eczas_app_posix_us(const eczas_app_t *app, int64_t raw_local_us)
 {
-    int64_t pi;
     int64_t M;
 
     if (!app || !eczas_tk_have(&app->tk))
         return 0;
-    pi = eczas_tk_applied_posix_us(&app->tk, raw_local_us);
     if (app->leap_insert) {
         M = leap_M(app);
         if (raw_local_us >= M + 1000000LL)
-            pi -= 1000000LL;
-        else if (raw_local_us >= M)
-            pi = (app->leap_posix - 1) * 1000000LL;
+            return eczas_tk_applied_posix_us(&app->tk, raw_local_us - 1000000LL);
+        if (raw_local_us >= M)
+            return (app->leap_posix - 1) * 1000000LL;
     } else if (app->leap_delete) {
         M = leap_M(app);
         if (raw_local_us >= M - 1000000LL)
-            pi += 1000000LL;
+            return eczas_tk_applied_posix_us(&app->tk, raw_local_us + 1000000LL);
     }
-    return pi;
+    return eczas_tk_applied_posix_us(&app->tk, raw_local_us);
 }
 
 static void write_diag(eczas_app_t *app, const char *line)
@@ -195,19 +209,17 @@ static int64_t next_quarter_midnight(int64_t unix_sec)
     return eczas_unix_from_civil(year + 1, 1, 1, 0, 0, 0);
 }
 
+/* 23:59:59 of a negative leap never starts. */
+static int skipped_unix(const eczas_app_t *app, int64_t unix_sec)
+{
+    return app->leap_delete && unix_sec == app->leap_posix - 1;
+}
+
+/* Local start of a POSIX second. Undefined for a skipped second. */
 static int64_t local_of_unix(const eczas_app_t *app, int64_t unix_sec)
 {
-    int64_t fit;
-
-    /* Skipped second (negative leap). Callers ignore a non-positive local. */
-    if (app->leap_delete && unix_sec == app->leap_posix - 1)
-        return -1;
-    fit = eczas_tk_local_for_posix_us(&app->tk, unix_sec * 1000000LL);
-    if (app->leap_insert && unix_sec >= app->leap_posix)
-        return fit + 1000000LL;
-    if (app->leap_delete && unix_sec >= app->leap_posix)
-        return fit - 1000000LL;
-    return fit;
+    return eczas_tk_local_for_posix_us(&app->tk, unix_sec * 1000000LL)
+        + leap_shift_us(app, unix_sec);
 }
 
 static void plan_pulse(eczas_app_t *app, int64_t after)
@@ -234,12 +246,24 @@ static void plan_pulse(eczas_app_t *app, int64_t after)
         return;
     }
 
+    /* A frame handled within the guard of an edge refits the clock by up
+     * to the snap size: keep the imminent pulse instead of dropping it,
+     * and never plan a second one right after the edge just sent. */
+    if (app->pulse_valid && app->pulse_unix >= 0 && app->pulse_local > after
+        && app->pulse_local - after <= APP_PULSE_GUARD_US)
+        return;
+
     posix_now = eczas_tk_applied_posix_us(&app->tk, after);
     sec0 = posix_now / 1000000LL - 2;
     for (k = 0; k < 8; k++) {
         int64_t s = sec0 + k;
-        int64_t loc = local_of_unix(app, s);
+        int64_t loc;
 
+        if (skipped_unix(app, s))
+            continue;
+        loc = local_of_unix(app, s);
+        if (app->have_sent_pulse && loc - app->sent_pulse_local < APP_PULSE_GUARD_US)
+            continue;
         if (loc > after && loc < best_local) {
             best_local = loc;
             best_unix = s;
@@ -250,6 +274,8 @@ static void plan_pulse(eczas_app_t *app, int64_t after)
     if (app->leap_insert && !app->leap_passed) {
         int64_t loc = leap_M(app);
 
+        if (app->have_sent_pulse && loc - app->sent_pulse_local < APP_PULSE_GUARD_US)
+            loc = INT64_MIN;
         if (loc > after && loc < best_local) {
             best_local = loc;
             best_unix = app->leap_posix - 1;
@@ -276,8 +302,14 @@ static void refresh_fix_drop(eczas_app_t *app)
         app->have_fix_drop = 0;
         return;
     }
-    sec = app->last_posix_us / 1000000LL + 86400LL;
-    app->fix_drop_local = local_of_unix(app, sec);
+    /* 24 h of elapsed time after the last frame, measured along the fit
+     * and moved to local by that frame's own leap shift. A POSIX + 86400
+     * deadline would be 1 s long or short across a leap, and would have
+     * no local instant at all on a deleted 23:59:59. */
+    sec = app->last_posix_us / 1000000LL;
+    app->fix_drop_local = eczas_tk_local_for_posix_us(&app->tk,
+                                                      app->last_posix_us + APP_HOLDOVER_US)
+        + leap_shift_us(app, sec);
     app->have_fix_drop = 1;
 }
 
@@ -322,11 +354,31 @@ static void push_fit(eczas_app_t *app, int64_t fit_local, int64_t posix_us)
 
 static int64_t fit_local_of(const eczas_app_t *app, int64_t corrected, int64_t unix_sec)
 {
-    if (app->leap_insert && unix_sec >= app->leap_posix)
-        return corrected - 1000000LL;
-    if (app->leap_delete && unix_sec >= app->leap_posix)
-        return corrected + 1000000LL;
-    return corrected;
+    return corrected - leap_shift_us(app, unix_sec);
+}
+
+/* A passed leap is retired once the transmitter has cleared LS and every
+ * point the fit uses is from after it. Moving tk's local axis by the
+ * leap shift turns "fit local + shift" into plain local for all post-leap
+ * instants, so local_of_unix, eczas_app_posix_us, the sanity model and
+ * any running slew read exactly what they read before, and a later
+ * announcement can be adopted without a reboot.
+ */
+static void retire_leap(eczas_app_t *app, const eczas_time_fields_t *f)
+{
+    if (!app->leap_passed || f->ls)
+        return;
+    if (eczas_tk_window_oldest_posix_us(&app->tk) < app->leap_posix * 1000000LL)
+        return;
+    eczas_tk_shift_local(&app->tk, leap_shift_us(app, app->leap_posix));
+    /* A pre-leap reject would need the leap offset to pair. */
+    if (app->reject.valid && app->reject.unix_sec < app->leap_posix)
+        app->reject.valid = 0;
+    app->leap_insert = 0;
+    app->leap_delete = 0;
+    app->leap_passed = 0;
+    app->leap_evt_sent = 0;
+    app->leap_posix = 0;
 }
 
 static void adopt_leap(eczas_app_t *app, const eczas_time_fields_t *f, int64_t unix_sec)
@@ -491,6 +543,7 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
         cur.fit_local_us = fit_local_of(app, corrected, unix_sec);
         lock_points(app, &app->pending, &cur, now);
         adopt_leap(app, &fields, unix_sec);
+        retire_leap(app, &fields);
         app->pending.valid = 0;
         plan_pulse(app, now);
         return;
@@ -523,6 +576,7 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
             if (stepped > 0)
                 evt(app, "STEP");
             adopt_leap(app, &fields, unix_sec);
+            retire_leap(app, &fields);
             note_accept(app, posix_us);
             arm_led1_at_next_edge(app, now);
             return;
@@ -537,6 +591,7 @@ void eczas_app_on_frame(void *user, const eczas_demod_frame_t *frame)
             cur.fit_local_us = fit_local_of(app, corrected, unix_sec);
             lock_points(app, &app->reject, &cur, now);
             adopt_leap(app, &fields, unix_sec);
+            retire_leap(app, &fields);
             app->reject.valid = 0;
             plan_pulse(app, now);
             return;
@@ -611,11 +666,23 @@ static void emit_pulse(eczas_app_t *app)
 
     app->emit_unix = app->pulse_unix;
     if (leap && !app->leap_evt_sent) {
-        evt(app, app->leap_delete ? "LEAP delete" : "LEAP insert");
+        evt(app, "LEAP insert");
         app->leap_evt_sent = 1;
     }
     if (leap)
         app->leap_passed = 1;
+    /* A deletion has no 23:59:60 pulse: it is the first pulse at or after
+     * midnight, one second after 23:59:58. The 00:00:00 frame may already
+     * have marked it passed if it was handled before this edge. */
+    if (app->leap_delete && app->pulse_unix >= app->leap_posix) {
+        if (!app->leap_evt_sent) {
+            evt(app, "LEAP delete");
+            app->leap_evt_sent = 1;
+        }
+        app->leap_passed = 1;
+    }
+    app->sent_pulse_local = app->pulse_local;
+    app->have_sent_pulse = 1;
 
     if (app->hal.pps_schedule)
         app->hal.pps_schedule(app->hal.ctx, app->pulse_local, APP_PPS_WIDTH_US);

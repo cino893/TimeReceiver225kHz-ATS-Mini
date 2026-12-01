@@ -99,11 +99,23 @@ static void copy_model_to_out(eczas_tk_t *tk)
     tk->slew_full = 0.0;
 }
 
+/* Caller guarantees n > 0. */
+static int64_t newest_local(const eczas_tk_t *tk)
+{
+    int64_t newest = tk->pt[0].local_us;
+    int i;
+
+    for (i = 1; i < tk->n; i++) {
+        if (tk->pt[i].local_us > newest)
+            newest = tk->pt[i].local_us;
+    }
+    return newest;
+}
+
 static int fit(eczas_tk_t *tk)
 {
     int i;
-    int used = 0;
-    int64_t newest = 0;
+    int64_t newest;
     int64_t oldest_ok;
     double sw = 0.0, sx = 0.0, sy = 0.0;
     double mx, my, sxx = 0.0, sxy = 0.0;
@@ -114,11 +126,7 @@ static int fit(eczas_tk_t *tk)
     if (tk->n <= 0)
         return -1;
 
-    for (i = 0; i < tk->n; i++) {
-        if (tk->pt[i].local_us > newest || used == 0)
-            newest = tk->pt[i].local_us;
-        used = 1;
-    }
+    newest = newest_local(tk);
     oldest_ok = newest - TK_WINDOW_US;
     sw = 0.0;
     for (i = 0; i < tk->n; i++) {
@@ -212,6 +220,38 @@ int eczas_tk_apply(eczas_tk_t *tk, int64_t now_local, int force_step, int64_t *e
 int eczas_tk_have(const eczas_tk_t *tk)
 {
     return tk->out_have;
+}
+
+int64_t eczas_tk_window_oldest_posix_us(const eczas_tk_t *tk)
+{
+    int64_t oldest_ok;
+    int64_t best = INT64_MAX;
+    int i;
+
+    if (tk->n <= 0)
+        return INT64_MIN;
+    oldest_ok = newest_local(tk) - TK_WINDOW_US;
+    for (i = 0; i < tk->n; i++) {
+        if (tk->pt[i].local_us >= oldest_ok && tk->pt[i].posix_us < best)
+            best = tk->pt[i].posix_us;
+    }
+    return best;
+}
+
+void eczas_tk_shift_local(eczas_tk_t *tk, int64_t delta_us)
+{
+    int i;
+
+    /* Every local reference moves; every double (slopes, POSIX at the
+     * references, slew size) stays. applied_at, model_at and slew_add only
+     * ever see differences of these locals, so they are bit-identical at
+     * L + delta_us after the move to what they were at L before it. */
+    for (i = 0; i < tk->n; i++)
+        tk->pt[i].local_us += delta_us;
+    tk->model_ref_local += delta_us;
+    tk->out_ref_local += delta_us;
+    tk->slew_from += delta_us;
+    tk->slew_end += delta_us;
 }
 
 int64_t eczas_tk_model_posix_us(const eczas_tk_t *tk, int64_t local_us)

@@ -58,4 +58,16 @@ int64_t eczas_tk_model_posix_us(const eczas_tk_t *tk, int64_t local_us);
 int64_t eczas_tk_applied_posix_us(const eczas_tk_t *tk, int64_t local_us);
 int64_t eczas_tk_local_for_posix_us(const eczas_tk_t *tk, int64_t posix_us);
 
+/* Oldest POSIX among the points the fit uses (local within two hours of
+ * the newest point). INT64_MIN if there are no points.
+ */
+int64_t eczas_tk_window_oldest_posix_us(const eczas_tk_t *tk);
+
+/* Relabel the local axis by delta_us: points, both lines and a running
+ * slew move together. Afterwards the model and applied clocks at
+ * L + delta_us read exactly what they read at L before, and
+ * local_for_posix returns delta_us more.
+ */
+void eczas_tk_shift_local(eczas_tk_t *tk, int64_t delta_us);
+
 #endif

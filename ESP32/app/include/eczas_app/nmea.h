@@ -14,7 +14,9 @@
  *
  * leap60 formats 23:59:60 on the civil date of unix_sec (pass the POSIX
  * second 23:59:59). Position defaults to the Warsaw vector; pass NULL
- * hem/lat to keep that default.
+ * hem/lat to keep that default. A coordinate that is not digits with at
+ * most one '.' (15 characters max), or a hemisphere other than N/S and
+ * E/W, also falls back to the default so it cannot add an NMEA field.
  */
 
 enum {
