@@ -1,0 +1,802 @@
+import { parseSerialLine, buildDemoFrameHex } from './parser.js';
+import { createAudioMonitor } from './audio_denoiser.js';
+
+const I18N = {
+  pl: {
+    brand_sub: 'Odbiornik czasu atomowego (Solec Kujawski) • Seeed Studio XIAO ESP32-S3',
+    nav_releases: 'Wydania',
+    flash_eyebrow: 'Krok 1 • Bez instalacji narzędzi',
+    flash_title: 'Wgraj firmware na XIAO ESP32-S3 (1 klik)',
+    flash_step1: 'Podłącz <strong>Seeed Studio XIAO ESP32-S3</strong> kablem USB-C (z transmisją danych) do komputera.',
+    flash_step2: 'Kliknij <strong>„Wgraj firmware”</strong> i wybierz port <code>USB JTAG/serial debug unit</code>.',
+    flash_step3: 'Po wgraniu przewiń niżej i kliknij <strong>„Połącz z XIAO”</strong>, aby zobaczyć zegar i wskaźnik anteny na żywo.',
+    flash_btn: 'Wgraj firmware (1 klik)',
+    flash_unsupported: 'Twoja przeglądarka nie obsługuje Web Serial (użyj Chrome, Edge, Opera lub Brave albo skryptu CLI poniżej).',
+    flash_not_allowed: 'Wgrywanie przez przeglądarkę wymaga połączenia HTTPS (lub localhost).',
+    flash_dl_bin: 'Pobierz .bin (GitHub Releases)',
+    fallback_title: 'Brak obsługi Web Serial w tej przeglądarce (np. Firefox / Safari)',
+    fallback_desc: 'Otwórz tę stronę w Chrome/Edge lub wgraj ten sam plik jednym poleceniem z terminala:',
+    flash_boot_tip: 'Wskazówka: gdyby port nie reagował, przytrzymaj przycisk <strong>BOOT (B)</strong> na XIAO, wciśnij i puść <strong>RESET (R)</strong>, a następnie puść <strong>BOOT</strong>.',
+    mon_eyebrow: 'Krok 2 • Podgląd na żywo przez USB-C (115200 baud)',
+    mon_title: 'Monitor na żywo i zegar e-Czas 225 kHz',
+    mon_connect: 'Połącz z XIAO (115200)',
+    mon_disconnect: 'Rozłącz',
+    mon_demo: 'Tryb Demo (symulacja)',
+    mon_demo_stop: 'Zatrzymaj Demo',
+    conn_disconnected: 'Rozłączono',
+    conn_connected: 'Połączono (USB)',
+    conn_demo: 'Tryb Demo',
+    clock_local_label: 'Czas lokalny (Polska)',
+    clock_waiting: 'Oczekiwanie na sygnał 225 kHz…',
+    clock_utc: 'UTC:',
+    clock_age: 'Wiek ramki:',
+    leds_title: 'Diody statusowe (płytka MAIN)',
+    led_frm_desc: 'Ramka (D1)',
+    led_dcd_desc: 'Nośna (D2)',
+    led_fix_desc: 'Zegar OK (D3)',
+    led_pps_desc: 'Impuls 1 Hz (D4)',
+    sig_title: 'Jakość sygnału 225 kHz (strojenie pręta ferrytowego)',
+    sig_hint: 'Obracaj antenę ferrytową na biurku (prostopadle do kierunku na Solec Kujawski), aby uzyskać maksymalny CNR i jak najmniejszy szum fazy.',
+    sig_none: 'Brak danych',
+    sig_weak: 'Słaby — obróć antenę',
+    sig_fair: 'Dostateczny',
+    sig_good: 'Dobry',
+    sig_great: 'Świetny',
+    met_phase: 'Szum fazy RMS',
+    met_fif: 'Częstotliwość IF (cel 988,70 Hz)',
+    met_adc: 'Poziom ADC (RMS / zakres)',
+    met_last_frm: 'Ostatnia ramka (status / RS / D)',
+    prog_title: 'Postęp minuty i ramek e-CzasPL (0–59 s, ramka co 3 s)',
+    audio_eyebrow: 'Przetwarzanie w przeglądarce • 0% obciążenia ESP32',
+    audio_title: 'Odsłuch i odszumianie audio (Web Audio — eksperymentalne)',
+    audio_demo_start: 'Testuj odsłuch (Demo szumu 225 kHz)',
+    audio_demo_stop: 'Zatrzymaj test odsłuchu',
+    sw_dsp_label: 'Odszumianie DSP (DNR: filtr pasmowy mowy + Auto-Notch + redukcja szumu)',
+    sw_dsp_sub: 'Filtr 300–3100 Hz, automatyczne wycinanie brumu 100 Hz, gwizdu 989 Hz i pisku przetwornicy 4,2 kHz.',
+    sw_ai_label: 'Odszumianie AI mowy (eksperymentalne, po stronie przeglądarki — 0% obciążenia ESP32)',
+    sw_ai_sub: 'Widmowa bramka aktywności mowy i tłumienie szumu tła między sylabami w Web Audio API.',
+    audio_honest_note: '<strong>Uczciwa uwaga:</strong> Oba filtry działają w 100% lokalnie w przeglądarce (0% obciążenia procesora XIAO ESP32-S3, zero ryzyka dla pętli fazy i dokładności zegara 225 kHz). Odszumianie AI mowy jest zoptymalizowane pod głos lektora i może tłumić muzykę. Obecny firmware Rev 2.x pracuje w wąskopasmowym trybie IF = 989 Hz dla maksymalnej dokładności czasu — pełny jednoczesny odsłuch AM Polskiego Radia Jedynka jest planowany w przyszłym trybie szerokopasmowym IF = 10 kHz.',
+    state_off: 'WYŁ',
+    state_on: 'WŁ',
+    chain_bypass: 'Tor: Surowy (bypass)',
+    chain_dsp: 'Tor: DSP (DNR)',
+    chain_ai: 'Tor: AI mowy',
+    chain_both: 'Tor: DSP + AI mowy',
+    log_all: 'Wszystkie',
+    log_autoscroll: 'Autoprzewijanie',
+    log_pause: 'Pauza',
+    log_resume: 'Wznów',
+    log_copy: 'Kopiuj',
+    log_copied: 'Skopiowano!',
+    log_clear: 'Wyczyść',
+    hw_eyebrow: 'Sprzęt Rev 2.1 • Gotowe PCBA JLCPCB (0 elementów SMD do lutowania w domu)',
+    hw_title: 'Domowy montaż w 4 prostych krokach',
+    hw_docs_link: 'Pełna instrukcja JLCPCB i BOM',
+    step1_t: 'Cewka L1',
+    step1_d: 'Przylutuj 2 wyprowadzenia anteny ferrytowej (~1,5 mH z modułu DCF77) do padów <code>L1</code> na płytce <code>HEAD</code>. Trymer <code>CT1</code> nie jest wymagany (DNP).',
+    step2_t: 'Kabelek 3-pin HEAD↔MAIN',
+    step2_d: 'Połącz złącza <code>J1</code> ↔ <code>J2</code> kablem 3-żyłowym w ekranie (0,5–2 m: <code>+5V_HEAD</code>, sygnał, <code>GND</code>), aby odsunąć antenę od zakłóceń komputera.',
+    step3_t: 'XIAO ESP32-S3',
+    step3_d: 'Wlutuj 2 listwy żeńskie 1×7 w miejsce <code>U5</code> na płytce <code>MAIN</code> i wepnij moduł <strong>Seeed Studio XIAO ESP32-S3</strong> portem USB-C w stronę górnej krawędzi.',
+    step4_t: 'USB-C + 1 klik',
+    step4_d: 'Podłącz przewód USB-C do komputera, kliknij <strong>„Wgraj firmware (1 klik)”</strong> u góry strony i obróć pręt ferrytowy na najlepszy CNR.',
+    head_cap: 'Antena ferrytowa L1 + wtórnik JFET (9 SMD JLCPCB)',
+    main_cap: 'Odbiornik RF/IF + 4 LED + XIAO ESP32-S3 (47 SMD JLCPCB)',
+    dl_head_zip: 'Pobierz pakiet HEAD (JLCPCB PCBA)',
+    dl_main_zip: 'Pobierz pakiet MAIN (JLCPCB PCBA)',
+    dl_fw_bin: 'Pobierz firmware (.bin)',
+    footer_left: 'Odbiornik czasu e-CzasPL 225 kHz (PCSK-225, GUM / Solec Kujawski) • Open Source',
+    tz_winter: 'CET (zimowy UTC+1)',
+    tz_summer: 'CEST (letni UTC+2)',
+    clip_warn: 'PRZESTEROWANIE!',
+  },
+  en: {
+    brand_sub: 'Atomic Time Receiver (225 kHz Solec Kujawski) • Seeed Studio XIAO ESP32-S3',
+    nav_releases: 'Releases',
+    flash_eyebrow: 'Step 1 • Zero-install browser flashing',
+    flash_title: 'Flash XIAO ESP32-S3 firmware (1 click)',
+    flash_step1: 'Connect <strong>Seeed Studio XIAO ESP32-S3</strong> via a data-capable USB-C cable.',
+    flash_step2: 'Click <strong>“Flash firmware”</strong> and select <code>USB JTAG/serial debug unit</code>.',
+    flash_step3: 'After flashing, click <strong>“Connect XIAO”</strong> below to watch the live atomic clock and signal meter.',
+    flash_btn: 'Flash firmware (1 click)',
+    flash_unsupported: 'Your browser does not support Web Serial (use Chrome, Edge, Opera, or Brave, or the CLI scripts below).',
+    flash_not_allowed: 'Browser flashing requires HTTPS (or localhost).',
+    flash_dl_bin: 'Download .bin (GitHub Releases)',
+    fallback_title: 'Web Serial is unavailable in this browser (e.g. Firefox / Safari)',
+    fallback_desc: 'Open this page in Chrome/Edge, or flash the exact same merged image with one CLI command:',
+    flash_boot_tip: 'Tip: if the port does not respond, hold <strong>BOOT (B)</strong> on XIAO, press & release <strong>RESET (R)</strong>, then release <strong>BOOT</strong>.',
+    mon_eyebrow: 'Step 2 • Live USB-C diagnostics (115200 baud)',
+    mon_title: 'Live Web Serial Monitor & e-Czas 225 kHz Clock',
+    mon_connect: 'Connect XIAO (115200)',
+    mon_disconnect: 'Disconnect',
+    mon_demo: 'Demo Mode (simulation)',
+    mon_demo_stop: 'Stop Demo',
+    conn_disconnected: 'Disconnected',
+    conn_connected: 'Connected (USB)',
+    conn_demo: 'Demo Mode',
+    clock_local_label: 'Local time (Poland)',
+    clock_waiting: 'Waiting for 225 kHz signal…',
+    clock_utc: 'UTC:',
+    clock_age: 'Frame age:',
+    leds_title: 'Status LEDs (MAIN board)',
+    led_frm_desc: 'Frame (D1)',
+    led_dcd_desc: 'Carrier (D2)',
+    led_fix_desc: 'Time Lock (D3)',
+    led_pps_desc: '1 Hz Pulse (D4)',
+    sig_title: '225 kHz Signal Quality (ferrite rod alignment)',
+    sig_hint: 'Rotate the ferrite rod on your desk (perpendicular to Solec Kujawski) to maximize CNR and minimize phase noise.',
+    sig_none: 'No data',
+    sig_weak: 'Weak — rotate antenna',
+    sig_fair: 'Fair',
+    sig_good: 'Good',
+    sig_great: 'Excellent',
+    met_phase: 'Phase RMS noise',
+    met_fif: 'IF frequency (target 988.70 Hz)',
+    met_adc: 'ADC level (RMS / min..max)',
+    met_last_frm: 'Last frame (status / RS / D)',
+    prog_title: 'Minute & e-CzasPL frame progress (0–59 s, 1 frame every 3 s)',
+    audio_eyebrow: 'Browser-side processing • 0% ESP32 CPU load',
+    audio_title: 'Audio Monitoring & Denoising (Web Audio — experimental)',
+    audio_demo_start: 'Test audio (225 kHz noise demo)',
+    audio_demo_stop: 'Stop audio test',
+    sw_dsp_label: 'DSP Denoising (DNR: speech bandpass + Auto-Notch + noise reduction)',
+    sw_dsp_sub: '300–3100 Hz speech bandpass plus auto-notch for 100 Hz hum, 989 Hz IF whistle, and 4.2 kHz PSU whine.',
+    sw_ai_label: 'AI Speech Denoising (experimental, browser-side — 0% ESP32 load)',
+    sw_ai_sub: 'Spectral voice-activity gate attenuating inter-syllable hiss in Web Audio API.',
+    audio_honest_note: '<strong>Honest note:</strong> Both filters run 100% in your browser (0% CPU load on XIAO ESP32-S3, zero risk to 225 kHz atomic-clock phase lock). AI speech denoising targets spoken voice and may attenuate music. Current Rev 2.x firmware runs narrowband IF = 989 Hz for maximum timing accuracy — simultaneous Polskie Radio Jedynka AM audio streaming is planned for a future wideband IF = 10 kHz mode.',
+    state_off: 'OFF',
+    state_on: 'ON',
+    chain_bypass: 'Chain: Raw (bypass)',
+    chain_dsp: 'Chain: DSP (DNR)',
+    chain_ai: 'Chain: AI Speech',
+    chain_both: 'Chain: DSP + AI Speech',
+    log_all: 'All',
+    log_autoscroll: 'Autoscroll',
+    log_pause: 'Pause',
+    log_resume: 'Resume',
+    log_copy: 'Copy',
+    log_copied: 'Copied!',
+    log_clear: 'Clear',
+    hw_eyebrow: 'Rev 2.1 Hardware • Turnkey JLCPCB PCBA (0 SMD parts to solder at home)',
+    hw_title: '4-step home assembly',
+    hw_docs_link: 'Full JLCPCB guide & BOM',
+    step1_t: 'L1 Ferrite Coil',
+    step1_d: 'Solder the 2 leads of the ~1.5 mH ferrite rod coil (e.g. from a DCF77 module) to <code>L1</code> on <code>HEAD</code>. Trimmer <code>CT1</code> is optional (DNP).',
+    step2_t: '3-pin HEAD↔MAIN Cable',
+    step2_d: 'Connect <code>J1</code> ↔ <code>J2</code> with a shielded 3-wire cable (0.5–2 m: <code>+5V_HEAD</code>, signal, <code>GND</code>) to keep the antenna away from PC noise.',
+    step3_t: 'XIAO ESP32-S3',
+    step3_d: 'Solder two 1×7 female headers into <code>U5</code> on <code>MAIN</code> and plug in <strong>Seeed Studio XIAO ESP32-S3</strong> with USB-C facing the top edge.',
+    step4_t: 'USB-C + 1 click',
+    step4_d: 'Plug in USB-C, click <strong>“Flash firmware (1 click)”</strong> at the top, and rotate the ferrite rod for peak CNR.',
+    head_cap: 'L1 ferrite tank + JFET follower (9 JLCPCB SMDs)',
+    main_cap: 'RF/IF frontend + 4 LEDs + XIAO ESP32-S3 (47 JLCPCB SMDs)',
+    dl_head_zip: 'Download HEAD bundle (JLCPCB PCBA)',
+    dl_main_zip: 'Download MAIN bundle (JLCPCB PCBA)',
+    dl_fw_bin: 'Download firmware (.bin)',
+    footer_left: 'e-CzasPL 225 kHz Time Receiver (PCSK-225, GUM / Solec Kujawski) • Open Source',
+    tz_winter: 'CET (winter UTC+1)',
+    tz_summer: 'CEST (summer UTC+2)',
+    clip_warn: 'CLIPPING!',
+  },
+};
+
+const MAX_LOG_ENTRIES = 500;
+
+const state = {
+  lang: localStorage.getItem('eczas_lang') === 'en' ? 'en' : 'pl',
+  serialPort: null,
+  serialReader: null,
+  serialClosing: false,
+  demoTimer: null,
+  demoTick: 0,
+  logPaused: false,
+  logFilter: 'all',
+  logs: [],
+  counts: { ok: 0, rs: 0, bad: 0 },
+  lastUtcMs: null,
+  lastTzHours: null,
+  lastFlags: { tzc: 0, ls: 0, lss: 0 },
+  lastFix: false,
+  ledTimers: { frm: null, pps: null },
+};
+
+const $ = (id) => document.getElementById(id);
+
+function t(key) {
+  return (I18N[state.lang] && I18N[state.lang][key]) || I18N.pl[key] || key;
+}
+
+function applyTranslations() {
+  document.documentElement.lang = state.lang;
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const key = el.getAttribute('data-i18n');
+    const val = t(key);
+    if (val.includes('<')) {
+      el.innerHTML = val;
+    } else {
+      el.textContent = val;
+    }
+  });
+  updateConnectionUi();
+  updateAudioUi();
+  $('btn-log-pause').textContent = state.logPaused ? t('log_resume') : t('log_pause');
+  if (state.lastUtcMs !== null) {
+    renderClock(state.lastUtcMs);
+  }
+}
+
+function initMinuteSlots() {
+  const host = $('minute-slots');
+  host.innerHTML = '';
+  for (let i = 0; i < 20; i += 1) {
+    const slot = document.createElement('div');
+    slot.className = 'minute-slot';
+    host.appendChild(slot);
+  }
+}
+
+function initImageFallbacks() {
+  document.querySelectorAll('img[data-fallback]').forEach((img) => {
+    img.addEventListener('error', () => {
+      const fb = img.getAttribute('data-fallback');
+      if (fb && img.src !== fb) {
+        img.src = fb;
+      }
+    });
+  });
+}
+
+async function loadManifestVersion() {
+  try {
+    const res = await fetch('./manifest.json', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.version) {
+      $('fw-version-pill').textContent = `firmware: ${data.version}`;
+    }
+  } catch {
+    // Lokalny podgląd file:// lub brak manifestu
+  }
+}
+
+function setLed(id, on) {
+  const el = $(id);
+  if (!el) return;
+  el.classList.toggle('on', Boolean(on));
+}
+
+function pulseLed(key, id, durationMs) {
+  setLed(id, true);
+  if (state.ledTimers[key]) {
+    window.clearTimeout(state.ledTimers[key]);
+  }
+  state.ledTimers[key] = window.setTimeout(() => {
+    setLed(id, false);
+    state.ledTimers[key] = null;
+  }, durationMs);
+}
+
+function renderClock(utcMs, leap60 = false) {
+  state.lastUtcMs = utcMs;
+  const date = new Date(utcMs);
+
+  // Czas lokalny Polski (Europe/Warsaw)
+  const locale = state.lang === 'pl' ? 'pl-PL' : 'en-GB';
+  const timeFmt = new Intl.DateTimeFormat(locale, {
+    timeZone: 'Europe/Warsaw',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+  const dateFmt = new Intl.DateTimeFormat(locale, {
+    timeZone: 'Europe/Warsaw',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  let localStr = timeFmt.format(date);
+  if (leap60) {
+    localStr = localStr.replace(/:\d{2}$/, ':60');
+  }
+  $('clock-local').textContent = localStr;
+  const dateStr = dateFmt.format(date);
+  $('clock-date').textContent = dateStr.charAt(0).toUpperCase() + dateStr.slice(1);
+
+  const p2 = (v) => String(v).padStart(2, '0');
+  const secVal = leap60 ? 60 : date.getUTCSeconds();
+  $('clock-utc').textContent =
+    `${date.getUTCFullYear()}-${p2(date.getUTCMonth() + 1)}-${p2(date.getUTCDate())} ` +
+    `${p2(date.getUTCHours())}:${p2(date.getUTCMinutes())}:${p2(secVal)}`;
+
+  // Strefa czasowa z pola TZ ramki e-CzasPL albo z Europe/Warsaw
+  let tzHours = state.lastTzHours;
+  if (tzHours === null) {
+    const tzName = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Warsaw',
+      timeZoneName: 'shortOffset',
+    })
+      .formatToParts(date)
+      .find((p) => p.type === 'timeZoneName')?.value || 'GMT+1';
+    tzHours = tzName.includes('+2') ? 2 : 1;
+  }
+  const tzBadge = $('tz-badge');
+  tzBadge.textContent = tzHours === 2 ? t('tz_summer') : t('tz_winter');
+  tzBadge.className = 'pill pill-accent';
+
+  // Pasek postępu minuty (0..59 s)
+  const sec = date.getUTCSeconds();
+  const pct = ((sec + 1) / 60) * 100;
+  $('minute-bar').style.width = `${pct.toFixed(1)}%`;
+  const slotIdx = Math.floor(sec / 3) + 1;
+  $('minute-sec-label').textContent = `${p2(sec)} / 60 s (slot ${slotIdx}/20)`;
+
+  // Flagi TZC / LS z ramki
+  const flagParts = [];
+  if (state.lastFlags.tzc) flagParts.push('TZC (zmiana czasu)');
+  if (state.lastFlags.ls) flagParts.push(state.lastFlags.lss ? 'LS (-1s)' : 'LS (+1s)');
+  const flagEl = $('clock-flags');
+  if (flagParts.length > 0) {
+    flagEl.textContent = flagParts.join(' • ');
+    flagEl.classList.remove('hidden');
+  } else {
+    flagEl.classList.add('hidden');
+  }
+}
+
+function renderCnr(cnrDb) {
+  const clamped = Math.max(0, Math.min(40, cnrDb));
+  $('cnr-value').textContent = `${cnrDb.toFixed(1)} dB`;
+  $('cnr-bar').style.width = `${(clamped / 40) * 100}%`;
+
+  const badge = $('cnr-quality');
+  if (cnrDb < 10) {
+    badge.textContent = t('sig_weak');
+    badge.className = 'pill pill-bad';
+  } else if (cnrDb < 18) {
+    badge.textContent = t('sig_fair');
+    badge.className = 'pill pill-warn';
+  } else if (cnrDb < 26) {
+    badge.textContent = t('sig_good');
+    badge.className = 'pill pill-ok';
+  } else {
+    badge.textContent = t('sig_great');
+    badge.className = 'pill pill-ok';
+  }
+}
+
+function renderFrameCounters() {
+  const { ok, rs, bad } = state.counts;
+  $('frame-counter').textContent =
+    state.lang === 'pl'
+      ? `OK: ${ok} • RS: ${rs} • Błędy: ${bad}`
+      : `OK: ${ok} • RS: ${rs} • Err: ${bad}`;
+}
+
+function appendLog(entry) {
+  state.logs.push(entry);
+  if (state.logs.length > MAX_LOG_ENTRIES) {
+    state.logs.shift();
+  }
+  if (!state.logPaused) {
+    renderLogLineIfMatches(entry);
+  }
+}
+
+function entryMatchesFilter(entry) {
+  if (state.logFilter === 'all') return true;
+  if (state.logFilter === 'sts') return entry.type === 'STS';
+  if (state.logFilter === 'frm_evt') {
+    return entry.type === 'FRM' || entry.type === 'EVT' || entry.type === 'NMEA_RMC' || entry.type === 'NMEA_ZDA';
+  }
+  return true;
+}
+
+function cssClassForEntry(entry) {
+  if (entry.type === 'STS') return 'log-sts';
+  if (entry.type === 'FRM') return entry.accepted ? 'log-frm-ok' : 'log-frm-bad';
+  if (entry.type === 'EVT') return entry.kind === 'warn' ? 'log-evt-warn' : 'log-evt';
+  if (entry.type === 'NMEA_RMC' || entry.type === 'NMEA_ZDA') return 'log-nmea';
+  return 'log-esp';
+}
+
+function renderLogLineIfMatches(entry) {
+  if (!entryMatchesFilter(entry)) return;
+  const term = $('serial-log');
+  const span = document.createElement('span');
+  span.className = `log-line ${cssClassForEntry(entry)}`;
+  span.textContent = `${entry.raw}\n`;
+  term.appendChild(span);
+  while (term.childNodes.length > MAX_LOG_ENTRIES) {
+    term.removeChild(term.firstChild);
+  }
+  if ($('chk-autoscroll').checked) {
+    term.scrollTop = term.scrollHeight;
+  }
+}
+
+function rerenderAllLogs() {
+  const term = $('serial-log');
+  term.innerHTML = '';
+  for (const entry of state.logs) {
+    renderLogLineIfMatches(entry);
+  }
+}
+
+function handleParsedLine(parsed) {
+  if (!parsed) return;
+  appendLog(parsed);
+
+  if (parsed.type === 'STS') {
+    state.lastFix = parsed.fix;
+    setLed('led-fix', parsed.fix);
+    // DCD na 1 Hz statystykach: obecność czystej nośnej w pasmie IF
+    const carrierPresent =
+      parsed.cnrDb >= 10 && parsed.phaseRmsDeg < 45 && Math.abs(parsed.fIfHz - 988.7) < 40;
+    setLed('led-dcd', carrierPresent);
+    pulseLed('pps', 'led-pps', 120);
+
+    if (parsed.utcMs !== null) {
+      renderClock(parsed.utcMs);
+    }
+    $('clock-age').textContent = parsed.ageSec === null ? '—' : `${parsed.ageSec} s`;
+
+    renderCnr(parsed.cnrDb);
+    $('met-phase').textContent = `${parsed.phaseRmsDeg.toFixed(1)} °`;
+    $('met-fif').textContent = `${parsed.fIfHz.toFixed(2)} Hz`;
+
+    const clipped = parsed.adcMin <= 20 || parsed.adcMax >= 4075;
+    $('met-adc').textContent =
+      `${parsed.adcRms.toFixed(1)} (${parsed.adcMin}..${parsed.adcMax})` +
+      (clipped ? ` ${t('clip_warn')}` : '');
+    return;
+  }
+
+  if (parsed.type === 'FRM') {
+    if (parsed.accepted) {
+      pulseLed('frm', 'led-frm', 500);
+      setLed('led-dcd', true);
+      if (parsed.status === 'OK') state.counts.ok += 1;
+      else state.counts.rs += 1;
+      if (parsed.fields) {
+        if (parsed.fields.tz === 1 || parsed.fields.tz === 2) {
+          state.lastTzHours = parsed.fields.tz;
+        }
+        state.lastFlags = {
+          tzc: parsed.fields.tzc,
+          ls: parsed.fields.ls,
+          lss: parsed.fields.lss,
+        };
+      }
+      if (parsed.utcMs !== null) {
+        renderClock(parsed.utcMs);
+      }
+    } else if (parsed.status !== 'OTHER1F') {
+      state.counts.bad += 1;
+    }
+    renderFrameCounters();
+    const rsTxt = parsed.rsNerr >= 0 ? `RS:${parsed.rsNerr}` : 'RS:fail';
+    $('met-last-frm').textContent = `${parsed.status} • ${rsTxt} • D:${parsed.dDeg.toFixed(1)}° (${parsed.detector})`;
+    return;
+  }
+
+  if (parsed.type === 'EVT') {
+    if (parsed.kind === 'fix_on') {
+      state.lastFix = true;
+      setLed('led-fix', true);
+    } else if (parsed.kind === 'fix_off') {
+      state.lastFix = false;
+      setLed('led-fix', false);
+    }
+    return;
+  }
+
+  if (parsed.type === 'NMEA_RMC' || parsed.type === 'NMEA_ZDA') {
+    pulseLed('pps', 'led-pps', 120);
+    if (parsed.type === 'NMEA_RMC') {
+      state.lastFix = parsed.valid;
+      setLed('led-fix', parsed.valid);
+    }
+    if (parsed.utcMs !== null) {
+      renderClock(parsed.utcMs, parsed.leap60);
+    }
+  }
+}
+
+function updateConnectionUi() {
+  const badge = $('conn-badge');
+  const btnConnect = $('btn-connect');
+  const btnDemo = $('btn-demo');
+
+  if (state.serialPort) {
+    badge.textContent = t('conn_connected');
+    badge.className = 'pill pill-ok';
+    btnConnect.textContent = t('mon_disconnect');
+  } else if (state.demoTimer !== null) {
+    badge.textContent = t('conn_demo');
+    badge.className = 'pill pill-accent';
+    btnConnect.textContent = t('mon_connect');
+  } else {
+    badge.textContent = t('conn_disconnected');
+    badge.className = 'pill pill-muted';
+    btnConnect.textContent = t('mon_connect');
+  }
+
+  btnDemo.textContent = state.demoTimer !== null ? t('mon_demo_stop') : t('mon_demo');
+}
+
+async function disconnectSerial() {
+  state.serialClosing = true;
+  try {
+    if (state.serialReader) {
+      await state.serialReader.cancel();
+      state.serialReader.releaseLock();
+      state.serialReader = null;
+    }
+    if (state.serialPort) {
+      await state.serialPort.close();
+      state.serialPort = null;
+    }
+  } catch {
+    state.serialReader = null;
+    state.serialPort = null;
+  } finally {
+    state.serialClosing = false;
+    updateConnectionUi();
+  }
+}
+
+async function connectSerial() {
+  if (!('serial' in navigator)) {
+    $('no-webserial-box').classList.remove('hidden');
+    return;
+  }
+  stopDemo();
+
+  try {
+    const port = await navigator.serial.requestPort();
+    await port.open({
+      baudRate: 115200,
+      dataBits: 8,
+      stopBits: 1,
+      parity: 'none',
+    });
+    state.serialPort = port;
+    updateConnectionUi();
+
+    const decoder = new TextDecoderStream();
+    const pipeDone = port.readable.pipeTo(decoder.writable).catch(() => {});
+    const reader = decoder.readable.getReader();
+    state.serialReader = reader;
+
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) {
+        buffer += value;
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          handleParsedLine(parseSerialLine(line));
+        }
+      }
+    }
+    await pipeDone;
+  } catch (err) {
+    if (!state.serialClosing && err && err.name !== 'NotFoundError') {
+      appendLog({ type: 'EVT', kind: 'warn', raw: `EVT,WebSerial: ${err.message || err}` });
+    }
+  } finally {
+    if (!state.serialClosing) {
+      await disconnectSerial();
+    }
+  }
+}
+
+function stopDemo() {
+  if (state.demoTimer !== null) {
+    window.clearInterval(state.demoTimer);
+    state.demoTimer = null;
+    updateConnectionUi();
+  }
+}
+
+function startDemo() {
+  if (state.serialPort) {
+    disconnectSerial();
+  }
+  state.demoTick = 0;
+  handleParsedLine(parseSerialLine('I (312) eczas: ADC1 ch0 GPIO1 40 kHz frame 400'));
+  handleParsedLine(parseSerialLine('EVT,adc fs 40000.0 Hz'));
+  handleParsedLine(parseSerialLine('EVT,FIX on'));
+
+  const emitDemoSecond = () => {
+    state.demoTick += 1;
+    const nowMs = Math.floor(Date.now() / 1000) * 1000;
+    const iso = new Date(nowMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const sec = new Date(nowMs).getUTCSeconds();
+
+    // Delikatna realistyczna fluktuacja CNR i fazy
+    const cnr = 24.8 + Math.sin(state.demoTick * 0.35) * 2.4;
+    const phase = 5.8 + Math.cos(state.demoTick * 0.4) * 1.1;
+    const fif = 988.70 + Math.sin(state.demoTick * 0.2) * 0.04;
+    const age = sec % 3;
+    const adcRms = 148.5 + Math.sin(state.demoTick * 0.5) * 4.2;
+
+    const stsLine = `STS,${iso},1,${age},1790,2310,${adcRms.toFixed(1)},${fif.toFixed(2)},${cnr.toFixed(1)},${phase.toFixed(1)}`;
+    handleParsedLine(parseSerialLine(stsLine));
+
+    if (age === 0) {
+      const unixSec = Math.floor(nowMs / 1000);
+      const tzName = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/Warsaw',
+        timeZoneName: 'shortOffset',
+      })
+        .formatToParts(new Date(nowMs))
+        .find((p) => p.type === 'timeZoneName')?.value || 'GMT+1';
+      const tz = tzName.includes('+2') ? 2 : 1;
+      const hex = buildDemoFrameHex(unixSec, { tz, ls: 0, lss: 0, tzc: 0, sk: 0 });
+      const rsErr = state.demoTick % 12 === 0 ? 1 : 0;
+      const status = rsErr > 0 ? 'OK_RS' : 'OK';
+      const frmLine = `FRM,${state.demoTick * 1000000},${hex},${status},${rsErr},-22.4,C,${iso}`;
+      handleParsedLine(parseSerialLine(frmLine));
+    }
+  };
+
+  emitDemoSecond();
+  state.demoTimer = window.setInterval(emitDemoSecond, 1000);
+  updateConnectionUi();
+}
+
+// --- Eksperymentalny tor Web Audio (oba przełączniki WYŁ domyślnie) ---
+const audioMonitor = createAudioMonitor({
+  onStateChange: () => updateAudioUi(),
+});
+
+function updateAudioUi() {
+  const { running, dspEnabled, aiEnabled } = audioMonitor.getState();
+
+  const swDsp = $('sw-dsp-dnr');
+  const swAi = $('sw-ai-speech');
+  if (swDsp) swDsp.checked = dspEnabled;
+  if (swAi) swAi.checked = aiEnabled;
+
+  const stDsp = $('sw-dsp-state');
+  const stAi = $('sw-ai-state');
+  if (stDsp) {
+    stDsp.textContent = dspEnabled ? t('state_on') : t('state_off');
+    stDsp.classList.toggle('on', dspEnabled);
+  }
+  if (stAi) {
+    stAi.textContent = aiEnabled ? t('state_on') : t('state_off');
+    stAi.classList.toggle('on', aiEnabled);
+  }
+
+  const pill = $('audio-chain-pill');
+  if (pill) {
+    if (dspEnabled && aiEnabled) {
+      pill.textContent = t('chain_both');
+      pill.className = 'pill pill-ok';
+    } else if (dspEnabled) {
+      pill.textContent = t('chain_dsp');
+      pill.className = 'pill pill-accent';
+    } else if (aiEnabled) {
+      pill.textContent = t('chain_ai');
+      pill.className = 'pill pill-warn';
+    } else {
+      pill.textContent = t('chain_bypass');
+      pill.className = 'pill pill-muted';
+    }
+  }
+
+  const btnAudio = $('btn-audio-demo');
+  if (btnAudio) {
+    btnAudio.textContent = running ? t('audio_demo_stop') : t('audio_demo_start');
+  }
+}
+
+function initEvents() {
+  // Przełącznik języka PL / EN
+  $('lang-toggle').addEventListener('click', () => {
+    state.lang = state.lang === 'pl' ? 'en' : 'pl';
+    localStorage.setItem('eczas_lang', state.lang);
+    applyTranslations();
+    renderFrameCounters();
+  });
+
+  // Web Serial + Demo
+  $('btn-connect').addEventListener('click', () => {
+    if (state.serialPort) {
+      disconnectSerial();
+    } else {
+      connectSerial();
+    }
+  });
+
+  $('btn-demo').addEventListener('click', () => {
+    if (state.demoTimer !== null) {
+      stopDemo();
+    } else {
+      startDemo();
+    }
+  });
+
+  // Filtry i kontrolki logów
+  document.querySelectorAll('[data-log-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.logFilter = btn.getAttribute('data-log-filter') || 'all';
+      document.querySelectorAll('[data-log-filter]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      rerenderAllLogs();
+    });
+  });
+
+  $('btn-log-pause').addEventListener('click', () => {
+    state.logPaused = !state.logPaused;
+    $('btn-log-pause').textContent = state.logPaused ? t('log_resume') : t('log_pause');
+    if (!state.logPaused) {
+      rerenderAllLogs();
+    }
+  });
+
+  $('btn-log-copy').addEventListener('click', async () => {
+    const text = state.logs.map((l) => l.raw).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      const btn = $('btn-log-copy');
+      btn.textContent = t('log_copied');
+      window.setTimeout(() => {
+        btn.textContent = t('log_copy');
+      }, 1500);
+    } catch {
+      // Brak uprawnień schowka
+    }
+  });
+
+  $('btn-log-clear').addEventListener('click', () => {
+    state.logs = [];
+    $('serial-log').innerHTML = '';
+  });
+
+  // Przełączniki audio — ZAWSZE oba WYŁĄCZONE (checked = false) przy załadowaniu strony
+  const swDsp = $('sw-dsp-dnr');
+  const swAi = $('sw-ai-speech');
+  swDsp.checked = false;
+  swAi.checked = false;
+  audioMonitor.setDspEnabled(false);
+  audioMonitor.setAiEnabled(false);
+
+  swDsp.addEventListener('change', () => {
+    audioMonitor.setDspEnabled(swDsp.checked);
+  });
+  swAi.addEventListener('change', () => {
+    audioMonitor.setAiEnabled(swAi.checked);
+  });
+
+  $('btn-audio-demo').addEventListener('click', async () => {
+    if (audioMonitor.getState().running) {
+      await audioMonitor.stopDemo();
+    } else {
+      try {
+        await audioMonitor.startDemo();
+      } catch (err) {
+        appendLog({ type: 'EVT', kind: 'warn', raw: `EVT,WebAudio: ${err.message || err}` });
+      }
+    }
+  });
+}
+
+// Start
+if (!('serial' in navigator)) {
+  $('no-webserial-box').classList.remove('hidden');
+}
+initMinuteSlots();
+initImageFallbacks();
+initEvents();
+applyTranslations();
+renderFrameCounters();
+loadManifestVersion();

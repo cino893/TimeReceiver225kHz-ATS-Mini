@@ -1,0 +1,122 @@
+name: Deploy Web Flasher to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'ESP32/firmware/**'
+      - 'ESP32/core/**'
+      - 'ESP32/app/**'
+      - 'site/**'
+      - 'ESP32/hardware/**/eczas_*_top.png'
+      - '.github/workflows/pages.yml'
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build firmware and assemble static Pages site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('ESP32/firmware/platformio.ini', 'ESP32/firmware/sdkconfig.defaults') }}
+          restore-keys: |
+            pio-
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Build Seeed Studio XIAO ESP32-S3 firmware
+        working-directory: ESP32/firmware
+        run: pio run -e seeed_xiao_esp32s3
+
+      - name: Merge and validate ESP32-S3 firmware binary
+        run: |
+          python3 ESP32/firmware/scripts/merge_bin.py \
+            --build-dir ESP32/firmware/.pio/build/seeed_xiao_esp32s3 \
+            --output ESP32/firmware/.pio/build/seeed_xiao_esp32s3/eczas-xiao-esp32s3-merged.bin
+
+      - name: Assemble _site directory with dynamic ESP Web Tools manifest
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          SHORT_SHA: ${{ github.sha }}
+        run: |
+          rm -rf _site
+          mkdir -p _site/img
+          cp -r site/* _site/
+          cp ESP32/firmware/.pio/build/seeed_xiao_esp32s3/eczas-xiao-esp32s3-merged.bin _site/eczas-xiao-esp32s3-merged.bin
+          cp ESP32/hardware/head/eczas_head_top.png _site/img/eczas_head_top.png
+          cp ESP32/hardware/main/eczas_main_top.png _site/img/eczas_main_top.png
+          touch _site/.nojekyll
+
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+
+          tag = os.environ.get("RELEASE_TAG", "").strip()
+          sha = os.environ.get("SHORT_SHA", "")[:7]
+          version = tag if tag else f"main-{sha}"
+
+          manifest = {
+              "name": "e-CzasPL 225 kHz (XIAO ESP32-S3)",
+              "version": version,
+              "new_install_prompt_erase": True,
+              "builds": [
+                  {
+                      "chipFamily": "ESP32-S3",
+                      "parts": [
+                          {
+                              "path": "./eczas-xiao-esp32s3-merged.bin",
+                              "offset": 0,
+                          }
+                      ],
+                  }
+              ],
+          }
+          out = pathlib.Path("_site/manifest.json")
+          out.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          print(f"Generated {out} for version {version}")
+          PY
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
