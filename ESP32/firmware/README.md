@@ -31,7 +31,7 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
   Tablica partycji [`partitions.csv`](partitions.csv) rezerwuje **2 MB** na partycję aplikacyjną `factory` (w 8 MB flash XIAO ESP32-S3) oraz 24 KB `nvs` do zapamiętywania poświadczeń Wi-Fi. Pin `PIN_ADC = GPIO1` należy do **`ADC1_CHANNEL_0`**, dzięki czemu nie występuje żaden konflikt sprzętowy z Wi-Fi na ESP32-S3. Komenda `WIFI OFF` zatrzymuje serwer NTP/HTTP i całkowicie wyłącza radio Wi-Fi.
 
 - **Moduły specyficzne dla ATS-Mini V4 (`BOARD_ATS_MINI_V4=1`):**
-  - `si4732_proto.{h,c}` oraz `ats_mini_ui.{h,c}` — czysty kod C bez zależności od ESP-IDF (w 100% testowany na hoście w `test_ats_mini.c` z ASan/UBSan, Clang `-Werror` i `cppcheck`): kodowanie komend `SI4732-A10`, parser `AM_RSQ_STATUS`, walidator `CRC-32` patcha SSB, maszyna stanów enkodera kwadraturowego, krzywa LiPo i renderer paskowy RGB565 `320×170`.
+  - `si4732_proto.{h,c}`, `ats_mini_font.{h,c}`, `ats_mini_ui.{h,c}` oraz `ats_mini_render.c` — czysty kod C bez zależności od ESP-IDF (w 100% testowany na hoście w `test_ats_mini.c` z ASan/UBSan, Clang `-Werror` i `cppcheck`): kodowanie komend `SI4732-A10`, parser `AM_RSQ_STATUS`, walidator `CRC-32` patcha SSB, wbudowana polska czcionka UTF-8 we Flash `.rodata` (pełne znaki `ĄĆĘŁŃÓŚŹŻąćęłńóśźż`), maszyna stanów enkodera dla 4 ekranów + dedykowanej **`Zakładki e-CzasPL`** z graficznymi checkboxami (`Serwer HTTP + Wi-Fi`, `DNR`, `Audio USB`, `Głośnik`), krzywa LiPo i renderer paskowy RGB565 `320×170`.
   - `ats_mini_si4732.{h,c}` — sterownik I2C dla `SI4732-A10` (`0x11` z fallbackiem `0x63`), strojenie 225 kHz AM / 224 kHz USB SSB z BFO oraz bezpieczny zapis/odczyt opcjonalnego lokalnego patcha SSB w NVS (`ssb_patch`, bez żadnych zastrzeżonych binariów w repozytorium).
   - `ats_mini_lcd.{h,c}` — sterownik 8-bit i80 `esp_lcd_panel_io_i80` z automatycznym rozpoznawaniem panelu przez `RDDID (0x04)` (`GC9307`, `ST7789-HG`, `ST7789V`), podświetleniem PWM LEDC (`GPIO38`) i niskim zużyciem RAM dzięki renderowaniu w paskach `320×17` (zero wymagań PSRAM).
   - `ats_mini_board.{h,c}` — inicjalizacja zasilania (`GPIO15`), obsługa enkodera (`IO1/IO2/IO21`), pomiar baterii (`adc_oneshot` na `GPIO4 / ADC1_CH3`), odświeżanie LCD na Core 0 oraz koordynacja `ADC2_CH0` (`GPIO11`) z opcjonalnym Wi-Fi (`WIFI ON` czysto wstrzymuje `ADC2`, a `WIFI OFF` wznawia `40 kS/s` DMA).
@@ -50,7 +50,7 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
 | `VOL <0..63>` | Ustawienie głośności `SI4732-A10` |
 | `SPK ON\|OFF` | Włączenie / wyłączenie wzmacniacza wbudowanego głośnika (`GPIO10`) |
 | `BL <10..100>` | Jasność podświetlenia ekranu LCD (`GPIO38`, PWM w procentach) |
-| `VIEW` | Przełączenie ekranu (`Główny Zegar Atomowy ↔ Diagnostyka / Strojenie`) |
+| `VIEW [CLOCK\|RADIO\|ANT\|ECZAS\|MENU]` | Przełączenie ekranu LCD (`Zegar Atomowy`, `PR Jedynka`, `Strojenie Anteny`, `Zakładka e-CzasPL`, `Menu Projektu`) |
 | `PATCH BEGIN <size> <crc32_hex>` / `PATCH DATA <hex>` / `PATCH END` | Strumieniowe wgranie lokalnego patcha SSB użytkownika do partycji NVS (`ssb_patch`) z walidacją CRC-32 (wykorzystywane przez przycisk w Web Monitorze) |
 | `PATCH STATUS` / `PATCH CLEAR` | Sprawdzenie statusu lub usunięcie patcha SSB z NVS |
 

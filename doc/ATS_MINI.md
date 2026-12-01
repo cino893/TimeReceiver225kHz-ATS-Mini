@@ -98,23 +98,39 @@ Dołączona do radia teleskopowa antena VHF/FM ma słabą skuteczność na falac
 
 ---
 
-## 5. Obsługa ekranu LCD i enkodera obrotowego
+## 5. Polski interfejs ekranu LCD (4 ekrany + zakładka `e-CzasPL` z checkboxami) i enkoder obrotowy
 
-### Krótkie kliknięcie enkodera (zmiana aktywnego parametru na dolnym pasku)
-Kolejne krótkie kliknięcia przełączają podświetlony parametr, a **obrót pokrętłem** zmienia jego wartość:
+Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakrytycznymi** (`ĄĆĘŁŃÓŚŹŻąćęłńóśźż`) zapisanymi we Flash (`.rodata`), zaprojektowany specjalnie dla **Zegara Atomowego e-CzasPL 225 kHz** i **Polskiego Radia Jedynka**:
 
-| Parametr na pasku | Zakres / działanie |
-| --- | --- |
-| **`BFO`** | Dokładne strojenie częstotliwości pośredniej w trybie `e-CzasPL` (`±10 Hz` na krok; cel: nośna 225 kHz w okolicach `988,70 Hz` IF przy nastrojeniu na `224 kHz USB`, czyli zwykle `BFO ≈ +11 Hz`) |
-| **`VOL`** | Głośność toru audio `SI4732` (`0..63`) — ustaw na ok. `35–50`, aby wskaźnik `IO11 ADC` pokazywał `15–65%` bez przesterowania |
-| **`TRYB`** | Przełączanie trybu radia: **`e-CzasPL`** (`224 kHz USB`), **`Jedynka AM`** (`225 kHz AM`), **`LW`** (`153–279 kHz` ręcznie) |
-| **`SPK`** | Włączenie/wyłączenie wbudowanego głośnika (`IO10`) — w Wariancie B możesz wyciszyć głośnik w nocy, a dekoder zegara nadal będzie działał! |
-| **`BL`** | Jasność podświetlenia ekranu LCD (`10–100%`, PWM na `GPIO38`) |
+### Cztery główne ekrany + zakładka `e-CzasPL`
+1. **Ekran 1 — `ZEGAR ATOMOWY` (domyślny ekran główny):**
+   - Pasek górny: tryb (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), pigułka synchronizacji (`SYNCHR.` / `ODBIÓR` / `SZUKAM` / `Wi-Fi WŁ`), znacznik `Wi-Fi` i graficzna ikona baterii z procentami.
+   - Centrum: wielki zegar `HH:MM:SS`, polski dzień tygodnia i data (`Poniedziałek 01.12.2026 CET/CEST`) oraz płynny pasek 60 sekund.
+   - Pasek sygnału i sieci: na żywo `CNR (dB)` + `SI4732 RSSI / SNR` oraz linia sieci (`Wi-Fi: WYŁ (Menu → włącz)` albo po włączeniu `Wi-Fi: 192.168.x.x  NTP/WWW` / `AP: eCzas-225kHz  192.168.4.1`).
+   - Stopka: szybki podgląd `Głośn.` i `BFO` oraz podpowiedź `Klik: Menu | Długi: Ekran`.
+2. **Ekran 2 — `PR JEDYNKA 225 kHz` (Polskie Radio Jedynka AM i streaming):**
+   - Duży odczyt stacji (`PR JEDYNKA  225 kHz AM` lub bieżąca częstotliwość LW), szeroki graficzny S-meter (`RSSI dBµV` + `SNR dB`) oraz 4 kafelki stanu (`Głośnik` + `Głośność`, `Odszumianie DNR`, `Audio USB`, `Serwer WWW/Radio` z adresem `http://<ip>/radio.wav`).
+3. **Ekran 3 — `STROJENIE ANTENY` (ustawianie pręta ferrytowego i test lutu `IO11`):**
+   - Szerokie kolorowe paski `Jakość e-CzasPL (CNR)`, `Wejście ADC (IO11)` z natychmiastowym statusem (`SYGNAŁ OK` / `SŁABY` / `BRAK IO11` / `WSTRZ. (Wi-Fi)`), `SI4732 RSSI / SNR`, `BFO` oraz status patcha SSB (`WGRANY` / `BRAK`).
+4. **Ekran 4 — `MENU PROJEKTU` + dedykowana `ZAKŁADKA e-CzasPL` (przełączniki checkbox `[✓]` / `[ ]`):**
+   - Pozycja nr 1 w menu to **`Zakładka e-CzasPL →`** — otwiera dedykowany panel projektu łączący:
+     - **Kompaktowy podgląd na żywo e-CzasPL** (czas/synchronizacja, `CNR dB`, poziom `IO11 ADC %` oraz adres `HTTP / AP`),
+     - **Graficzne checkboxy `[✓]` / `[ ]` przełączane 1 kliknięciem enkodera** (wszystkie opcje sieciowe i DSP są **domyślnie WYŁĄCZONE `[ ]`** przy starcie!):
+       - `[ ]` **`Serwer HTTP + Wi-Fi`** — jednym kliknięciem włącza/wyłącza Wi-Fi + panel WWW (`/`) + Web Radio (`/radio.wav`) + serwer czasu NTP Stratum 1 (`UDP:123`), bezpiecznie wstrzymując i wznawiając `ADC2`!
+       - `[ ]` **`Wycinanie szumów (DNR)`** — włącza/wyłącza filtr redukcji szumów impulsowych w DSP,
+       - `[ ]` **`Audio przez USB`** — włącza/wyłącza strumień audio `AUD` przez USB-C do Web Monitora,
+       - `[✓]` **`Głośnik wewnętrzny`** — włącza/wyłącza wzmacniacz `AMP_EN (IO10)`,
+     - Szybkie skróty: **`Widok Zegara Atomowego`**, **`Strojenie Anteny 225 kHz`** i **`← Powrót do Menu`**.
+   - Pozostałe pozycje w **`MENU PROJEKTU`**: `Tryb pracy` (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), te same checkboxy (`Serwer HTTP + Wi-Fi`, `Głośnik wewnętrzny`, `Wycinanie szumów`, `Audio przez USB`) oraz edytowalne parametry liczbowe (`Głośność 0..63`, `Strojenie BFO -500..+500 Hz`, `Częstotliwość LW 153..279 kHz`, `Jasność ekranu 10..100%`) i `Powrót`.
 
-### Długie przytrzymanie enkodera (`> 800 ms`)
-Przełącza widok ekranu między dwoma trybami:
-1. **Widok główny (Zegar Atomowy / Radio):** duży zegar `HH:MM:SS`, data `YYYY-MM-DD (CET/CEST)`, pasek postępu 60 s, status `FIX` / `SYNC` / `WAIT`, bateria `% / V`, paski `CNR` i `SI4732 RSSI / SNR`.
-2. **Widok diagnostyczny (Strojenie Anteny + Test Modyfikacji):** duży miernik **SI4732 RSSI (dBµV)**, **SI4732 SNR (dB)**, **e-CzasPL CNR (dB)**, **poziom audio `IO11 ADC %`** (natychmiastowe potwierdzenie, czy Twój lut działa!), typ wykrytego panelu (`ST7789` / `GC9307`) oraz status patcha SSB w NVS.
+### Sterowanie enkoderem obrotowym (`IO1 / IO2 / IO21`)
+
+| Gdzie jesteś | Obrót pokrętłem | Krótkie kliknięcie (`< 650 ms`) | Długie przytrzymanie (`>= 650 ms`) |
+| --- | --- | --- | --- |
+| **Ekrany 1–2** (`Zegar`, `PR Jedynka`) | Szybka regulacja **Głośności** (`0..63`) | Otwiera **`MENU PROJEKTU`** | Przełącza ekran (`Zegar → Jedynka → Antena → Zegar`) |
+| **Ekran 3** (`Strojenie Anteny`) | Szybkie **BFO `±10 Hz`** *(lub `LW ±1 kHz` w trybie LW)* | Otwiera **`MENU PROJEKTU`** | Przełącza ekran (`Antena → Zegar`) |
+| **`MENU PROJEKTU`** | Przewija listę *(lub zmienia wartość w trybie edycji)* | Otwiera **`Zakładkę e-CzasPL`**, przełącza checkbox `[✓]`/`[ ]` lub wchodzi w edycję liczby | Natychmiast wraca na poprzedni ekran |
+| **`ZAKŁADKA e-CzasPL`** | Przewija checkboxy i skróty widoków | Natychmiast zaznacza/odznacza checkbox `[✓]`/`[ ]` lub przechodzi do widoku | Wraca do **`MENU PROJEKTU`** |
 
 ---
 
@@ -148,7 +164,7 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
 | `VOL <0..63>` | Ustawienie głośności SI4732 |
 | `SPK ON\|OFF` | Włączenie / wyłączenie wbudowanego głośnika (`IO10`) |
 | `BL <10..100>` | Jasność podświetlenia LCD w procentach |
-| `VIEW` | Przełączenie widoku ekranu (`Zegar ↔ Diagnostyka`) |
+| `VIEW [CLOCK\|RADIO\|ANT\|ECZAS\|MENU]` | Przełączenie ekranu LCD (`Zegar Atomowy`, `PR Jedynka`, `Strojenie Anteny`, `Zakładka e-CzasPL`, `Menu Projektu`) |
 | `PATCH STATUS` / `PATCH CLEAR` | Sprawdzenie stanu lub usunięcie patcha SSB z NVS |
 
 ---

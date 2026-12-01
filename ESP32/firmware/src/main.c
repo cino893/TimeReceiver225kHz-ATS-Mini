@@ -270,10 +270,55 @@ static void sync_wifi_time_snapshot(int force)
     upd.dnr = __atomic_load_n(&g_cfg_dnr, __ATOMIC_ACQUIRE) ? 1 : 0;
     wifi_server_update_time(&upd);
 #ifdef BOARD_ATS_MINI_V4
-    ats_mini_update_time(upd.posix_us, upd.has_fix != 0,
-                         upd.frm_recent != 0, upd.cnr_db);
+    {
+        wifi_ui_info_t wui;
+        wifi_server_get_ui_info(&wui);
+        ats_mini_update_time(upd.posix_us, upd.has_fix != 0,
+                             upd.frm_recent != 0, upd.cnr_db);
+        ats_mini_sync_system_state((ats_wifi_state_t)wui.state,
+                                   wui.ip,
+                                   wui.ssid,
+                                   wui.ntp_active != 0,
+                                   wui.ntp_requests,
+                                   wifi_server_is_on() != 0,
+                                   upd.dnr != 0,
+                                   upd.audio_usb != 0);
+    }
 #endif
 }
+
+#ifdef BOARD_ATS_MINI_V4
+static void poll_ats_board_requests(void)
+{
+    ats_board_ctrl_req_t req;
+
+    if (!ats_mini_poll_ctrl_req(&req))
+        return;
+
+    if (req.has_wifi_req) {
+        if (req.wifi_on) {
+            eczas_hal_stop_adc();
+            ats_mini_set_wifi_paused(true);
+            (void)wifi_server_start();
+        } else {
+            wifi_server_stop();
+            if (eczas_hal_start_adc() == 0)
+                ats_mini_set_wifi_paused(false);
+        }
+        sync_wifi_time_snapshot(1);
+        wifi_server_emit_status();
+    }
+    if (req.has_dnr_req) {
+        __atomic_store_n(&g_cfg_dnr, req.dnr_on ? 1 : 0, __ATOMIC_RELEASE);
+        emit_cfg_line();
+    }
+    if (req.has_usb_audio_req) {
+        __atomic_store_n(&g_cfg_audio_usb, req.usb_audio_on ? 1 : 0, __ATOMIC_RELEASE);
+        emit_cfg_line();
+    }
+    ats_mini_emit_telemetry();
+}
+#endif
 
 static void poll_usb_commands(void)
 {
@@ -309,6 +354,10 @@ static void poll_usb_commands(void)
 #endif
                 break;
             case NET_WIFI_CMD_SET:
+#ifdef BOARD_ATS_MINI_V4
+                eczas_hal_stop_adc();
+                ats_mini_set_wifi_paused(true);
+#endif
                 (void)wifi_server_set_credentials(wcmd.ssid, wcmd.pass);
                 sync_wifi_time_snapshot(1);
                 break;
@@ -400,16 +449,11 @@ static void drain_adc(void)
             static uint32_t s_rms_decim;
             if ((++s_rms_decim & 7u) == 0u) {
                 int32_t sum = 0;
-                int i;
-                for (i = 0; i < n; i++) sum += buf[i];
+                for (int i = 0; i < n; i++) sum += buf[i];
                 int32_t mean = sum / n;
                 uint64_t sq = 0;
-                for (i = 0; i < n; i++) {
-                    int32_t d = buf[i] - mean;
-                    sq += (uint64_t)(d * d);
-                }
+                for (int i = 0; i < n; i++) { int32_t d = buf[i] - mean; sq += (uint64_t)(d * d); }
                 uint32_t rms = (uint32_t)(sq / (uint64_t)n);
-                /* Map AC RMS^2 on 12-bit ADC (full-scale ~1200 counts peak -> rms~600 -> rms^2~360000) to 0..100% */
                 uint32_t pct = (rms >= 360000u) ? 100u : (rms / 3600u);
                 if (pct == 0u && rms >= 400u) pct = 1u;
                 ats_mini_update_adc_rms((uint8_t)pct);
@@ -455,6 +499,21 @@ static void drain_adc(void)
                 }
             }
         }
+#ifdef BOARD_ATS_MINI_V4
+        else if (audio_usb) {
+            static ats_audio_decim_t s_ats_dec;
+            static int s_ats_dec_init;
+            if (!s_ats_dec_init) { ats_audio_decim_init(&s_ats_dec); s_ats_dec_init = 1; }
+            for (int i = 0; i < n; i++) {
+                int16_t pcm = 0;
+                if (ats_audio_decim_push(&s_ats_dec, buf[i], dnr != 0, &pcm)) {
+                    wifi_server_push_audio_pcm(pcm);
+                    g_ulaw_pkt[g_ulaw_len++] = am_ulaw_encode(pcm);
+                    if (g_ulaw_len >= AM_RADIO_PACKET_SAMPLES) flush_usb_audio_packet();
+                }
+            }
+        } else { g_ulaw_len = 0u; }
+#endif
 
         eczas_hal_set_bias(hw - (passed + (int64_t)n));
         passed += n;
@@ -516,6 +575,9 @@ static void app_task(void *arg)
         int spin = 0;
 
         poll_usb_commands();
+#ifdef BOARD_ATS_MINI_V4
+        poll_ats_board_requests();
+#endif
         sync_wifi_time_snapshot(0);
         report_evq_drops();
         eczas_hal_diag_flush();

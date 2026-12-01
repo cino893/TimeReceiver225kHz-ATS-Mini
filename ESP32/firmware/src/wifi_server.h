@@ -56,4 +56,15 @@ void wifi_server_update_time(const wifi_time_update_t *upd);
 /* Emit one `NET state=... ip=... rssi=... tx_dbm=... ntp=... ssid=...` line. */
 void wifi_server_emit_status(void);
 
+typedef struct wifi_ui_info {
+    int state;            /* 0=off, 1=ap, 2=connecting, 3=connected */
+    int ntp_active;
+    uint32_t ntp_requests;
+    char ip[20];
+    char ssid[33];
+} wifi_ui_info_t;
+
+/* Thread-safe lightweight snapshot for on-device LCD UI (ATS-Mini V4). */
+void wifi_server_get_ui_info(wifi_ui_info_t *out);
+
 #endif

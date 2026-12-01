@@ -39,18 +39,19 @@ Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego 
 
 *(Wymaga tylko `esptool`: `pip install esptool`. Jeśli bootloader nie startuje automatycznie, przytrzymaj wciśnięty enkoder lub `BOOT / GPIO0` podczas włączania radia.)*
 
-### Krok 3 — Szybka obsługa LCD, enkodera i opcjonalnego patcha SSB
-- **Krótkie kliknięcie enkodera:** przełącza aktywny parametr na dolnym pasku:
-  - **`BFO`** (`±10 Hz`, domyślnie `+11 Hz` w trybie e-CzasPL `224 kHz USB`),
-  - **`VOL`** (głośność `0..63`, optymalnie `35–50` dla wskaźnika `IO11 ADC`),
-  - **`TRYB`** (`e-CzasPL` / `Jedynka AM 225 kHz` / ręczne fale długie `LW 153–279 kHz`),
-  - **`SPK`** (włącz/wyłącz wbudowany głośnik `IO10`),
-  - **`BL`** (jasność podświetlenia `10–100%`).
-- **Długie przytrzymanie enkodera (`> 800 ms`):** przełącza widok **Główny Zegar Atomowy ↔ Diagnostyka / Strojenie Anteny** (pokazuje na żywo `RSSI`, `SNR`, `CNR`, poziom audio `IO11 ADC %`, typ ekranu i status patcha SSB).
+### Krok 3 — Szybka obsługa polskiego ekranu LCD, zakładki `e-CzasPL` i enkodera
+- **Obrót pokrętłem na ekranie głównym (`Zegar Atomowy` / `PR Jedynka`):** płynna regulacja głośności (`0..63`); na ekranie **`Strojenie Anteny`** reguluje `BFO ±10 Hz` (lub `LW ±1 kHz`).
+- **Krótkie kliknięcie enkodera (`< 650 ms`):** otwiera polskie **`MENU PROJEKTU`** z dedykowaną **`Zakładką e-CzasPL`** na górze — w środku znajdziesz podgląd sygnału `e-CzasPL` oraz graficzne checkboxy `[✓]` / `[ ]` przełączane 1 kliknięciem:
+  - `[ ]` **`Serwer HTTP + Wi-Fi`** (domyślnie WYŁ — uruchamia Wi-Fi + panel WWW + `/radio.wav` + serwer czasu NTP Stratum 1, bezpiecznie pauzując/wznawiając `ADC2`),
+  - `[ ]` **`Wycinanie szumów (DNR)`** (domyślnie WYŁ — filtr DSP),
+  - `[ ]` **`Audio przez USB`** (domyślnie WYŁ — strumień audio `AUD` do Web Monitora),
+  - `[✓]` **`Głośnik wewnętrzny`** (`IO10`),
+  - oraz ustawienia radia: `Tryb pracy` (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), `Głośność`, `Strojenie BFO`, `Częstotliwość LW`, `Jasność ekranu`.
+- **Długie przytrzymanie enkodera (`>= 650 ms`):** przełącza 3 ekrany robocze (**`Zegar Atomowy` → `PR Jedynka 225 kHz` → `Strojenie Anteny`**), a w menu/zakładce natychmiast wraca krok wstecz.
 - **Opcjonalny patch SSB dla trybu e-CzasPL (`224 kHz USB`):**
   - **Polskie Radio Jedynka 225 kHz AM** działa od razu bez żadnego patcha!
   - Do trybu SSB (`e-CzasPL 224 kHz USB`) połącz radio w **[Web Monitorze](https://cino893.github.io/TimeReceiver225kHz-ESP32-source/)** (`Połącz przez USB (115200)`) i w karcie **ATS-Mini V4** wskaż swój własny lokalny plik `patch_init.h` lub `.bin` — przeglądarka zapisze go lokalnie do pamięci **NVS** (`ssb_patch`) w radiu (repozytorium celowo nie zawiera żadnych zastrzeżonych plików binarnych patcha SSB).
-- **Wskazówka o Wi-Fi na ATS-Mini V4:** opcjonalne Wi-Fi jest domyślnie **WYŁĄCZONE** (`WIFI OFF`). Ze względu na sprzętowe ograniczenie `ADC2` w ESP32-S3, włączenie `WIFI ON` bezpiecznie wstrzymuje próbkowanie `IO11`, a `WIFI OFF` natychmiast je wznawia.
+- **Wskazówka o Wi-Fi na ATS-Mini V4:** opcjonalne Wi-Fi + serwer HTTP/NTP są domyślnie **WYŁĄCZONE (`[ ]`)** przy starcie — włączysz je jednym kliknięciem enkodera w **`Zakładce e-CzasPL`** (lub komendą `WIFI ON`). Ze względu na sprzętowe ograniczenie `ADC2` w ESP32-S3, włączenie Wi-Fi bezpiecznie wstrzymuje próbkowanie `IO11`, a wyłączenie natychmiast je wznawia.
 
 ---
 

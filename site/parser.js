@@ -533,6 +533,11 @@ export function parseAtsLine(line) {
     panel: kv.panel,
     adcRmsPct: adc,
     wifiPaused: wifiPause,
+    wifiOn: kv.wifi === '1',
+    dnrOn: kv.dnr === '1',
+    usbAudioOn: kv.aud === '1',
+    view: kv.view || 'clock',
+    backlightPct: kv.bl !== undefined ? Number.parseInt(kv.bl, 10) : null,
     raw: line,
   };
 }
