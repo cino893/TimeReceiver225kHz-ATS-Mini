@@ -395,18 +395,19 @@ int eczas_cli_synth_flag(eczas_synth_config_t *cfg, eczas_synth_err_t **errs, in
     }
     if (strcmp(a, "--tx-off") == 0) {
         char *end = NULL;
+        char *end2 = NULL;
         double a0, b0;
         v = need_val(argc, argv, i, err, err_n);
         if (!v) {
             return -1;
         }
         a0 = strtod(v, &end);
-        if (end == v || strncmp(end, "..", 2) != 0) {
+        if (!end || end == v || strncmp(end, "..", 2) != 0) {
             snprintf(err, err_n, "bad --tx-off (want A..B)");
             return -1;
         }
-        b0 = strtod(end + 2, &end);
-        if (end == NULL || *end || !(b0 > a0)) {
+        b0 = strtod(end + 2, &end2);
+        if (!end2 || end2 == end + 2 || *end2 || !(b0 > a0)) {
             snprintf(err, err_n, "bad --tx-off (want A..B)");
             return -1;
         }
@@ -978,7 +979,7 @@ static int parse_frm(const char *text, int64_t *t0_us, char *status, size_t st_n
                      char *utc, size_t utc_n)
 {
     char buf[320];
-    char *fields[8];
+    char *fields[8] = {0};
     int nf = 0;
     size_t n;
     char *p;
@@ -1236,8 +1237,6 @@ static void run_s1_like(const char *id, int quick, int invert, int rates,
 
     fslist[0] = 8000.0;
     fslist[1] = 40000.0;
-    if (preamble)
-        dur = quick ? 90.0 : 180.0;
     detail[0] = 0;
     for (r = 0; r < nrate; r++) {
         eczas_synth_config_t sc;
@@ -1712,11 +1711,11 @@ static void run_s9(void)
         eczas_cli_fmt_iso(tr.frames[i].unix_sec, iso, sizeof iso);
         hit = nearest_frm(&host, sc.fs, tr.frames[i].t0_q16, status, sizeof status,
                           utc, sizeof utc, &dt);
-        if (nsym >= 1 && nsym <= 3) {
+        if (nsym <= 3) {
             low_n++;
             if (hit && strcmp(status, "OK_RS") == 0 && strcmp(utc, iso) == 0)
                 low_ok++;
-        } else if (nsym >= 4 && nsym <= 6) {
+        } else if (nsym <= 6) {
             high_n++;
             if (hit && status_ok_star(status))
                 high_ok++;

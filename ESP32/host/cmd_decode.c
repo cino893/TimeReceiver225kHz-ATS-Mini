@@ -37,7 +37,6 @@ static void print_text(const eczas_demod_frame_t *fr, double fs)
     int rs_nerr = 0;
     eczas_frame_status_t st;
     int64_t t0_us;
-    int64_t unix_sec = 0;
     char utc[40];
     const char *status;
     const char *utc_field = "-";
@@ -52,7 +51,7 @@ static void print_text(const eczas_demod_frame_t *fr, double fs)
         st = eczas_frame_decode(fr->bytes, outb, &fields, &rs_nerr);
         status = eczas_codec_status(st);
         if (st == ECZAS_FRAME_OK || st == ECZAS_FRAME_OK_RS || st == ECZAS_FRAME_OK_SK1) {
-            unix_sec = eczas_fields_to_unix(&fields);
+            int64_t unix_sec = eczas_fields_to_unix(&fields);
             eczas_cli_fmt_iso(unix_sec, utc, sizeof utc);
             utc_field = utc;
             time_ok = 1;

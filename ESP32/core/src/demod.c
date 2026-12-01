@@ -2748,9 +2748,9 @@ static void fill_template(const float *fir, int nbits, int ramp, int pat,
             zq[t] = zq[t - 1];
         }
         if (i >= LEAD + (ECZAS_LPF_TAPS - 1) / 2) {
-            int s = i - (LEAD + (ECZAS_LPF_TAPS - 1) / 2);
-            if (s < n)
-                dst[s] = atan2f(sq, si);
+            int idx = i - (LEAD + (ECZAS_LPF_TAPS - 1) / 2);
+            if (idx < n)
+                dst[idx] = atan2f(sq, si);
         }
     }
     for (k = 0; k < n; k++)

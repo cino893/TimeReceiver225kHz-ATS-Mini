@@ -28,7 +28,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build clang shellcheck
+            build-essential cmake ninja-build clang shellcheck cppcheck
 
       - name: Cache on-air WAV samples
         uses: actions/cache@v4
@@ -38,6 +38,13 @@ jobs:
 
       - name: Lint shell scripts
         run: shellcheck ESP32/tools/*.sh ESP32/tests/*.sh
+
+      - name: Static analysis (cppcheck)
+        run: |
+          cppcheck --enable=warning,performance,portability --std=c11 \
+            --error-exitcode=1 --suppress=missingIncludeSystem --inline-suppr \
+            -I ESP32/core/include -I ESP32/app/include -I ESP32/host -I ESP32/firmware/src \
+            ESP32/core/src ESP32/app/src ESP32/host ESP32/firmware/src
 
       - name: Fetch on-air WAV samples
         run: ./ESP32/tools/fetch_samples.sh

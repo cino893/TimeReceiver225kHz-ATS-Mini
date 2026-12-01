@@ -45,3 +45,10 @@ target_include_directories(hal_math PRIVATE
     ${CMAKE_SOURCE_DIR}/firmware/src)
 target_compile_features(hal_math PRIVATE c_std_11)
 add_test(NAME hal_math COMMAND hal_math)
+
+# Demodulator parameter validation, defensive no-ops, and chunk-size invariance.
+add_executable(core_edge test_core_edge.c)
+target_link_libraries(core_edge PRIVATE eczas_hostsim m)
+target_include_directories(core_edge PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(core_edge PRIVATE c_std_11)
+add_test(NAME core_edge COMMAND core_edge)
