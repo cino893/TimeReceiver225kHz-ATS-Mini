@@ -2,7 +2,7 @@
 # Download the two pinned e-Czas on-air WAVs into ESP32/.samples (gitignored).
 set -eu
 
-ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 DEST="$ROOT/.samples"
 BASE="https://raw.githubusercontent.com/sp5wwp/e-Czas/4f3d0564888c879e0e62872e7712ecbb9eea8502/samples"
 
