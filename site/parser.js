@@ -16,11 +16,92 @@
  *       bajty 3..7 XOR [0x0A, 0x47, 0x55, 0x4D, 0x2B] zawierają pola n3, tz, ls, lss, tzc, sk.
  *   - ESP32/firmware/src/hal_esp32.c & main.c:
  *       Logi ESP-IDF: "I (312) eczas: ..." / "E (312) eczas: ..."
+ *       Konfiguracja Rev 2.2: "CFG mode=time|radio audio_pin=0|1 audio_usb=0|1 dnr=0|1 lo_hz=225989"
+ *       Audio AM 8 kHz G.711 µ-law (opt-in): "AUD <base64>"
  */
 
 export const ECZAS_UNIX_EPOCH = 946684800; // 2000-01-01T00:00:00Z
 export const ECZAS_SCRAMBLE = [0x0a, 0x47, 0x55, 0x4d, 0x2b];
 export const ACCEPTED_FRAME_STATUSES = new Set(['OK', 'OK_RS', 'OK_SK1']);
+
+const BASE64_ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const BASE64_LUT = new Int16Array(128).fill(-1);
+for (let i = 0; i < BASE64_ALPHA.length; i += 1) {
+  BASE64_LUT[BASE64_ALPHA.charCodeAt(i)] = i;
+}
+
+/**
+ * Dekoduje pojedynczą próbkę ITU-T G.711 µ-law (0..255) do 16-bitowego PCM ze znakiem.
+ * Zgodne 1:1 z am_ulaw_decode() w ESP32/firmware/src/am_radio_dsp.c.
+ */
+export function ulawDecodeSample(uByte) {
+  const u = (~uByte) & 0xff;
+  const sign = u & 0x80;
+  const exp = (u >>> 4) & 0x07;
+  const mant = u & 0x0f;
+  const mag = (((mant << 3) + 0x84) << exp) - 0x84;
+  if (mag === 0) return 0;
+  return sign ? -mag : mag;
+}
+
+/**
+ * Dekoduje czysty ciąg Base64 do Uint8Array (działa identycznie w przeglądarce i Node.js).
+ */
+export function decodeBase64Bytes(b64) {
+  if (typeof b64 !== 'string' || b64.length === 0 || (b64.length & 3) !== 0) {
+    return null;
+  }
+  let pad = 0;
+  if (b64.endsWith('==')) pad = 2;
+  else if (b64.endsWith('=')) pad = 1;
+  const outLen = (b64.length >>> 2) * 3 - pad;
+  if (outLen <= 0) return null;
+
+  const out = new Uint8Array(outLen);
+  let oi = 0;
+  for (let i = 0; i < b64.length; i += 4) {
+    const c0 = b64.charCodeAt(i);
+    const c1 = b64.charCodeAt(i + 1);
+    const c2 = b64.charCodeAt(i + 2);
+    const c3 = b64.charCodeAt(i + 3);
+    if (c0 >= 128 || c1 >= 128 || c2 >= 128 || c3 >= 128) return null;
+    const v0 = BASE64_LUT[c0];
+    const v1 = BASE64_LUT[c1];
+    const isPad2 = c2 === 61;
+    const isPad3 = c3 === 61;
+    const v2 = isPad2 ? 0 : BASE64_LUT[c2];
+    const v3 = isPad3 ? 0 : BASE64_LUT[c3];
+    if (v0 < 0 || v1 < 0 || v2 < 0 || v3 < 0) return null;
+    if (isPad2 && !isPad3) return null;
+    if ((isPad2 || isPad3) && i + 4 !== b64.length) return null;
+
+    const triple = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
+    out[oi] = (triple >>> 16) & 0xff;
+    oi += 1;
+    if (oi < outLen) {
+      out[oi] = (triple >>> 8) & 0xff;
+      oi += 1;
+    }
+    if (oi < outLen) {
+      out[oi] = triple & 0xff;
+      oi += 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * Dekoduje ładunek Base64 G.711 µ-law do tablicy Float32Array (-1.0..+1.0).
+ */
+export function decodeUlawBase64ToFloat32(b64) {
+  const bytes = decodeBase64Bytes(b64);
+  if (!bytes) return null;
+  const pcm = new Float32Array(bytes.length);
+  for (let i = 0; i < bytes.length; i += 1) {
+    pcm[i] = ulawDecodeSample(bytes[i]) / 32768.0;
+  }
+  return pcm;
+}
 
 /**
  * Weryfikuje opcjonalną sumę kontrolną NMEA (*XX).
@@ -312,6 +393,52 @@ function parseNmeaZda(line) {
   };
 }
 
+function parseCfgLine(line) {
+  // CFG mode=time|radio audio_pin=0|1 audio_usb=0|1 dnr=0|1 lo_hz=225989
+  if (!line.startsWith('CFG ')) return null;
+  const tokens = line.slice(4).trim().split(/\s+/);
+  const kv = Object.create(null);
+  for (const tok of tokens) {
+    const eq = tok.indexOf('=');
+    if (eq <= 0) continue;
+    kv[tok.slice(0, eq)] = tok.slice(eq + 1);
+  }
+  if (kv.mode !== 'time' && kv.mode !== 'radio') return null;
+  const parseBool = (s) => (s === '1' ? true : s === '0' ? false : null);
+  const audioPin = parseBool(kv.audio_pin);
+  const audioUsb = parseBool(kv.audio_usb);
+  const dnr = parseBool(kv.dnr);
+  const loHz = kv.lo_hz !== undefined ? Number.parseInt(kv.lo_hz, 10) : null;
+  if (audioPin === null || audioUsb === null || dnr === null || (loHz !== null && Number.isNaN(loHz))) {
+    return null;
+  }
+  return {
+    type: 'CFG',
+    mode: kv.mode,
+    audioPin,
+    audioUsb,
+    dnr,
+    loHz,
+    raw: line,
+  };
+}
+
+function parseAudLine(line) {
+  // AUD <base64_of_ulaw_bytes>
+  if (!line.startsWith('AUD ')) return null;
+  const b64 = line.slice(4).trim();
+  const pcm = decodeUlawBase64ToFloat32(b64);
+  if (!pcm) return null;
+  return {
+    type: 'AUD',
+    sampleRate: 8000,
+    sampleCount: pcm.length,
+    byteLength: pcm.length,
+    pcm,
+    raw: line,
+  };
+}
+
 function parseEspLog(line) {
   // ESP-IDF ANSI color codes stripped before matching
   const clean = line.replace(/\x1b\[[0-9;]*m/g, '');
@@ -335,6 +462,12 @@ export function parseSerialLine(rawLine) {
   const line = rawLine.replace(/\r/g, '').trim();
   if (!line) return null;
 
+  if (line.startsWith('AUD ')) {
+    return parseAudLine(line) || { type: 'RAW', raw: line };
+  }
+  if (line.startsWith('CFG ')) {
+    return parseCfgLine(line) || { type: 'RAW', raw: line };
+  }
   if (line.startsWith('STS,')) {
     return parseStsLine(line) || { type: 'RAW', raw: line };
   }

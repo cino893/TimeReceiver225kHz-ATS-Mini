@@ -1,3 +1,4 @@
+#include "am_radio_dsp.h"
 #include "hal_esp32.h"
 
 #include "eczas/config.h"
@@ -24,7 +25,27 @@
 
 static eczas_demod_t g_demod;
 static eczas_app_t g_app;
+static am_radio_dsp_t g_am_dsp;
+static uint8_t g_ulaw_pkt[AM_RADIO_PACKET_SAMPLES];
+static size_t g_ulaw_len;
 static int64_t passed;
+
+#if defined(CONFIG_ECZAS_DEFAULT_RX_MODE_WIDEBAND_RADIO) && CONFIG_ECZAS_DEFAULT_RX_MODE_WIDEBAND_RADIO
+#define ECZAS_BOOT_RX_MODE ECZAS_RX_MODE_WIDEBAND_RADIO
+#else
+#define ECZAS_BOOT_RX_MODE ECZAS_RX_MODE_NARROWBAND
+#endif
+
+#if defined(CONFIG_ECZAS_AUDIO_PIN_DEFAULT) && CONFIG_ECZAS_AUDIO_PIN_DEFAULT
+#define ECZAS_BOOT_AUDIO_PIN 1
+#else
+#define ECZAS_BOOT_AUDIO_PIN 0
+#endif
+
+static int g_cfg_mode = ECZAS_BOOT_RX_MODE;
+static int g_cfg_audio_pin = ECZAS_BOOT_AUDIO_PIN;
+static int g_cfg_audio_usb = 0; /* Opt-in only: ALWAYS OFF at boot */
+static int g_cfg_dnr = 0;       /* Opt-in only: ALWAYS OFF at boot */
 
 static const char *TAG = "eczas";
 
@@ -197,6 +218,92 @@ static void wait_demod_event(int ms)
     (void)xQueuePeek(g_evq, &peek, pdMS_TO_TICKS((TickType_t)ms));
 }
 
+static void emit_cfg_line(void)
+{
+    int mode = __atomic_load_n(&g_cfg_mode, __ATOMIC_ACQUIRE);
+    int pin = __atomic_load_n(&g_cfg_audio_pin, __ATOMIC_ACQUIRE);
+    int usb = __atomic_load_n(&g_cfg_audio_usb, __ATOMIC_ACQUIRE);
+    int dnr = __atomic_load_n(&g_cfg_dnr, __ATOMIC_ACQUIRE);
+    uint32_t lo_hz = eczas_hal_get_lo_hz();
+    char line[128];
+
+    snprintf(line, sizeof line,
+             "CFG mode=%s audio_pin=%d audio_usb=%d dnr=%d lo_hz=%lu\n",
+             mode == ECZAS_RX_MODE_WIDEBAND_RADIO ? "radio" : "time",
+             pin ? 1 : 0, usb ? 1 : 0, dnr ? 1 : 0, (unsigned long)lo_hz);
+    (void)eczas_hal_diag_write_line(line);
+}
+
+static void poll_usb_commands(void)
+{
+    char raw[64];
+    int n;
+
+    for (n = 0; n < 4; n++) {
+        am_radio_cmd_kind_t cmd;
+
+        if (!eczas_hal_usb_read_cmd(raw, sizeof raw))
+            break;
+        cmd = am_radio_parse_cmd(raw);
+        if (cmd == AM_CMD_NONE)
+            continue;
+        switch (cmd) {
+        case AM_CMD_MODE_TIME:
+            __atomic_store_n(&g_cfg_mode, ECZAS_RX_MODE_NARROWBAND, __ATOMIC_RELEASE);
+            (void)eczas_hal_set_rx_mode(ECZAS_RX_MODE_NARROWBAND);
+            break;
+        case AM_CMD_MODE_RADIO:
+            __atomic_store_n(&g_cfg_mode, ECZAS_RX_MODE_WIDEBAND_RADIO, __ATOMIC_RELEASE);
+            (void)eczas_hal_set_rx_mode(ECZAS_RX_MODE_WIDEBAND_RADIO);
+            break;
+        case AM_CMD_AUDIO_PIN_ON:
+            __atomic_store_n(&g_cfg_audio_pin, 1, __ATOMIC_RELEASE);
+            break;
+        case AM_CMD_AUDIO_PIN_OFF:
+            __atomic_store_n(&g_cfg_audio_pin, 0, __ATOMIC_RELEASE);
+            break;
+        case AM_CMD_AUDIO_USB_ON:
+            __atomic_store_n(&g_cfg_audio_usb, 1, __ATOMIC_RELEASE);
+            break;
+        case AM_CMD_AUDIO_USB_OFF:
+            __atomic_store_n(&g_cfg_audio_usb, 0, __ATOMIC_RELEASE);
+            break;
+        case AM_CMD_DNR_ON:
+            __atomic_store_n(&g_cfg_dnr, 1, __ATOMIC_RELEASE);
+            break;
+        case AM_CMD_DNR_OFF:
+            __atomic_store_n(&g_cfg_dnr, 0, __ATOMIC_RELEASE);
+            break;
+        case AM_CMD_STATUS:
+            break;
+        default:
+            break;
+        }
+        emit_cfg_line();
+    }
+}
+
+static void flush_usb_audio_packet(void)
+{
+    char line[AM_RADIO_BASE64_MAX + 8u];
+    size_t b64_n;
+
+    if (g_ulaw_len == 0u)
+        return;
+    line[0] = 'A';
+    line[1] = 'U';
+    line[2] = 'D';
+    line[3] = ' ';
+    b64_n = am_base64_encode(g_ulaw_pkt, g_ulaw_len,
+                             line + 4, sizeof line - 6u);
+    g_ulaw_len = 0u;
+    if (b64_n == 0u)
+        return;
+    line[4u + b64_n] = '\n';
+    line[5u + b64_n] = '\0';
+    (void)eczas_hal_diag_write_line(line);
+}
+
 static void drain_adc(void)
 {
     int16_t buf[ECZAS_ADC_FRAME];
@@ -204,8 +311,52 @@ static void drain_adc(void)
     int64_t hw = 0;
 
     while (eczas_hal_take_frame(buf, ECZAS_ADC_FRAME, &n, &hw)) {
+        int mode;
+        int dnr;
+        int audio_pin;
+        int audio_usb;
+
         if (n <= 0)
             continue;
+        mode = __atomic_load_n(&g_cfg_mode, __ATOMIC_ACQUIRE);
+        dnr = __atomic_load_n(&g_cfg_dnr, __ATOMIC_ACQUIRE);
+        audio_pin = __atomic_load_n(&g_cfg_audio_pin, __ATOMIC_ACQUIRE);
+        audio_usb = __atomic_load_n(&g_cfg_audio_usb, __ATOMIC_ACQUIRE);
+
+        if (g_am_dsp.mode != (eczas_rx_mode_t)mode) {
+            am_radio_dsp_set_mode(&g_am_dsp, (eczas_rx_mode_t)mode);
+            g_ulaw_len = 0u;
+        }
+        am_radio_dsp_set_dnr(&g_am_dsp, dnr);
+
+        if (mode == ECZAS_RX_MODE_NARROWBAND || !audio_pin)
+            eczas_hal_audio_pwm_set(0, 0);
+
+        if (mode == ECZAS_RX_MODE_WIDEBAND_RADIO) {
+            int i;
+
+            for (i = 0; i < n; i++) {
+                int16_t time_s = 0;
+                int16_t audio_s = 0;
+                int audio_ready = 0;
+
+                am_radio_dsp_process_sample(&g_am_dsp, buf[i],
+                                            &time_s, &audio_s, &audio_ready);
+                buf[i] = time_s;
+                if (audio_ready) {
+                    if (audio_pin)
+                        eczas_hal_audio_pwm_set(1, audio_s);
+                    if (audio_usb) {
+                        g_ulaw_pkt[g_ulaw_len++] = am_ulaw_encode(audio_s);
+                        if (g_ulaw_len >= AM_RADIO_PACKET_SAMPLES)
+                            flush_usb_audio_packet();
+                    } else {
+                        g_ulaw_len = 0u;
+                    }
+                }
+            }
+        }
+
         eczas_hal_set_bias(hw - (passed + (int64_t)n));
         passed += n;
         eczas_demod_process(&g_demod, buf, (size_t)n);
@@ -257,11 +408,13 @@ static void app_task(void *arg)
         for (;;)
             vTaskDelay(pdMS_TO_TICKS(1000));
     }
+    emit_cfg_line();
     for (;;) {
         int64_t now;
         int64_t next;
         int spin = 0;
 
+        poll_usb_commands();
         report_evq_drops();
         eczas_hal_diag_flush();
         /* Decode only with >= 50 ms until the edge this loop will arm. */
@@ -342,6 +495,8 @@ void app_main(void)
         ESP_LOGE(TAG, "timebase failed");
         return;
     }
+    am_radio_dsp_init(&g_am_dsp, (eczas_rx_mode_t)ECZAS_BOOT_RX_MODE);
+    (void)eczas_hal_set_rx_mode((eczas_rx_mode_t)ECZAS_BOOT_RX_MODE);
     if (evq_init() != 0) {
         ESP_LOGE(TAG, "event queue failed");
         return;

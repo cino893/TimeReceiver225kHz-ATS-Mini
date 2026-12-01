@@ -16,6 +16,9 @@
 #include "driver/ledc.h"
 #include "driver/uart.h"
 #include "esp_adc/adc_continuous.h"
+#if defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG) && CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#include "hal/usb_serial_jtag_ll.h"
+#endif
 #include "soc/gpio_reg.h"
 #include "soc/ledc_reg.h"
 #include "soc/soc.h"
@@ -69,13 +72,17 @@ static bool pps_on_alarm(gptimer_handle_t timer,
 # endif
 #endif
 
-#define LO_REQUEST_HZ 225989u
+#define LO_REQUEST_HZ          225989u /* 80 MHz / (2 * 177) -> 0xB100 (IF 988.70 Hz) */
+#define LO_WIDEBAND_REQUEST_HZ 215053u /* 80 MHz / (2 * 186) -> 0xBA00 (IF 9946.24 Hz) */
+#define AUDIO_PWM_FREQ_HZ      312500u /* 80 MHz / 256 -> exact 8-bit ultrasonic PWM */
+#define AUDIO_PWM_MID          128u
 
-/* Seeed Studio XIAO ESP32-S3 (Rev 2.0 MAIN PCB pinout) */
-#define LO_GPIO        9           /* D10 -> R15 (100R) -> SN74LV4053AD LO */
+/* Seeed Studio XIAO ESP32-S3 (Rev 2.2 MAIN PCB pinout) */
+#define LO_GPIO        9           /* D10 -> R15 (100R) -> 74HC4053D LO */
 #define PIN_ADC        GPIO_NUM_1  /* D0  <- ADC1_CH0 (AF_OUT via R25/C16) */
 #define ADC_CHAN       ADC_CHANNEL_0
 #define PIN_LED1_FRM   GPIO_NUM_2  /* D1  -> LED1 FRM */
+#define PIN_AUDIO_OUT  GPIO_NUM_3  /* D2  -> R34 (1k) / C31 (10n) / C32 (10u) -> J6 AUDIO_OUT */
 #define PIN_LED2_DCD   GPIO_NUM_4  /* D3  -> LED2 DCD */
 #define PIN_LED3_FIX   GPIO_NUM_5  /* D4  -> LED3 FIX */
 #define PIN_LED4       6           /* D5  -> LED4 PPS (copy of 1PPS) */
@@ -96,7 +103,7 @@ static bool pps_on_alarm(gptimer_handle_t timer,
 #define PPS_ARM_SLACK_US 30
 #define PPS_MIN_WIDTH_US 1000
 #define PPS_WIDTH_DEFAULT_US 100000u
-#define DIAG_CAP 4096u
+#define DIAG_CAP 8192u
 #define NMEA_CAP 256u
 
 _Static_assert(PIN_PPS < 32 && PIN_LED4 < 32,
@@ -118,6 +125,10 @@ static const gpio_num_t led_gpio[5] = {
 static gptimer_handle_t g_timer;
 static adc_continuous_handle_t g_adc;
 static int nmea_uart_ok;
+static int lo_channel_ready;
+static uint32_t g_lo_hz = LO_REQUEST_HZ;
+static int audio_pwm_ready;
+static int audio_pwm_active;
 
 static TaskHandle_t app_task_h;
 static TaskHandle_t dsp_task_h;
@@ -196,6 +207,19 @@ int eczas_hal_log_evt(const char *text)
     if (n < 0)
         return -1;
     hal_diag_write(NULL, (const uint8_t *)line, (size_t)n);
+    return 0;
+}
+
+int eczas_hal_diag_write_line(const char *line)
+{
+    size_t len;
+
+    if (!line)
+        return -1;
+    len = strlen(line);
+    if (len == 0u || len > DIAG_CAP)
+        return -1;
+    hal_diag_write(NULL, (const uint8_t *)line, len);
     return 0;
 }
 
@@ -308,12 +332,13 @@ static void uart_setup(void)
              ECZAS_NMEA_BAUD, (int)PIN_NMEA_TX, (int)PIN_NMEA_RX);
 }
 
-static void lo_setup(void)
+int eczas_hal_set_rx_mode(eczas_rx_mode_t mode)
 {
     ledc_timer_config_t timer;
-    ledc_channel_config_t ch;
     esp_err_t err_timer;
-    esp_err_t err_ch;
+    esp_err_t err_ch = ESP_OK;
+    int wideband = (mode == ECZAS_RX_MODE_WIDEBAND_RADIO) ? 1 : 0;
+    uint32_t req_hz = wideband ? LO_WIDEBAND_REQUEST_HZ : LO_REQUEST_HZ;
     uint32_t conf;
     uint32_t div;
     uint32_t frac;
@@ -329,19 +354,29 @@ static void lo_setup(void)
     timer.speed_mode = LEDC_MODE;
     timer.duty_resolution = LEDC_TIMER_1_BIT;
     timer.timer_num = LEDC_TIMER_0;
-    timer.freq_hz = LO_REQUEST_HZ;
+    timer.freq_hz = req_hz;
     timer.clk_cfg = LEDC_USE_APB_CLK;
     err_timer = ledc_timer_config(&timer);
 
-    memset(&ch, 0, sizeof ch);
-    ch.gpio_num = LO_GPIO;
-    ch.speed_mode = LEDC_MODE;
-    ch.channel = LEDC_CHANNEL_0;
-    ch.intr_type = LEDC_INTR_DISABLE;
-    ch.timer_sel = LEDC_TIMER_0;
-    ch.duty = 1; /* 1-bit timer: high for 1 of 2 counts */
-    ch.hpoint = 0;
-    err_ch = ledc_channel_config(&ch);
+    if (!lo_channel_ready) {
+        ledc_channel_config_t ch;
+
+        memset(&ch, 0, sizeof ch);
+        ch.gpio_num = LO_GPIO;
+        ch.speed_mode = LEDC_MODE;
+        ch.channel = LEDC_CHANNEL_0;
+        ch.intr_type = LEDC_INTR_DISABLE;
+        ch.timer_sel = LEDC_TIMER_0;
+        ch.duty = 1; /* 1-bit timer: high for 1 of 2 counts */
+        ch.hpoint = 0;
+        err_ch = ledc_channel_config(&ch);
+        if (err_ch == ESP_OK)
+            lo_channel_ready = 1;
+    } else {
+        err_ch = ledc_set_duty(LEDC_MODE, LEDC_CHANNEL_0, 1);
+        if (err_ch == ESP_OK)
+            err_ch = ledc_update_duty(LEDC_MODE, LEDC_CHANNEL_0);
+    }
 
     conf = REG_READ(LEDC_LSTIMER0_CONF_REG);
     div = (conf >> LEDC_CLK_DIV_LSTIMER0_S) & LEDC_CLK_DIV_LSTIMER0_V;
@@ -350,9 +385,7 @@ static void lo_setup(void)
               LEDC_APB_CLK_SEL_V) == 1u) ? 1u : 0u);
     frac = div & 0xFFu;
     integ = div >> 8;
-    /* ESP-IDF 5.5.3 writes LEDC_TIMER_n_BIT straight into the duty_res field.
-     * LEDC_TIMER_1_BIT is 1, and the counter range is [0, 2**field],
-     * so a 1-bit timer is already 1. The field is not (bits - 1). */
+    /* ESP-IDF 5.5.3 writes LEDC_TIMER_n_BIT straight into the duty_res field. */
     duty_res = lim;
     got = ledc_get_freq(LEDC_MODE, LEDC_TIMER_0);
     prec = (lim < 16u) ? (1u << lim) : 0u;
@@ -360,26 +393,131 @@ static void lo_setup(void)
     if (frac == 0u && integ != 0u && prec != 0u)
         hw = 80000000u / (integ * prec);
 
+    __atomic_store_n(&g_lo_hz, wideband ? 215054u : 225989u, __ATOMIC_RELEASE);
+
     ESP_LOGI(TAG,
-             "LO conf=0x%08lx div=0x%08lx integ=%lu frac=%lu lim=%lu tick=%lu get_freq=%lu hw=%lu",
+             "LO mode=%s conf=0x%08lx div=0x%08lx integ=%lu frac=%lu lim=%lu tick=%lu get_freq=%lu hw=%lu",
+             wideband ? "radio" : "time",
              (unsigned long)conf, (unsigned long)div, (unsigned long)integ,
              (unsigned long)frac, (unsigned long)lim, (unsigned long)tick,
              (unsigned long)got, (unsigned long)hw);
 
-    /* ledc_get_freq rounds 225988.70 Hz to 225989 on ESP-IDF 5.5.3, so
-     * the pass/fail check is the divider register. get_freq and hw stay
-     * in the info line above. A correct boot prints no EVT,LO. */
     if (err_timer != ESP_OK || err_ch != ESP_OK ||
-        lo_divider_ok(div, duty_res, tick) == 0) {
+        lo_divider_ok_for_mode(wideband, div, duty_res, tick) == 0) {
         char text[160];
 
         snprintf(text, sizeof text,
-                 "LO timer %d channel %d div 0x%08lx duty %lu tick %lu",
+                 "LO mode=%s timer %d channel %d div 0x%08lx duty %lu tick %lu",
+                 wideband ? "radio" : "time",
                  (int)err_timer, (int)err_ch,
                  (unsigned long)div, (unsigned long)duty_res,
                  (unsigned long)tick);
         eczas_hal_log_evt(text);
+        return -1;
     }
+    return 0;
+}
+
+uint32_t eczas_hal_get_lo_hz(void)
+{
+    return __atomic_load_n(&g_lo_hz, __ATOMIC_ACQUIRE);
+}
+
+static void audio_pwm_setup(void)
+{
+    ledc_timer_config_t timer;
+    ledc_channel_config_t ch;
+    esp_err_t err_t;
+    esp_err_t err_c;
+
+    memset(&timer, 0, sizeof timer);
+    timer.speed_mode = LEDC_MODE;
+    timer.duty_resolution = LEDC_TIMER_8_BIT;
+    timer.timer_num = LEDC_TIMER_1;
+    timer.freq_hz = AUDIO_PWM_FREQ_HZ;
+    timer.clk_cfg = LEDC_USE_APB_CLK;
+    err_t = ledc_timer_config(&timer);
+
+    memset(&ch, 0, sizeof ch);
+    ch.gpio_num = (int)PIN_AUDIO_OUT;
+    ch.speed_mode = LEDC_MODE;
+    ch.channel = LEDC_CHANNEL_1;
+    ch.intr_type = LEDC_INTR_DISABLE;
+    ch.timer_sel = LEDC_TIMER_1;
+    ch.duty = AUDIO_PWM_MID;
+    ch.hpoint = 0;
+    err_c = ledc_channel_config(&ch);
+
+    if (err_t != ESP_OK || err_c != ESP_OK) {
+        ESP_LOGE(TAG, "audio pwm timer %d ch %d", (int)err_t, (int)err_c);
+        return;
+    }
+    audio_pwm_ready = 1;
+    audio_pwm_active = 0;
+    ESP_LOGI(TAG, "Audio PWM GPIO%d 8-bit %lu Hz (LEDC_TIMER_1/CH1)",
+             (int)PIN_AUDIO_OUT, (unsigned long)AUDIO_PWM_FREQ_HZ);
+}
+
+void eczas_hal_audio_pwm_set(int enabled, int16_t pcm_sample)
+{
+    uint32_t duty;
+
+    if (!audio_pwm_ready)
+        return;
+    if (!enabled) {
+        if (audio_pwm_active) {
+            (void)ledc_set_duty(LEDC_MODE, LEDC_CHANNEL_1, AUDIO_PWM_MID);
+            (void)ledc_update_duty(LEDC_MODE, LEDC_CHANNEL_1);
+            audio_pwm_active = 0;
+        }
+        return;
+    }
+    duty = (uint32_t)(((int32_t)pcm_sample + 32768) >> 8);
+    if (duty > 255u)
+        duty = 255u;
+    (void)ledc_set_duty(LEDC_MODE, LEDC_CHANNEL_1, duty);
+    (void)ledc_update_duty(LEDC_MODE, LEDC_CHANNEL_1);
+    audio_pwm_active = 1;
+}
+
+int eczas_hal_usb_read_cmd(char *buf, size_t cap)
+{
+#if defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG) && CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    static char line[64];
+    static size_t len;
+
+    if (!buf || cap < 2u)
+        return 0;
+    while (usb_serial_jtag_ll_rxfifo_data_available()) {
+        uint8_t ch = 0u;
+
+        if (usb_serial_jtag_ll_read_rxfifo(&ch, 1u) != 1u)
+            break;
+        if (ch == '\r' || ch == '\n') {
+            if (len > 0u) {
+                size_t copy = len < (cap - 1u) ? len : (cap - 1u);
+
+                memcpy(buf, line, copy);
+                buf[copy] = '\0';
+                len = 0u;
+                return 1;
+            }
+        } else if (ch >= 0x20u && ch < 0x7Fu) {
+            if (len + 1u < sizeof line)
+                line[len++] = (char)ch;
+        }
+    }
+    return 0;
+#else
+    (void)buf;
+    (void)cap;
+    return 0;
+#endif
+}
+
+static void lo_setup(void)
+{
+    (void)eczas_hal_set_rx_mode(ECZAS_RX_MODE_NARROWBAND);
 }
 
 static int timer_setup(void)
@@ -438,6 +576,7 @@ int eczas_hal_bringup(void)
         return -1;
     uart_setup();
     lo_setup();
+    audio_pwm_setup();
     return 0;
 }
 

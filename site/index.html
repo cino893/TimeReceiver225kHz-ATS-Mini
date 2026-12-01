@@ -248,20 +248,85 @@
         </div>
       </div>
 
-      <!-- KARTA EKSPERYMENTALNA: ODSŁUCH I ODSZUMIANIE AUDIO (WEB AUDIO) -->
+      <!-- KARTA: POLSKIE RADIO JEDYNKA AM + ODSŁUCH I ODSZUMIANIE AUDIO (REV 2.2) -->
       <div class="subcard audio-card" aria-labelledby="audio-heading">
         <div class="audio-head">
           <div>
-            <span class="eyebrow" data-i18n="audio_eyebrow">Przetwarzanie w przeglądarce • 0% obciążenia ESP32</span>
+            <span class="eyebrow" data-i18n="audio_eyebrow">Rev 2.2 • Jednoczesny odbiór Zegara 225 kHz + Polskiego Radia Jedynka AM</span>
             <h3 id="audio-heading" data-i18n="audio_title">
-              Odsłuch i odszumianie audio (Web Audio — eksperymentalne)
+              Polskie Radio Jedynka AM (225 kHz) — odsłuch i odszumianie
             </h3>
           </div>
           <div class="audio-head-actions">
+            <span id="rx-lo-pill" class="pill pill-muted">LO: 225,99 kHz</span>
             <span id="audio-chain-pill" class="pill pill-muted" data-i18n="chain_bypass">Tor: Surowy (bypass)</span>
             <button id="btn-audio-demo" class="btn btn-secondary btn-sm" type="button" data-i18n="audio_demo_start">
               Testuj odsłuch (Demo szumu 225 kHz)
             </button>
+          </div>
+        </div>
+
+        <!-- Sterowanie odbiornikiem XIAO ESP32-S3 przez USB-Serial -->
+        <div class="radio-ctrl-box">
+          <div class="mode-row">
+            <div class="mode-text">
+              <strong data-i18n="rx_mode_label">Tryb odbioru (ESP32-S3)</strong>
+              <span id="rx-ctrl-hint" class="muted-sm" data-i18n="rx_ctrl_disconnected">
+                Połącz przez USB-C, aby przełączać tryb odbioru i wyjścia audio na płytce XIAO ESP32-S3.
+              </span>
+            </div>
+            <div class="mode-segmented" role="group" aria-label="Tryb odbioru">
+              <button id="btn-mode-time" class="mode-btn active" type="button" disabled data-i18n="mode_time">
+                Zegar 225 kHz (wąskie IF)
+              </button>
+              <button id="btn-mode-radio" class="mode-btn" type="button" disabled data-i18n="mode_radio">
+                Zegar + Polskie Radio Jedynka AM (szerokie IF)
+              </button>
+            </div>
+          </div>
+
+          <div class="toggle-list toggle-list-compact">
+            <label class="toggle-row" for="sw-audio-usb">
+              <span class="toggle-text">
+                <strong data-i18n="sw_usb_label">Odsłuch na żywo przez USB (8 kHz G.711 µ-law → Web Audio)</strong>
+                <span class="muted-sm" data-i18n="sw_usb_sub">
+                  Domyślnie WYŁ. Włączenie uruchamia strumień audio przez USB-C i przepuszcza go przez poniższe filtry Web Audio.
+                </span>
+              </span>
+              <span class="switch-wrap">
+                <span id="sw-usb-state" class="switch-state" data-i18n="state_off">WYŁ</span>
+                <input id="sw-audio-usb" type="checkbox" class="switch-input" disabled />
+                <span class="switch-slider" aria-hidden="true"></span>
+              </span>
+            </label>
+
+            <label class="toggle-row" for="sw-audio-pin">
+              <span class="toggle-text">
+                <strong data-i18n="sw_pin_label">Wyjście audio na pin D2 (GPIO3 / złącze J6 AUDIO_OUT)</strong>
+                <span class="muted-sm" data-i18n="sw_pin_sub">
+                  Sprzętowy sygnał analogowy (312,5 kHz PWM + filtr RC R34/C31/C32) na płytce MAIN Rev 2.2.
+                </span>
+              </span>
+              <span class="switch-wrap">
+                <span id="sw-pin-state" class="switch-state" data-i18n="state_on">WŁ</span>
+                <input id="sw-audio-pin" type="checkbox" class="switch-input" checked disabled />
+                <span class="switch-slider" aria-hidden="true"></span>
+              </span>
+            </label>
+
+            <label class="toggle-row" for="sw-esp-dnr">
+              <span class="toggle-text">
+                <strong data-i18n="sw_esp_dnr_label">ESP32 Noise Blanker (DNR — tłumienie trzasków impulsowych)</strong>
+                <span class="muted-sm" data-i18n="sw_esp_dnr_sub">
+                  Domyślnie WYŁ. Lekki filtr impulsowy w DSP ESP32-S3 na kanale AM 8 kHz (bez wpływu na kanał zegara).
+                </span>
+              </span>
+              <span class="switch-wrap">
+                <span id="sw-esp-dnr-state" class="switch-state" data-i18n="state_off">WYŁ</span>
+                <input id="sw-esp-dnr" type="checkbox" class="switch-input" disabled />
+                <span class="switch-slider" aria-hidden="true"></span>
+              </span>
+            </label>
           </div>
         </div>
 
@@ -296,7 +361,7 @@
         </div>
 
         <p class="audio-note" data-i18n="audio_honest_note">
-          <strong>Uczciwa uwaga:</strong> Oba filtry działają w 100% lokalnie w przeglądarce (0% obciążenia procesora XIAO ESP32-S3, zero ryzyka dla pętli fazy i dokładności zegara 225 kHz). Odszumianie AI mowy jest zoptymalizowane pod głos lektora i może tłumić muzykę. Obecny firmware Rev 2.x pracuje w wąskopasmowym trybie IF = 989 Hz dla maksymalnej dokładności czasu — pełny jednoczesny odsłuch AM Polskiego Radia Jedynka jest planowany w przyszłym trybie szerokopasmowym IF = 10 kHz.
+          <strong>Rev 2.2 na żywo:</strong> Jednoczesny odbiór <strong>Polskiego Radia Program I (Jedynka, AM na 225 kHz)</strong> i <strong>zegara atomowego e-CzasPL (PM na 225 kHz)</strong> działa już na pojedynczym XIAO ESP32-S3! W trybie szerokopasmowym (LO = 215,05 kHz, IF = 9,95 kHz) DSP rozdziela kanał zegara (DDC → 988,7 Hz) oraz obwiednię AM 8 kHz (ortogonalną do modulacji fazy ±1 rad) na sprzętowe wyjście <code>J6 AUDIO_OUT (D2/GPIO3)</code> i opcjonalny strumień USB. Oba filtry Web Audio (DSP DNR i AI mowy) działają w 100% lokalnie w przeglądarce (domyślnie WYŁ, 0% obciążenia ESP32).
         </p>
       </div>
 
@@ -326,7 +391,7 @@
     <section class="card" aria-labelledby="hw-heading">
       <div class="section-head">
         <div>
-          <span class="eyebrow" data-i18n="hw_eyebrow">Sprzęt Rev 2.1 • Gotowe PCBA JLCPCB (0 elementów SMD do lutowania w domu)</span>
+          <span class="eyebrow" data-i18n="hw_eyebrow">Sprzęt Rev 2.2 • Gotowe PCBA JLCPCB (0 elementów SMD do lutowania w domu)</span>
           <h2 id="hw-heading" data-i18n="hw_title">Domowy montaż w 4 prostych krokach</h2>
         </div>
         <a
@@ -389,7 +454,7 @@
             loading="lazy"
           />
           <figcaption>
-            <strong>MAIN (94 × 56 mm)</strong> — <span data-i18n="main_cap">Odbiornik RF/IF + 4 LED + XIAO ESP32-S3 (47 SMD JLCPCB)</span>
+            <strong>MAIN (94 × 56 mm)</strong> — <span data-i18n="main_cap">Odbiornik RF/IF 15,6 kHz + wyjście audio J6 + 4 LED + XIAO ESP32-S3 (50 SMD JLCPCB)</span>
           </figcaption>
         </figure>
       </div>

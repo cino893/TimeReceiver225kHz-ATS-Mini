@@ -2,7 +2,7 @@
 	(version "E")
 	(design
 		(source "C:\\develop\\TimeReceiver225kHz-ESP32-source\\ESP32\\hardware\\main\\eczas_main.kicad_sch")
-		(date "2026-12-01T11:50:50")
+		(date "2026-12-01T13:17:09")
 		(tool "Eeschema 10.0.8")
 		(sheet
 			(number "1")
@@ -11,7 +11,7 @@
 			(title_block
 				(title "e-CzasPL 225 kHz Main Board — XIAO ESP32-S3 (MAIN)")
 				(company "e-CzasPL 225 kHz Receiver")
-				(rev "2.1")
+				(rev "2.2")
 				(date "2026-12-01")
 				(source "eczas_main.kicad_sch")
 				(comment
@@ -164,7 +164,7 @@
 		)
 		(comp
 			(ref "C13")
-			(value "10n C0G")
+			(value "470p")
 			(footprint "Capacitor_SMD:C_0805_2012Metric")
 			(fields
 				(field
@@ -218,7 +218,7 @@
 		)
 		(comp
 			(ref "C14")
-			(value "10n C0G")
+			(value "10n")
 			(footprint "Capacitor_SMD:C_0805_2012Metric")
 			(fields
 				(field
@@ -272,7 +272,7 @@
 		)
 		(comp
 			(ref "C15")
-			(value "470p")
+			(value "47p C0G")
 			(footprint "Capacitor_SMD:C_0805_2012Metric")
 			(fields
 				(field
@@ -973,6 +973,114 @@
 			)
 		)
 		(comp
+			(ref "C31")
+			(value "10n")
+			(footprint "Capacitor_SMD:C_0805_2012Metric")
+			(fields
+				(field
+					(name "Footprint") "Capacitor_SMD:C_0805_2012Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "C")
+				(description "Unpolarized capacitor")
+			)
+			(property
+				(name "Sheetname")
+				(value "eczas_main")
+			)
+			(property
+				(name "Sheetfile")
+				(value "eczas_main.kicad_sch")
+			)
+			(property
+				(name "ki_keywords")
+				(value "cap capacitor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "C_*")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "9cb7b27a-b0bc-54c7-b536-ae8235c313bd")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "C32")
+			(value "10u")
+			(footprint "Capacitor_SMD:C_0805_2012Metric")
+			(fields
+				(field
+					(name "Footprint") "Capacitor_SMD:C_0805_2012Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "C")
+				(description "Unpolarized capacitor")
+			)
+			(property
+				(name "Sheetname")
+				(value "eczas_main")
+			)
+			(property
+				(name "Sheetfile")
+				(value "eczas_main.kicad_sch")
+			)
+			(property
+				(name "ki_keywords")
+				(value "cap capacitor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "C_*")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "4d9fb632-01d2-5f4d-8d29-0b7bcd9788cb")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
 			(ref "D1")
 			(value "red (FRM)")
 			(footprint "LED_SMD:LED_0805_2012Metric")
@@ -1560,6 +1668,60 @@
 			)
 		)
 		(comp
+			(ref "J6")
+			(value "AUDIO_OUT")
+			(footprint "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical")
+			(fields
+				(field
+					(name "Footprint") "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Connector_Generic")
+				(part "Conn_01x02")
+				(description "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)")
+			)
+			(property
+				(name "Sheetname")
+				(value "eczas_main")
+			)
+			(property
+				(name "Sheetfile")
+				(value "eczas_main.kicad_sch")
+			)
+			(property
+				(name "ki_keywords")
+				(value "connector")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "Connector*:*_1x??_*")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "43e3dfd0-94e8-5724-b0d3-b6de763d12b3")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
 			(ref "R10")
 			(value "100k")
 			(footprint "Resistor_SMD:R_0805_2012Metric")
@@ -1885,7 +2047,7 @@
 		)
 		(comp
 			(ref "R17")
-			(value "5k1")
+			(value "1k")
 			(footprint "Resistor_SMD:R_0805_2012Metric")
 			(fields
 				(field
@@ -1939,7 +2101,7 @@
 		)
 		(comp
 			(ref "R18")
-			(value "100k")
+			(value "10k")
 			(footprint "Resistor_SMD:R_0805_2012Metric")
 			(fields
 				(field
@@ -1993,7 +2155,7 @@
 		)
 		(comp
 			(ref "R19")
-			(value "5k1")
+			(value "2k2")
 			(footprint "Resistor_SMD:R_0805_2012Metric")
 			(fields
 				(field
@@ -2640,6 +2802,60 @@
 			)
 		)
 		(comp
+			(ref "R34")
+			(value "1k")
+			(footprint "Resistor_SMD:R_0805_2012Metric")
+			(fields
+				(field
+					(name "Footprint") "Resistor_SMD:R_0805_2012Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "R")
+				(description "Resistor")
+			)
+			(property
+				(name "Sheetname")
+				(value "eczas_main")
+			)
+			(property
+				(name "Sheetfile")
+				(value "eczas_main.kicad_sch")
+			)
+			(property
+				(name "ki_keywords")
+				(value "R res resistor")
+			)
+			(property
+				(name "ki_fp_filters")
+				(value "R_*")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "78931016-a37c-586a-bca1-b2e485ec21c7")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
 			(ref "RV1")
 			(value "100k")
 			(footprint "Potentiometer_SMD:Potentiometer_Bourns_TC33X_Vertical")
@@ -3119,7 +3335,7 @@
 				(names "/")
 				(tstamps "/")
 			)
-			(tstamps "f03cf3f4-8d75-5257-9ed9-059fa7b33596" "835f4f97-7005-524b-b2af-a274398a347c"
+			(tstamps "835f4f97-7005-524b-b2af-a274398a347c" "f03cf3f4-8d75-5257-9ed9-059fa7b33596"
 				"2ab2e049-70bf-542c-8e82-2cbcf774916f"
 			)
 			(units
@@ -3440,6 +3656,40 @@
 				(pin
 					(num "1")
 					(name "1")
+					(type "passive")
+				)
+			)
+		)
+		(libpart
+			(lib "Connector_Generic")
+			(part "Conn_01x02")
+			(description "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)")
+			(footprints
+				(fp "Connector*:*_1x??_*")
+			)
+			(fields
+				(field
+					(name "Reference") "J")
+				(field
+					(name "Value") "Conn_01x02")
+				(field
+					(name "Footprint")
+				)
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description") "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)")
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "Pin_1")
+					(type "passive")
+				)
+				(pin
+					(num "2")
+					(name "Pin_2")
 					(type "passive")
 				)
 			)
@@ -4197,32 +4447,42 @@
 		)
 		(net
 			(code "7")
-			(name "/BP_OUT")
+			(name "/AUDIO_FILT")
 			(class "Default")
 			(node
-				(ref "C14")
-				(pin "2")
-				(pintype "passive")
-			)
-			(node
-				(ref "R18")
-				(pin "2")
-				(pintype "passive")
-			)
-			(node
-				(ref "U3")
+				(ref "C31")
 				(pin "1")
-				(pintype "output")
+				(pintype "passive")
 			)
 			(node
-				(ref "U3")
-				(pin "5")
-				(pinfunction "+_5")
-				(pintype "input")
+				(ref "C32")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "R34")
+				(pin "2")
+				(pintype "passive")
 			)
 		)
 		(net
 			(code "8")
+			(name "/AUDIO_PWM")
+			(class "Default")
+			(node
+				(ref "R34")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U5")
+				(pin "3")
+				(pinfunction "D2/GPIO3/STRAP_3")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "9")
 			(name "/LED_DCD")
 			(class "Default")
 			(node
@@ -4238,7 +4498,7 @@
 			)
 		)
 		(net
-			(code "9")
+			(code "10")
 			(name "/LED_FIX")
 			(class "Default")
 			(node
@@ -4254,7 +4514,7 @@
 			)
 		)
 		(net
-			(code "10")
+			(code "11")
 			(name "/LED_FRM")
 			(class "Default")
 			(node
@@ -4270,7 +4530,7 @@
 			)
 		)
 		(net
-			(code "11")
+			(code "12")
 			(name "/LED_PPS")
 			(class "Default")
 			(node
@@ -4286,7 +4546,7 @@
 			)
 		)
 		(net
-			(code "12")
+			(code "13")
 			(name "/LO")
 			(class "Default")
 			(node
@@ -4308,7 +4568,7 @@
 			)
 		)
 		(net
-			(code "13")
+			(code "14")
 			(name "/LO_ESP")
 			(class "Default")
 			(node
@@ -4324,7 +4584,33 @@
 			)
 		)
 		(net
-			(code "14")
+			(code "15")
+			(name "/LP_OUT")
+			(class "Default")
+			(node
+				(ref "C13")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "R18")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "U3")
+				(pin "1")
+				(pintype "output")
+			)
+			(node
+				(ref "U3")
+				(pin "5")
+				(pinfunction "+_5")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "16")
 			(name "/MIX_OUT")
 			(class "Default")
 			(node
@@ -4340,7 +4626,7 @@
 			)
 		)
 		(net
-			(code "15")
+			(code "17")
 			(name "/NMEA_RX")
 			(class "Default")
 			(node
@@ -4357,7 +4643,7 @@
 			)
 		)
 		(net
-			(code "16")
+			(code "18")
 			(name "/NMEA_TX")
 			(class "Default")
 			(node
@@ -4374,7 +4660,7 @@
 			)
 		)
 		(net
-			(code "17")
+			(code "19")
 			(name "/PPS_ESP")
 			(class "Default")
 			(node
@@ -4390,7 +4676,7 @@
 			)
 		)
 		(net
-			(code "18")
+			(code "20")
 			(name "/RF_AMP")
 			(class "Default")
 			(node
@@ -4422,7 +4708,7 @@
 			)
 		)
 		(net
-			(code "19")
+			(code "21")
 			(name "/RF_INV")
 			(class "Default")
 			(node
@@ -4443,7 +4729,7 @@
 			)
 		)
 		(net
-			(code "20")
+			(code "22")
 			(name "/SIG_IN")
 			(class "Default")
 			(node
@@ -4459,9 +4745,14 @@
 			)
 		)
 		(net
-			(code "21")
+			(code "23")
 			(name "/VREF")
 			(class "Default")
+			(node
+				(ref "C14")
+				(pin "2")
+				(pintype "passive")
+			)
 			(node
 				(ref "C26")
 				(pin "1")
@@ -4474,11 +4765,6 @@
 			)
 			(node
 				(ref "R10")
-				(pin "2")
-				(pintype "passive")
-			)
-			(node
-				(ref "R19")
 				(pin "2")
 				(pintype "passive")
 			)
@@ -4547,7 +4833,7 @@
 			)
 		)
 		(net
-			(code "22")
+			(code "24")
 			(name "GND")
 			(class "Default")
 			(node
@@ -4616,6 +4902,11 @@
 				(pintype "passive")
 			)
 			(node
+				(ref "C31")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
 				(ref "D1")
 				(pin "1")
 				(pinfunction "K_1")
@@ -4649,6 +4940,12 @@
 				(ref "J5")
 				(pin "1")
 				(pinfunction "Pin_1_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "J6")
+				(pin "2")
+				(pinfunction "Pin_2_2")
 				(pintype "passive")
 			)
 			(node
@@ -4718,7 +5015,7 @@
 			)
 		)
 		(net
-			(code "23")
+			(code "25")
 			(name "Net-(C11-Pad1)")
 			(class "Default")
 			(node
@@ -4733,14 +5030,9 @@
 			)
 		)
 		(net
-			(code "24")
-			(name "Net-(C13-Pad1)")
+			(code "26")
+			(name "Net-(C14-Pad1)")
 			(class "Default")
-			(node
-				(ref "C13")
-				(pin "1")
-				(pintype "passive")
-			)
 			(node
 				(ref "C14")
 				(pin "1")
@@ -4752,13 +5044,18 @@
 				(pintype "passive")
 			)
 			(node
+				(ref "R18")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
 				(ref "R19")
 				(pin "1")
 				(pintype "passive")
 			)
 		)
 		(net
-			(code "25")
+			(code "27")
 			(name "Net-(D1-A)")
 			(class "Default")
 			(node
@@ -4774,7 +5071,7 @@
 			)
 		)
 		(net
-			(code "26")
+			(code "28")
 			(name "Net-(D2-A)")
 			(class "Default")
 			(node
@@ -4790,7 +5087,7 @@
 			)
 		)
 		(net
-			(code "27")
+			(code "29")
 			(name "Net-(D3-A)")
 			(class "Default")
 			(node
@@ -4806,7 +5103,7 @@
 			)
 		)
 		(net
-			(code "28")
+			(code "30")
 			(name "Net-(D4-A)")
 			(class "Default")
 			(node
@@ -4822,7 +5119,7 @@
 			)
 		)
 		(net
-			(code "29")
+			(code "31")
 			(name "Net-(J5-Pin_3)")
 			(class "Default")
 			(node
@@ -4838,7 +5135,23 @@
 			)
 		)
 		(net
-			(code "30")
+			(code "32")
+			(name "Net-(J6-Pin_1)")
+			(class "Default")
+			(node
+				(ref "C32")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "J6")
+				(pin "1")
+				(pinfunction "Pin_1_1")
+				(pintype "passive")
+			)
+		)
+		(net
+			(code "33")
 			(name "Net-(R24-Pad2)")
 			(class "Default")
 			(node
@@ -4854,7 +5167,7 @@
 			)
 		)
 		(net
-			(code "31")
+			(code "34")
 			(name "Net-(U1A-+)")
 			(class "Default")
 			(node
@@ -4875,7 +5188,7 @@
 			)
 		)
 		(net
-			(code "32")
+			(code "35")
 			(name "Net-(U1A--)")
 			(class "Default")
 			(node
@@ -4896,7 +5209,7 @@
 			)
 		)
 		(net
-			(code "33")
+			(code "36")
 			(name "Net-(U1B--)")
 			(class "Default")
 			(node
@@ -4917,17 +5230,17 @@
 			)
 		)
 		(net
-			(code "34")
+			(code "37")
 			(name "Net-(U3A--)")
 			(class "Default")
 			(node
 				(ref "C13")
-				(pin "2")
+				(pin "1")
 				(pintype "passive")
 			)
 			(node
-				(ref "R18")
-				(pin "1")
+				(ref "R19")
+				(pin "2")
 				(pintype "passive")
 			)
 			(node
@@ -4938,7 +5251,7 @@
 			)
 		)
 		(net
-			(code "35")
+			(code "38")
 			(name "Net-(U3B--)")
 			(class "Default")
 			(node
@@ -4964,7 +5277,7 @@
 			)
 		)
 		(net
-			(code "36")
+			(code "39")
 			(name "unconnected-(U5-3V3_OUT-Pad12)")
 			(class "Default")
 			(node
@@ -4975,18 +5288,7 @@
 			)
 		)
 		(net
-			(code "37")
-			(name "unconnected-(U5-D2{slash}GPIO3{slash}STRAP-Pad3)")
-			(class "Default")
-			(node
-				(ref "U5")
-				(pin "3")
-				(pinfunction "D2/GPIO3/STRAP_3")
-				(pintype "bidirectional+no_connect")
-			)
-		)
-		(net
-			(code "38")
+			(code "40")
 			(name "unconnected-(U5-D9{slash}GPIO8-Pad10)")
 			(class "Default")
 			(node

@@ -20,7 +20,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DATE = "2026-12-01"
-REV = "2.1"
+REV = "2.2"
 
 NS = uuid.UUID("7f31b8e0-5c2a-4c11-9c01-225000000001")
 
@@ -308,6 +308,7 @@ PIN_LOCAL: dict[tuple[str, int], dict[str, tuple[float, float]]] = {
         "13": (12.7, 2.54), "14": (-12.7, 5.08), "15": (-12.7, -2.54), "16": (2.54, 17.78),
     },
     ("Regulator_Linear:XC6206PxxxMR", 1): {"1": (0, -7.62), "2": (7.62, 0), "3": (-7.62, 0)},
+    ("Connector_Generic:Conn_01x02", 1): {"1": (-5.08, 0), "2": (-5.08, -2.54)},
     ("Connector_Generic:Conn_01x03", 1): {"1": (-5.08, 2.54), "2": (-5.08, 0), "3": (-5.08, -2.54)},
     ("Connector_Generic:Conn_01x04", 1): {"1": (-5.08, 2.54), "2": (-5.08, 0), "3": (-5.08, -2.54), "4": (-5.08, -5.08)},
     ("Connector:TestPoint", 1): {"1": (0, 0)},
@@ -842,11 +843,11 @@ def build_main() -> SchematicBuilder:
     # Clean 6-block A3 layout (top row: RF, MIX, AF; bottom row: PWR, MCU, OUT)
     sch.box(15.24, 15.24, 157.48, 127.00, "1. RF FRONT-END (U1A x11, U1B INV)")
     sch.box(162.56, 15.24, 241.30, 127.00, "2. 3.3V POLARITY MIXER (74HC4053D)")
-    sch.box(246.38, 15.24, 403.86, 127.00, "3. 1 kHz MFB BANDPASS & GAIN (U3A/U3B)")
+    sch.box(246.38, 15.24, 403.86, 127.00, "3. 15.6 kHz MFB LOW-PASS & GAIN (U3A/U3B)")
 
     sch.box(15.24, 134.62, 187.96, 236.22, "4. ANALOG POWER (+5V_F, +5V_HEAD, +3.3VA, VREF) & IC DECOUPLING")
     sch.box(193.04, 134.62, 297.18, 236.22, "5. MCU — SEEED STUDIO XIAO ESP32-S3")
-    sch.box(302.26, 134.62, 403.86, 236.22, "6. STATUS LEDS, 1PPS & NMEA OUTPUT")
+    sch.box(302.26, 134.62, 403.86, 236.22, "6. STATUS LEDS, 1PPS/NMEA & AUDIO OUT (J6)")
 
     # =====================================================================
     # BLOCK 1: RF FRONT-END (J2 -> C10/R10 -> U1A x11 -> U1B x-1)
@@ -1015,22 +1016,26 @@ def build_main() -> SchematicBuilder:
     u2_14 = U2.pin("14")
 
     # =====================================================================
-    # BLOCK 3: 1 kHz MFB BANDPASS (U3A) & ADJUSTABLE GAIN (U3B + RV1) -> ADC
+    # BLOCK 3: 15.6 kHz MFB LOW-PASS (U3A) & WIDEBAND GAIN (U3B + RV1) -> ADC
     # =====================================================================
-    # U3A mirrored X so pin 2 (-) is on TOP (y = 60.96) and pin 3 (+) on BOTTOM (y = 66.04)
-    # All-Basic MFB values: R17=5k1, R19=5k1, R18=100k, C13=C14=10n C0G -> f0=996.7 Hz, Q=3.13, Av=9.8x
+    # U3A mirrored X so pin 2 (-) is on TOP (y = 60.96) and pin 3 (+) on BOTTOM (y = 66.04).
+    # Rev 2.2 2nd-order MFB LPF (100% JLCPCB Basic parts!):
+    #   R17=1k (MIX_OUT->N1), C14=10n (N1->VREF), R19=2k2 (N1->U3A-),
+    #   R18=10k (N1->LP_OUT), C13=470p (U3A-->LP_OUT)
+    #   -> f0 = 15.65 kHz, Q = 0.664, Av = -9.3x (passes both 989 Hz narrowband
+    #      and 9.95 +/- 4.5 kHz Polskie Radio Jedynka AM flatly, rejects >20 kHz Nyquist!).
     y_mfb = u2_14[1]  # 60.96
-    R17 = sch.add_sym(SymInst("Device:R", "R17", "5k1", "Resistor_SMD:R_0805_2012Metric", 261.62, y_mfb, rot=90))
-    R19 = sch.add_sym(SymInst("Device:R", "R19", "5k1", "Resistor_SMD:R_0805_2012Metric", 271.78, 78.74))
-    C13 = sch.add_sym(SymInst("Device:C", "C13", "10n C0G", "Capacitor_SMD:C_0805_2012Metric", 281.94, y_mfb, rot=90))
+    R17 = sch.add_sym(SymInst("Device:R", "R17", "1k", "Resistor_SMD:R_0805_2012Metric", 261.62, y_mfb, rot=90))
+    C14 = sch.add_sym(SymInst("Device:C", "C14", "10n", "Capacitor_SMD:C_0805_2012Metric", 271.78, 78.74))
+    R19 = sch.add_sym(SymInst("Device:R", "R19", "2k2", "Resistor_SMD:R_0805_2012Metric", 281.94, y_mfb, rot=90))
     U3A = sch.add_sym(SymInst(
         "eczas:MCP6022", "U3", "MCP6022", "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
         302.26, 63.50, mirror="x", unit=1, key="U3A",
         ref_pos=(302.26, 55.88, "center"),
         val_pos=(302.26, 72.39, "center"),
     ))
-    C14 = sch.add_sym(SymInst("Device:C", "C14", "10n C0G", "Capacitor_SMD:C_0805_2012Metric", 302.26, 43.18, rot=90))
-    R18 = sch.add_sym(SymInst("Device:R", "R18", "100k", "Resistor_SMD:R_0805_2012Metric", 302.26, 30.48, rot=90))
+    R18 = sch.add_sym(SymInst("Device:R", "R18", "10k", "Resistor_SMD:R_0805_2012Metric", 302.26, 43.18, rot=90))
+    C13 = sch.add_sym(SymInst("Device:C", "C13", "470p", "Capacitor_SMD:C_0805_2012Metric", 302.26, 30.48, rot=90))
 
     # U3B (non-inverting: + pin 5 on TOP aligned with U3A.out y=63.50 -> U3B center y=66.04)
     U3B = sch.add_sym(SymInst(
@@ -1039,7 +1044,7 @@ def build_main() -> SchematicBuilder:
         ref_pos=(345.44, 58.42, "center"),
         val_pos=(345.44, 74.93, "center"),
     ))
-    # U3B feedback below U3B: R23 (from U3B_INM to VREF), R24 + RV1 (SMD Bourns TC33X) || C15 (to AF_OUT)
+    # U3B feedback below U3B: R23 (from U3B_INM to VREF), R24 + RV1 (SMD Bourns TC33X) || C15 (47p C0G wideband)
     R23 = sch.add_sym(SymInst("Device:R", "R23", "4k7", "Resistor_SMD:R_0805_2012Metric", 332.74, 96.52))
     R24 = sch.add_sym(SymInst("Device:R", "R24", "2k2", "Resistor_SMD:R_0805_2012Metric", 342.90, 86.36, rot=90))
     RV1 = sch.add_sym(SymInst(
@@ -1048,7 +1053,7 @@ def build_main() -> SchematicBuilder:
         ref_pos=(360.68, 90.0, "center"),
         val_pos=(360.68, 92.2, "center"),
     ))
-    C15 = sch.add_sym(SymInst("Device:C", "C15", "470p", "Capacitor_SMD:C_0805_2012Metric", 353.06, 104.14, rot=90))
+    C15 = sch.add_sym(SymInst("Device:C", "C15", "47p C0G", "Capacitor_SMD:C_0805_2012Metric", 353.06, 104.14, rot=90))
 
     # Output RC filter to ADC: TP3, R25 (1k), C16 (10n)
     TP3 = sch.add_sym(SymInst(
@@ -1064,27 +1069,27 @@ def build_main() -> SchematicBuilder:
     sch.wire(u2_14, R17.pin("1"))
     sch.label("MIX_OUT", 228.60, y_mfb, 0, "left")
 
-    # BP_N1 junction
-    sch.wire(R17.pin("2"), C13.pin("1"))
-    sch.wire((271.78, y_mfb), R19.pin("1"))
-    sch.wire(R19.pin("2"), (271.78, 88.90))
+    # LP_N1 junction (R17.2 -> R19.1, C14 -> VREF, R18 -> LP_OUT)
+    sch.wire(R17.pin("2"), R19.pin("1"))
+    sch.wire((271.78, y_mfb), C14.pin("1"))
+    sch.wire(C14.pin("2"), (271.78, 88.90))
     sch.label("VREF", 271.78, 88.90, 0, "left")
 
-    # C13 -> U3A(-), R18 feedback, C14 feedback from BP_N1 to BP_OUT
+    # R19 -> U3A(-), C13 feedback (U3A- -> LP_OUT), R18 feedback (LP_N1 -> LP_OUT)
     u3a_m, u3a_p, u3a_o = U3A.pin("2"), U3A.pin("3"), U3A.pin("1")
-    sch.wire(C13.pin("2"), u3a_m)
-    sch.poly([(271.78, y_mfb), (271.78, 43.18), C14.pin("1")])
-    sch.poly([C14.pin("2"), (317.50, 43.18), (317.50, u3a_o[1]), u3a_o])
-    sch.poly([(289.56, y_mfb), (289.56, 30.48), R18.pin("1")])
-    sch.poly([R18.pin("2"), (317.50, 30.48), (317.50, 43.18)])
+    sch.wire(R19.pin("2"), u3a_m)
+    sch.poly([(271.78, y_mfb), (271.78, 43.18), R18.pin("1")])
+    sch.poly([R18.pin("2"), (317.50, 43.18), (317.50, u3a_o[1]), u3a_o])
+    sch.poly([(289.56, y_mfb), (289.56, 30.48), C13.pin("1")])
+    sch.poly([C13.pin("2"), (317.50, 30.48), (317.50, 43.18)])
     sch.poly([u3a_p, (289.56, u3a_p[1]), (289.56, 78.74)])
     sch.label("VREF", 281.94, 78.74, 0, "left")
     sch.wire((281.94, 78.74), (289.56, 78.74))
 
-    # BP_OUT -> U3B(+)
+    # LP_OUT -> U3B(+)
     u3b_p, u3b_m, u3b_o = U3B.pin("5"), U3B.pin("6"), U3B.pin("7")
     sch.wire(u3a_o, u3b_p)
-    sch.label("BP_OUT", 320.04, u3a_o[1], 0, "left")
+    sch.label("LP_OUT", 320.04, u3a_o[1], 0, "left")
 
     # U3B feedback (R23 to VREF; R24 -> RV1 rheostat (pin 2 tied to pin 3) || C15 -> AF_OUT)
     # Route C15.1 via x=337.82 (clear of R23 at x=332.74!) so R23 is NOT shorted across VREF.
@@ -1243,11 +1248,11 @@ def build_main() -> SchematicBuilder:
         ref_pos=(243.84, 166.37, "center"),
         val_pos=(243.84, 194.31, "center"),
     ))
-    # Left pins 1..7: D0=ADC_IN, D1=LED_FRM, D2=NC, D3=LED_DCD, D4=LED_FIX, D5=LED_PPS, D6=NMEA_TX
+    # Left pins 1..7: D0=ADC_IN, D1=LED_FRM, D2=AUDIO_PWM, D3=LED_DCD, D4=LED_FIX, D5=LED_PPS, D6=NMEA_TX
     left_map = {
         "1": "ADC_IN",
         "2": "LED_FRM",
-        "3": None,       # D2/GPIO3 strapping -> NC
+        "3": "AUDIO_PWM",  # D2/GPIO3 -> R34/C31/C32 -> J6 AUDIO_OUT (AC-coupled, strapping-safe)
         "4": "LED_DCD",
         "5": "LED_FIX",
         "6": "LED_PPS",
@@ -1281,8 +1286,9 @@ def build_main() -> SchematicBuilder:
         sch.label(net, pt[0] + 15.24, pt[1], 0, "right")
 
     sch.text(
-        "USB-C on XIAO = 5V power + native USB-Serial/JTAG console (STS/FRM/EVT).\n"
-        "Wi-Fi & BLE compiled out. D2 (GPIO3 strapping) and 3V3 left NC.",
+        "USB-C on XIAO = 5V power + native USB-Serial/JTAG\n"
+        "console (STS/FRM/EVT/CFG/AUD). Wi-Fi & BLE off.\n"
+        "D2 (GPIO3) = 312.5 kHz PWM audio -> J6. 3V3 NC.",
         198.12, 213.36, size=1.35,
     )
 
@@ -1310,8 +1316,8 @@ def build_main() -> SchematicBuilder:
         sch.wire(d.pin("1"), (358.14, y))
 
     # Common GND rail for all 4 LEDs
-    sch.wire((358.14, 152.40), (358.14, 208.28))
-    sch.add_power("GND", 358.14, 208.28)
+    sch.wire((358.14, 152.40), (358.14, 200.66))
+    sch.add_power("GND", 358.14, 200.66)
 
     # 1PPS series resistor R26 + output header J5 (1=GND, 2=NMEA_TX, 3=PPS_OUT, 4=NMEA_RX)
     J5 = sch.add_sym(SymInst(
@@ -1336,23 +1342,46 @@ def build_main() -> SchematicBuilder:
     sch.poly([(363.22, j5_4[1] + 5.08), (383.54, j5_4[1] + 5.08), (383.54, j5_4[1]), j5_4])
     sch.label("NMEA_RX", 363.22, j5_4[1] + 5.08, 0, "left")
 
+    # Rev 2.2 Hardware AM Audio Output: AUDIO_PWM (D2/GPIO3) -> R34 (1k) -> C31 (10n->GND) -> C32 (10u AC) -> J6 (AUDIO_OUT)
+    y_aud = 210.82
+    R34 = sch.add_sym(SymInst("Device:R", "R34", "1k", "Resistor_SMD:R_0805_2012Metric", 363.22, y_aud, rot=90))
+    C31 = sch.add_sym(SymInst("Device:C", "C31", "10n", "Capacitor_SMD:C_0805_2012Metric", 373.38, 220.98))
+    C32 = sch.add_sym(SymInst("Device:C", "C32", "10u", "Capacitor_SMD:C_0805_2012Metric", 386.08, y_aud, rot=90))
+    J6 = sch.add_sym(SymInst(
+        "Connector_Generic:Conn_01x02", "J6", "AUDIO_OUT", "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+        398.78, y_aud,
+        ref_pos=(398.78, y_aud - 5.0, "center"),
+        val_pos=(398.78, y_aud + 7.2, "center"),
+    ))
+    sch.wire((347.98, y_aud), R34.pin("1"))
+    sch.label("AUDIO_PWM", 347.98, y_aud, 0, "left")
+    sch.wire(R34.pin("2"), C32.pin("1"))
+    sch.wire((373.38, y_aud), C31.pin("1"))
+    sch.label("AUDIO_FILT", 373.38, y_aud, 0, "center")
+    sch.wire(C31.pin("2"), (373.38, 231.14))
+    sch.add_power("GND", 373.38, 231.14)
+    sch.wire(C32.pin("2"), J6.pin("1"))
+    j6_2 = J6.pin("2")
+    sch.poly([j6_2, (391.16, j6_2[1]), (391.16, 231.14)])
+    sch.add_power("GND", 391.16, 231.14)
+
     # Mounting holes H1..H4
-    for idx, hx in enumerate((314.96, 332.74, 350.52, 368.30), start=1):
+    for idx, hx in enumerate((307.34, 320.04, 332.74, 345.44), start=1):
         sch.add_sym(SymInst(
             "Mechanical:MountingHole", f"H{idx}", "M3", "MountingHole:MountingHole_3.2mm_M3",
-            hx, 223.52, in_bom=False,
-            ref_pos=(hx + 3.0, 222.2, "left"),
-            val_pos=(hx + 3.0, 224.8, "left"),
+            hx, 226.06, in_bom=False,
+            ref_pos=(hx + 2.8, 224.8, "left"),
+            val_pos=(hx + 2.8, 227.3, "left"),
         ))
 
     # Clean, concise engineering summary at bottom of A3 (y = 243..282)
     sch.text(
-        "MAIN BOARD ENGINEERING NOTES (Rev 2.1 — Seeed Studio XIAO ESP32-S3, JLCPCB PCBA Ready):\n"
+        "MAIN BOARD ENGINEERING NOTES (Rev 2.2 — Seeed Studio XIAO ESP32-S3, Simultaneous Radio AM + Atomic Clock, JLCPCB PCBA Ready):\n"
         "• RF stage: U1A (MCP6022, C57639) gain = 1 + 10k/1k = 11x (fit R11 = 0R for gain 1x if field > 100 dBuV/m). U1B gain = -1x. Both biased at VREF = 1.65 V.\n"
-        "• Mixer: U2 = 74HC4053D (Nexperia SO-16, C547012; drop-in CD74HC4053M96 / SN74LV4053ADR). LO = 225,988.70 Hz (80 MHz / 354, 0 frac jitter).\n"
-        "• AF stage: U3A MFB bandpass f0 = 996.7 Hz, Q = 3.13, Av = 9.8x (R17=R19=5k1, R18=100k Basic; C13/C14 10n C0G). U3B gain = 1.47x..22.7x via SMD RV1 (TC33X-2-104E).\n"
-        "• Power & GND: Feed USB-C on XIAO only. U4 = XC6206P332MR (JLCPCB Basic C5446, SOT-23; pin-compatible drop-in low-noise upgrade: MCP1700-3302E/TT). Star GND at U4.\n"
-        "• Cable J2 <-> HEAD J1: 3-wire shielded (1=+5V_HEAD, 2=SIG_IN, 3=GND, shield=GND). All SMD assembled by JLCPCB; home assembly = J2, J5, U5 (XIAO) only.",
+        "• Mixer: U2 = 74HC4053D (Nexperia SO-16, C547012). LO = 225,988.70 Hz (TIME mode, IF=989 Hz) or 215,053.76 Hz (RADIO+TIME mode, IF=9.95 kHz, 0 frac jitter).\n"
+        "• AF stage: U3A broadband MFB LPF f0 = 15.65 kHz, Q = 0.66, Av = -9.3x (100% JLCPCB Basic: R17=1k, R19=2k2, R18=10k, C14=10n, C13=470p). U3B gain = 1.47x..22.7x (C15=47p C0G).\n"
+        "• Hardware audio: U5 D2/GPIO3 (312.5 kHz 8-bit LEDC PWM) -> R34 (1k) + C31 (10n, fc=15.9 kHz) -> C32 (10u AC) -> J6 AUDIO_OUT (line/amp/headphone amp, pin 1=AUD, 2=GND).\n"
+        "• Power & GND: Feed USB-C on XIAO only. U4 = XC6206P332MR (Basic C5446; drop-in MCP1700-3302E/TT). Home assembly = J2, J5, J6, U5 (XIAO) only.",
         17.78, 243.84, size=1.45,
     )
 

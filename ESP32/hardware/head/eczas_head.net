@@ -2,7 +2,7 @@
 	(version "E")
 	(design
 		(source "C:\\develop\\TimeReceiver225kHz-ESP32-source\\ESP32\\hardware\\head\\eczas_head.kicad_sch")
-		(date "2026-12-01T11:50:48")
+		(date "2026-12-01T13:13:33")
 		(tool "Eeschema 10.0.8")
 		(sheet
 			(number "1")
@@ -11,7 +11,7 @@
 			(title_block
 				(title "e-CzasPL 225 kHz Active Ferrite Head (HEAD)")
 				(company "e-CzasPL 225 kHz Receiver")
-				(rev "2.1")
+				(rev "2.2")
 				(date "2026-12-01")
 				(source "eczas_head.kicad_sch")
 				(comment

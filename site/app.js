@@ -48,15 +48,26 @@ const I18N = {
     met_adc: 'Poziom ADC (RMS / zakres)',
     met_last_frm: 'Ostatnia ramka (status / RS / D)',
     prog_title: 'Postęp minuty i ramek e-CzasPL (0–59 s, ramka co 3 s)',
-    audio_eyebrow: 'Przetwarzanie w przeglądarce • 0% obciążenia ESP32',
-    audio_title: 'Odsłuch i odszumianie audio (Web Audio — eksperymentalne)',
+    audio_eyebrow: 'Rev 2.2 • Jednoczesny odbiór Zegara 225 kHz + Polskiego Radia Jedynka AM',
+    audio_title: 'Polskie Radio Jedynka AM (225 kHz) — odsłuch i odszumianie',
     audio_demo_start: 'Testuj odsłuch (Demo szumu 225 kHz)',
     audio_demo_stop: 'Zatrzymaj test odsłuchu',
+    rx_mode_label: 'Tryb odbioru (ESP32-S3)',
+    rx_ctrl_disconnected: 'Połącz przez USB-C, aby przełączać tryb odbioru i wyjścia audio na płytce XIAO ESP32-S3.',
+    rx_ctrl_connected: 'Sterowanie na żywo płytką XIAO ESP32-S3 przez komendy USB-Serial.',
+    mode_time: 'Zegar 225 kHz (wąskie IF)',
+    mode_radio: 'Zegar + Polskie Radio Jedynka AM (szerokie IF)',
+    sw_usb_label: 'Odsłuch na żywo przez USB (8 kHz G.711 µ-law → Web Audio)',
+    sw_usb_sub: 'Domyślnie WYŁ. Włączenie uruchamia strumień audio przez USB-C i przepuszcza go przez poniższe filtry Web Audio.',
+    sw_pin_label: 'Wyjście audio na pin D2 (GPIO3 / złącze J6 AUDIO_OUT)',
+    sw_pin_sub: 'Sprzętowy sygnał analogowy (312,5 kHz PWM + filtr RC R34/C31/C32) na płytce MAIN Rev 2.2.',
+    sw_esp_dnr_label: 'ESP32 Noise Blanker (DNR — tłumienie trzasków impulsowych)',
+    sw_esp_dnr_sub: 'Domyślnie WYŁ. Lekki filtr impulsowy w DSP ESP32-S3 na kanale AM 8 kHz (bez wpływu na kanał zegara).',
     sw_dsp_label: 'Odszumianie DSP (DNR: filtr pasmowy mowy + Auto-Notch + redukcja szumu)',
     sw_dsp_sub: 'Filtr 300–3100 Hz, automatyczne wycinanie brumu 100 Hz, gwizdu 989 Hz i pisku przetwornicy 4,2 kHz.',
     sw_ai_label: 'Odszumianie AI mowy (eksperymentalne, po stronie przeglądarki — 0% obciążenia ESP32)',
     sw_ai_sub: 'Widmowa bramka aktywności mowy i tłumienie szumu tła między sylabami w Web Audio API.',
-    audio_honest_note: '<strong>Uczciwa uwaga:</strong> Oba filtry działają w 100% lokalnie w przeglądarce (0% obciążenia procesora XIAO ESP32-S3, zero ryzyka dla pętli fazy i dokładności zegara 225 kHz). Odszumianie AI mowy jest zoptymalizowane pod głos lektora i może tłumić muzykę. Obecny firmware Rev 2.x pracuje w wąskopasmowym trybie IF = 989 Hz dla maksymalnej dokładności czasu — pełny jednoczesny odsłuch AM Polskiego Radia Jedynka jest planowany w przyszłym trybie szerokopasmowym IF = 10 kHz.',
+    audio_honest_note: '<strong>Rev 2.2 na żywo:</strong> Jednoczesny odbiór <strong>Polskiego Radia Program I (Jedynka, AM na 225 kHz)</strong> i <strong>zegara atomowego e-CzasPL (PM na 225 kHz)</strong> działa już na pojedynczym XIAO ESP32-S3! W trybie szerokopasmowym (LO = 215,05 kHz, IF = 9,95 kHz) DSP rozdziela kanał zegara (DDC → 988,7 Hz) oraz obwiednię AM 8 kHz (ortogonalną do modulacji fazy ±1 rad) na sprzętowe wyjście <code>J6 AUDIO_OUT (D2/GPIO3)</code> i opcjonalny strumień USB. Oba filtry Web Audio (DSP DNR i AI mowy) działają w 100% lokalnie w przeglądarce (domyślnie WYŁ, 0% obciążenia ESP32).',
     state_off: 'WYŁ',
     state_on: 'WŁ',
     chain_bypass: 'Tor: Surowy (bypass)',
@@ -70,7 +81,7 @@ const I18N = {
     log_copy: 'Kopiuj',
     log_copied: 'Skopiowano!',
     log_clear: 'Wyczyść',
-    hw_eyebrow: 'Sprzęt Rev 2.1 • Gotowe PCBA JLCPCB (0 elementów SMD do lutowania w domu)',
+    hw_eyebrow: 'Sprzęt Rev 2.2 • Gotowe PCBA JLCPCB (0 elementów SMD do lutowania w domu)',
     hw_title: 'Domowy montaż w 4 prostych krokach',
     hw_docs_link: 'Pełna instrukcja JLCPCB i BOM',
     step1_t: 'Cewka L1',
@@ -82,7 +93,7 @@ const I18N = {
     step4_t: 'USB-C + 1 klik',
     step4_d: 'Podłącz przewód USB-C do komputera, kliknij <strong>„Wgraj firmware (1 klik)”</strong> u góry strony i obróć pręt ferrytowy na najlepszy CNR.',
     head_cap: 'Antena ferrytowa L1 + wtórnik JFET (9 SMD JLCPCB)',
-    main_cap: 'Odbiornik RF/IF + 4 LED + XIAO ESP32-S3 (47 SMD JLCPCB)',
+    main_cap: 'Odbiornik RF/IF 15,6 kHz + wyjście audio J6 + 4 LED + XIAO ESP32-S3 (50 SMD JLCPCB)',
     dl_head_zip: 'Pobierz pakiet HEAD (JLCPCB PCBA)',
     dl_main_zip: 'Pobierz pakiet MAIN (JLCPCB PCBA)',
     dl_fw_bin: 'Pobierz firmware (.bin)',
@@ -137,15 +148,26 @@ const I18N = {
     met_adc: 'ADC level (RMS / min..max)',
     met_last_frm: 'Last frame (status / RS / D)',
     prog_title: 'Minute & e-CzasPL frame progress (0–59 s, 1 frame every 3 s)',
-    audio_eyebrow: 'Browser-side processing • 0% ESP32 CPU load',
-    audio_title: 'Audio Monitoring & Denoising (Web Audio — experimental)',
+    audio_eyebrow: 'Rev 2.2 • Simultaneous 225 kHz Atomic Clock + Polskie Radio Jedynka AM',
+    audio_title: 'Polskie Radio Jedynka AM (225 kHz) — Live Audio & Denoising',
     audio_demo_start: 'Test audio (225 kHz noise demo)',
     audio_demo_stop: 'Stop audio test',
+    rx_mode_label: 'Receiver mode (ESP32-S3)',
+    rx_ctrl_disconnected: 'Connect over USB-C to switch receiver mode and audio outputs on XIAO ESP32-S3.',
+    rx_ctrl_connected: 'Live control of XIAO ESP32-S3 via USB-Serial commands.',
+    mode_time: '225 kHz Clock (narrow IF)',
+    mode_radio: 'Clock + Polskie Radio Jedynka AM (wide IF)',
+    sw_usb_label: 'Live USB Audio stream (8 kHz G.711 µ-law → Web Audio)',
+    sw_usb_sub: 'OFF by default. Streams live 8 kHz AM audio over USB-C through the browser Web Audio filters below.',
+    sw_pin_label: 'Hardware audio output on D2 (GPIO3 / J6 AUDIO_OUT)',
+    sw_pin_sub: 'Analog audio output (312.5 kHz PWM + R34/C31/C32 RC filter) on MAIN Rev 2.2.',
+    sw_esp_dnr_label: 'ESP32 Noise Blanker (DNR — impulse crackle suppressor)',
+    sw_esp_dnr_sub: 'OFF by default. Lightweight impulse clamp on the 8 kHz AM channel inside ESP32-S3 DSP.',
     sw_dsp_label: 'DSP Denoising (DNR: speech bandpass + Auto-Notch + noise reduction)',
     sw_dsp_sub: '300–3100 Hz speech bandpass plus auto-notch for 100 Hz hum, 989 Hz IF whistle, and 4.2 kHz PSU whine.',
     sw_ai_label: 'AI Speech Denoising (experimental, browser-side — 0% ESP32 load)',
     sw_ai_sub: 'Spectral voice-activity gate attenuating inter-syllable hiss in Web Audio API.',
-    audio_honest_note: '<strong>Honest note:</strong> Both filters run 100% in your browser (0% CPU load on XIAO ESP32-S3, zero risk to 225 kHz atomic-clock phase lock). AI speech denoising targets spoken voice and may attenuate music. Current Rev 2.x firmware runs narrowband IF = 989 Hz for maximum timing accuracy — simultaneous Polskie Radio Jedynka AM audio streaming is planned for a future wideband IF = 10 kHz mode.',
+    audio_honest_note: '<strong>Live in Rev 2.2:</strong> Simultaneous reception of <strong>Polskie Radio Program I (Jedynka, AM on 225 kHz)</strong> and the <strong>e-CzasPL atomic clock (PM on 225 kHz)</strong> now runs on a single XIAO ESP32-S3! In wideband mode (LO = 215.05 kHz, IF = 9.95 kHz), the DSP separates the clock channel (DDC → 988.7 Hz) and the 8 kHz AM envelope (orthogonal to ±1 rad PM) to both hardware <code>J6 AUDIO_OUT (D2/GPIO3)</code> and opt-in USB audio. Both browser Web Audio filters (DSP DNR & AI speech) remain OFF by default with 0% ESP32 CPU load.',
     state_off: 'OFF',
     state_on: 'ON',
     chain_bypass: 'Chain: Raw (bypass)',
@@ -159,7 +181,7 @@ const I18N = {
     log_copy: 'Copy',
     log_copied: 'Copied!',
     log_clear: 'Clear',
-    hw_eyebrow: 'Rev 2.1 Hardware • Turnkey JLCPCB PCBA (0 SMD parts to solder at home)',
+    hw_eyebrow: 'Rev 2.2 Hardware • Turnkey JLCPCB PCBA (0 SMD parts to solder at home)',
     hw_title: '4-step home assembly',
     hw_docs_link: 'Full JLCPCB guide & BOM',
     step1_t: 'L1 Ferrite Coil',
@@ -171,7 +193,7 @@ const I18N = {
     step4_t: 'USB-C + 1 click',
     step4_d: 'Plug in USB-C, click <strong>“Flash firmware (1 click)”</strong> at the top, and rotate the ferrite rod for peak CNR.',
     head_cap: 'L1 ferrite tank + JFET follower (9 JLCPCB SMDs)',
-    main_cap: 'RF/IF frontend + 4 LEDs + XIAO ESP32-S3 (47 JLCPCB SMDs)',
+    main_cap: '15.6 kHz RF/IF frontend + J6 audio out + 4 LEDs + XIAO ESP32-S3 (50 JLCPCB SMDs)',
     dl_head_zip: 'Download HEAD bundle (JLCPCB PCBA)',
     dl_main_zip: 'Download MAIN bundle (JLCPCB PCBA)',
     dl_fw_bin: 'Download firmware (.bin)',
@@ -188,6 +210,8 @@ const state = {
   lang: localStorage.getItem('eczas_lang') === 'en' ? 'en' : 'pl',
   serialPort: null,
   serialReader: null,
+  serialWriter: null,
+  serialWritePipe: null,
   serialClosing: false,
   demoTimer: null,
   demoTick: 0,
@@ -200,6 +224,13 @@ const state = {
   lastFlags: { tzc: 0, ls: 0, lss: 0 },
   lastFix: false,
   ledTimers: { frm: null, pps: null },
+  rxConfig: {
+    mode: 'time',
+    audioPin: true,
+    audioUsb: false,
+    dnr: false,
+    loHz: 225989,
+  },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -221,6 +252,7 @@ function applyTranslations() {
   });
   updateConnectionUi();
   updateAudioUi();
+  updateRadioControlsUi();
   $('btn-log-pause').textContent = state.logPaused ? t('log_resume') : t('log_pause');
   if (state.lastUtcMs !== null) {
     renderClock(state.lastUtcMs);
@@ -429,7 +461,33 @@ function rerenderAllLogs() {
 
 function handleParsedLine(parsed) {
   if (!parsed) return;
+
+  // Ramki audio 50 Hz (AUD <base64>) kierujemy prosto do Web Audio bez zaśmiecania terminala
+  if (parsed.type === 'AUD') {
+    if (audioMonitor.getState().liveRunning) {
+      audioMonitor.pushLivePcm(parsed.pcm, parsed.sampleRate);
+    }
+    return;
+  }
+
   appendLog(parsed);
+
+  if (parsed.type === 'CFG') {
+    state.rxConfig.mode = parsed.mode;
+    state.rxConfig.audioPin = parsed.audioPin;
+    state.rxConfig.audioUsb = parsed.audioUsb;
+    state.rxConfig.dnr = parsed.dnr;
+    if (parsed.loHz > 0) {
+      state.rxConfig.loHz = parsed.loHz;
+    }
+    if (parsed.audioUsb && state.serialPort && !audioMonitor.getState().liveRunning) {
+      audioMonitor.startLive().catch(() => {});
+    } else if (!parsed.audioUsb && audioMonitor.getState().liveRunning) {
+      audioMonitor.stopLive().catch(() => {});
+    }
+    updateRadioControlsUi();
+    return;
+  }
 
   if (parsed.type === 'STS') {
     state.lastFix = parsed.fix;
@@ -527,11 +585,84 @@ function updateConnectionUi() {
   }
 
   btnDemo.textContent = state.demoTimer !== null ? t('mon_demo_stop') : t('mon_demo');
+  updateRadioControlsUi();
+}
+
+function updateRadioControlsUi() {
+  const connected = Boolean(state.serialPort);
+  const cfg = state.rxConfig;
+
+  const btnTime = $('btn-mode-time');
+  const btnRadio = $('btn-mode-radio');
+  const swUsb = $('sw-audio-usb');
+  const swPin = $('sw-audio-pin');
+  const swEspDnr = $('sw-esp-dnr');
+  const hint = $('rx-ctrl-hint');
+  const loPill = $('rx-lo-pill');
+
+  if (btnTime) {
+    btnTime.disabled = !connected;
+    btnTime.classList.toggle('active', cfg.mode === 'time');
+  }
+  if (btnRadio) {
+    btnRadio.disabled = !connected;
+    btnRadio.classList.toggle('active', cfg.mode === 'radio');
+  }
+  if (swUsb) {
+    swUsb.disabled = !connected;
+    swUsb.checked = Boolean(cfg.audioUsb);
+  }
+  if (swPin) {
+    swPin.disabled = !connected;
+    swPin.checked = Boolean(cfg.audioPin);
+  }
+  if (swEspDnr) {
+    swEspDnr.disabled = !connected;
+    swEspDnr.checked = Boolean(cfg.dnr);
+  }
+
+  const setSt = (id, on) => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = on ? t('state_on') : t('state_off');
+    el.classList.toggle('on', Boolean(on));
+  };
+  setSt('sw-usb-state', cfg.audioUsb);
+  setSt('sw-pin-state', cfg.audioPin);
+  setSt('sw-esp-dnr-state', cfg.dnr);
+
+  if (hint) {
+    hint.textContent = connected ? t('rx_ctrl_connected') : t('rx_ctrl_disconnected');
+  }
+  if (loPill) {
+    const khz = (cfg.loHz / 1000).toFixed(2).replace('.', state.lang === 'pl' ? ',' : '.');
+    loPill.textContent = `LO: ${khz} kHz`;
+    loPill.className = cfg.mode === 'radio' ? 'pill pill-accent' : 'pill pill-muted';
+  }
+}
+
+async function sendSerialCommand(cmd) {
+  if (!state.serialWriter) return;
+  try {
+    await state.serialWriter.write(`${cmd}\n`);
+  } catch (err) {
+    appendLog({ type: 'EVT', kind: 'warn', raw: `EVT,TX: ${err.message || err}` });
+  }
 }
 
 async function disconnectSerial() {
   state.serialClosing = true;
   try {
+    await audioMonitor.stopLive().catch(() => {});
+    if (state.serialWriter) {
+      await state.serialWriter.close().catch(() => {});
+      state.serialWriter.releaseLock();
+      state.serialWriter = null;
+    }
+    if (state.serialWritePipe) {
+      await state.serialWritePipe.catch(() => {});
+      state.serialWritePipe = null;
+    }
     if (state.serialReader) {
       await state.serialReader.cancel();
       state.serialReader.releaseLock();
@@ -542,10 +673,13 @@ async function disconnectSerial() {
       state.serialPort = null;
     }
   } catch {
+    state.serialWriter = null;
+    state.serialWritePipe = null;
     state.serialReader = null;
     state.serialPort = null;
   } finally {
     state.serialClosing = false;
+    state.rxConfig.audioUsb = false;
     updateConnectionUi();
   }
 }
@@ -566,7 +700,15 @@ async function connectSerial() {
       parity: 'none',
     });
     state.serialPort = port;
+
+    if (port.writable) {
+      const encoder = new TextEncoderStream();
+      state.serialWritePipe = encoder.readable.pipeTo(port.writable).catch(() => {});
+      state.serialWriter = encoder.writable.getWriter();
+    }
+
     updateConnectionUi();
+    await sendSerialCommand('STATUS');
 
     const decoder = new TextDecoderStream();
     const pipeDone = port.readable.pipeTo(decoder.writable).catch(() => {});
@@ -696,7 +838,8 @@ function updateAudioUi() {
 
   const btnAudio = $('btn-audio-demo');
   if (btnAudio) {
-    btnAudio.textContent = running ? t('audio_demo_stop') : t('audio_demo_start');
+    const demoRunning = Boolean(audioMonitor.getState().demoRunning);
+    btnAudio.textContent = demoRunning ? t('audio_demo_stop') : t('audio_demo_start');
   }
 }
 
@@ -764,11 +907,17 @@ function initEvents() {
     $('serial-log').innerHTML = '';
   });
 
-  // Przełączniki audio — ZAWSZE oba WYŁĄCZONE (checked = false) przy załadowaniu strony
+  // Przełączniki audio — ZAWSZE oba Web Audio + USB + ESP DNR WYŁĄCZONE przy załadowaniu strony
   const swDsp = $('sw-dsp-dnr');
   const swAi = $('sw-ai-speech');
+  const swUsb = $('sw-audio-usb');
+  const swPin = $('sw-audio-pin');
+  const swEspDnr = $('sw-esp-dnr');
+
   swDsp.checked = false;
   swAi.checked = false;
+  if (swUsb) swUsb.checked = false;
+  if (swEspDnr) swEspDnr.checked = false;
   audioMonitor.setDspEnabled(false);
   audioMonitor.setAiEnabled(false);
 
@@ -779,8 +928,61 @@ function initEvents() {
     audioMonitor.setAiEnabled(swAi.checked);
   });
 
+  // Sterowanie odbiornikiem ESP32-S3 (Rev 2.2)
+  $('btn-mode-time').addEventListener('click', async () => {
+    state.rxConfig.mode = 'time';
+    updateRadioControlsUi();
+    await sendSerialCommand('MODE TIME');
+  });
+
+  $('btn-mode-radio').addEventListener('click', async () => {
+    state.rxConfig.mode = 'radio';
+    updateRadioControlsUi();
+    await sendSerialCommand('MODE RADIO');
+  });
+
+  if (swUsb) {
+    swUsb.addEventListener('change', async () => {
+      const on = swUsb.checked;
+      state.rxConfig.audioUsb = on;
+      updateRadioControlsUi();
+      if (on) {
+        try {
+          await audioMonitor.startLive();
+        } catch (err) {
+          appendLog({ type: 'EVT', kind: 'warn', raw: `EVT,WebAudio: ${err.message || err}` });
+        }
+        if (state.rxConfig.mode !== 'radio') {
+          state.rxConfig.mode = 'radio';
+          updateRadioControlsUi();
+          await sendSerialCommand('MODE RADIO');
+        }
+        await sendSerialCommand('AUDIO USB ON');
+      } else {
+        await sendSerialCommand('AUDIO USB OFF');
+        await audioMonitor.stopLive().catch(() => {});
+      }
+    });
+  }
+
+  if (swPin) {
+    swPin.addEventListener('change', async () => {
+      state.rxConfig.audioPin = swPin.checked;
+      updateRadioControlsUi();
+      await sendSerialCommand(swPin.checked ? 'AUDIO PIN ON' : 'AUDIO PIN OFF');
+    });
+  }
+
+  if (swEspDnr) {
+    swEspDnr.addEventListener('change', async () => {
+      state.rxConfig.dnr = swEspDnr.checked;
+      updateRadioControlsUi();
+      await sendSerialCommand(swEspDnr.checked ? 'DNR ON' : 'DNR OFF');
+    });
+  }
+
   $('btn-audio-demo').addEventListener('click', async () => {
-    if (audioMonitor.getState().running) {
+    if (audioMonitor.getState().demoRunning) {
       await audioMonitor.stopDemo();
     } else {
       try {

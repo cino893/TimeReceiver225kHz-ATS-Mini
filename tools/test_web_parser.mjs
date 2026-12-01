@@ -6,6 +6,9 @@ import {
   decodeOnAirFrameHex,
   buildDemoFrameHex,
   verifyNmeaChecksum,
+  ulawDecodeSample,
+  decodeBase64Bytes,
+  decodeUlawBase64ToFloat32,
 } from '../site/parser.js';
 
 test('parses real STS line with UTC lock and fix=1', () => {
@@ -112,4 +115,69 @@ test('parses ESP-IDF log lines', () => {
   assert.equal(res.type, 'ESP_LOG');
   assert.equal(res.level, 'I');
   assert.equal(res.tag, 'eczas');
+});
+
+test('parses CFG lines for narrowband time and wideband radio modes', () => {
+  const cfgTime = parseSerialLine('CFG mode=time audio_pin=1 audio_usb=0 dnr=0 lo_hz=225989');
+  assert.equal(cfgTime.type, 'CFG');
+  assert.equal(cfgTime.mode, 'time');
+  assert.equal(cfgTime.audioPin, true);
+  assert.equal(cfgTime.audioUsb, false);
+  assert.equal(cfgTime.dnr, false);
+  assert.equal(cfgTime.loHz, 225989);
+
+  const cfgRadio = parseSerialLine('CFG mode=radio audio_pin=0 audio_usb=1 dnr=1 lo_hz=215054\r');
+  assert.equal(cfgRadio.type, 'CFG');
+  assert.equal(cfgRadio.mode, 'radio');
+  assert.equal(cfgRadio.audioPin, false);
+  assert.equal(cfgRadio.audioUsb, true);
+  assert.equal(cfgRadio.dnr, true);
+  assert.equal(cfgRadio.loHz, 215054);
+
+  const badCfg = parseSerialLine('CFG mode=invalid');
+  assert.equal(badCfg.type, 'RAW');
+});
+
+test('decodes ITU-T G.711 u-law samples accurately', () => {
+  // 0xFF = +0, 0x7F = -0
+  assert.equal(ulawDecodeSample(0xff), 0);
+  assert.equal(ulawDecodeSample(0x7f), 0);
+  // Full-scale positive (0x80) and negative (0x00)
+  const posMax = ulawDecodeSample(0x80);
+  const negMax = ulawDecodeSample(0x00);
+  assert.equal(posMax, 32124);
+  assert.equal(negMax, -32124);
+  // Mid-scale symmetry (0x00..0x7E mirror 0x80..0xFE; 0x7F/0xFF are both 0)
+  for (let code = 0; code < 127; code += 1) {
+    assert.equal(ulawDecodeSample(code), -ulawDecodeSample(code | 0x80));
+  }
+});
+
+test('decodes AUD <base64> 8 kHz u-law audio frames cleanly', () => {
+  const ulawBytes = new Uint8Array(160);
+  for (let i = 0; i < 160; i += 1) {
+    // Alternate full-scale positive (0x80), silence (0xFF), full-scale negative (0x00)
+    ulawBytes[i] = i % 3 === 0 ? 0x80 : i % 3 === 1 ? 0xff : 0x00;
+  }
+  const b64 = Buffer.from(ulawBytes).toString('base64');
+
+  const decodedBytes = decodeBase64Bytes(b64);
+  assert.equal(decodedBytes.length, 160);
+  assert.deepEqual(Array.from(decodedBytes), Array.from(ulawBytes));
+
+  const pcm = decodeUlawBase64ToFloat32(b64);
+  assert.equal(pcm.length, 160);
+  assert.ok(pcm[0] > 0.97 && pcm[0] <= 1.0);
+  assert.equal(pcm[1], 0);
+  assert.ok(pcm[2] < -0.97 && pcm[2] >= -1.0);
+
+  const parsed = parseSerialLine(`AUD ${b64}`);
+  assert.equal(parsed.type, 'AUD');
+  assert.equal(parsed.sampleRate, 8000);
+  assert.equal(parsed.sampleCount, 160);
+  assert.equal(parsed.pcm.length, 160);
+
+  // Empty/invalid AUD line falls back to RAW
+  assert.equal(parseSerialLine('AUD ').type, 'RAW');
+  assert.equal(parseSerialLine('AUD !!!').type, 'RAW');
 });
