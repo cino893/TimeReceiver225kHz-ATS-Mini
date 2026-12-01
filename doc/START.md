@@ -1,6 +1,17 @@
 # Start w 10 minut — poradnik dla początkujących (e-CzasPL 225 kHz)
 
-Ten poradnik prowadzi krok po kroku od pustego biurka do działającego **odbiornika atomowego czasu urzędowego e-CzasPL i Polskiego Radia Program I (Jedynka, 225 kHz, Solec Kujawski)** opartego o **Seeed Studio XIAO ESP32-S3** i dwie gotowe płytki **Rev 2.2** (`HEAD` + `MAIN`).
+> ### ⭐ Główna, najprostsza metoda (polecana): gotowe kieszonkowe radio **ATS-Mini V4**!
+> Nie chcesz zamawiać płytek PCB w JLCPCB? Kup gotowe radio **ATS-Mini V4** (`ESP32-S3` + `SI4732` + ekran LCD `320×170` + akumulator), wgraj firmware 1 kliknięciem w przeglądarce (**Polskie Radio Jedynka 225 kHz AM** działa od razu!) i dolutuj **1 przewód do Pin 19 (`IO11`)**, aby uruchomić dekoder zegara atomowego **e-CzasPL 225 kHz**.
+>
+> 👉 **Przejdź do pełnego przewodnika głównego: [`doc/ATS_MINI.md`](ATS_MINI.md)** (ze schematem lutowania HD, schematem KiCad 10 `0/0 ERC` i przepisem na antenę ferrytową SMA).
+>
+> ![Podgląd modyfikacji ATS-Mini V4](../ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png)
+
+---
+
+## Ścieżka 2 (DIY / stacjonarna): własne płytki Rev 2.2 (`HEAD` + `MAIN`) + Seeed Studio XIAO ESP32-S3
+
+Poniższy poradnik krok po kroku opisuje budowę dedykowanego stacjonarnego **odbiornika atomowego czasu urzędowego e-CzasPL (z wyjściem 1PPS i NMEA) i Polskiego Radia Program I (Jedynka, 225 kHz, Solec Kujawski)** opartego o **Seeed Studio XIAO ESP32-S3** i dwie gotowe płytki **Rev 2.2** (`HEAD` + `MAIN`).
 
 > **Zero lutowania SMD i zero instalowania programów na komputerze.**
 > Płytki zamawiasz gotowe (zmontowane fabrycznie w JLCPCB), w domu wykonujesz tylko **4 proste połączenia**, a oprogramowanie wgrywasz **1 kliknięciem** w przeglądarce Chrome lub Edge!
@@ -90,15 +101,17 @@ Nie musisz instalować Arduino IDE, PlatformIO ani Pythona.
 
 ### Alternatywa z terminala (1 komenda — dla Firefox / Safari / bez przeglądarki)
 
-Jeśli wolisz konsolę, repozytorium ma gotowe skrypty, które same pobierają najnowszy scalony plik `eczas-xiao-esp32s3-merged.bin` z GitHub Releases i wgrywają go pod adres `0x0`:
+Jeśli wolisz konsolę, repozytorium ma gotowe skrypty, które same pobierają najnowszy scalony obraz z GitHub Releases i wgrywają go pod adres `0x0` (domyślnie dla **ATS-Mini V4**; dodaj `-Board xiao` / `--board xiao` dla płytki **Seeed Studio XIAO ESP32-S3**):
 
 - **Windows (PowerShell):**
   ```powershell
-  .\tools\flash.ps1
+  .\tools\flash.ps1              # ATS-Mini V4 (domyślnie)
+  .\tools\flash.ps1 -Board xiao  # Seeed Studio XIAO ESP32-S3 (PCB Rev 2.2)
   ```
 - **Linux / macOS (Bash):**
   ```bash
-  ./tools/flash.sh
+  ./tools/flash.sh               # ATS-Mini V4 (domyślnie)
+  ./tools/flash.sh --board xiao  # Seeed Studio XIAO ESP32-S3 (PCB Rev 2.2)
   ```
 
 *(Wymaga tylko `esptool`: `pip install esptool`.)*

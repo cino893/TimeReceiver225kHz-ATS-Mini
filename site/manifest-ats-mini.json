@@ -1,0 +1,16 @@
+{
+  "name": "e-CzasPL 225 kHz (ATS-Mini V4)",
+  "version": "dev",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "./firmware/eczas-ats-mini-v4-merged.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

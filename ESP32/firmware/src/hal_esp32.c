@@ -93,6 +93,20 @@ static bool pps_on_alarm(gptimer_handle_t timer,
 #define LEDC_MODE      LEDC_LOW_SPEED_MODE
 #define ADC_OUT_FORMAT ADC_DIGI_OUTPUT_FORMAT_TYPE2
 
+#ifdef BOARD_ATS_MINI_V4
+#define ECZAS_ADC_UNIT_ENUM   ADC_UNIT_2
+#define ECZAS_ADC_CONV_MODE   ADC_CONV_SINGLE_UNIT_2
+#define ECZAS_ADC_UNIT_BIT    1u
+#define ECZAS_ADC_CHAN_ACTIVE ADC_CHANNEL_0 /* Pin 19 = GPIO11 = ADC2_CH0 */
+#define ECZAS_ADC_GPIO_ACTIVE GPIO_NUM_11
+#else
+#define ECZAS_ADC_UNIT_ENUM   ADC_UNIT_1
+#define ECZAS_ADC_CONV_MODE   ADC_CONV_SINGLE_UNIT_1
+#define ECZAS_ADC_UNIT_BIT    0u
+#define ECZAS_ADC_CHAN_ACTIVE ADC_CHAN
+#define ECZAS_ADC_GPIO_ACTIVE PIN_ADC
+#endif
+
 #define PPS_PINS_MASK ((1u << PIN_PPS) | (1u << PIN_LED4))
 
 #define ADC_SLOTS 16
@@ -114,6 +128,7 @@ _Static_assert((ECZAS_ADC_FRAME * SOC_ADC_DIGI_RESULT_BYTES) % SOC_ADC_DIGI_DATA
 
 static const char *TAG = "eczas";
 
+#ifndef BOARD_ATS_MINI_V4
 static const gpio_num_t led_gpio[5] = {
     GPIO_NUM_NC,
     PIN_LED1_FRM,          /* LED1 FRM */
@@ -121,14 +136,15 @@ static const gpio_num_t led_gpio[5] = {
     PIN_LED3_FIX,          /* LED3 FIX */
     (gpio_num_t)PIN_LED4   /* LED4, copy of 1PPS */
 };
+static int nmea_uart_ok;
+static int lo_channel_ready;
+static int audio_pwm_ready;
+static int audio_pwm_active;
+#endif
 
 static gptimer_handle_t g_timer;
 static adc_continuous_handle_t g_adc;
-static int nmea_uart_ok;
-static int lo_channel_ready;
 static uint32_t g_lo_hz = LO_REQUEST_HZ;
-static int audio_pwm_ready;
-static int audio_pwm_active;
 
 static TaskHandle_t app_task_h;
 static TaskHandle_t dsp_task_h;
@@ -272,6 +288,7 @@ void eczas_hal_diag_flush(void)
     }
 }
 
+#ifndef BOARD_ATS_MINI_V4
 static void gpio_setup(void)
 {
     gpio_num_t pins[5];
@@ -418,11 +435,6 @@ int eczas_hal_set_rx_mode(eczas_rx_mode_t mode)
     return 0;
 }
 
-uint32_t eczas_hal_get_lo_hz(void)
-{
-    return __atomic_load_n(&g_lo_hz, __ATOMIC_ACQUIRE);
-}
-
 static void audio_pwm_setup(void)
 {
     ledc_timer_config_t timer;
@@ -480,10 +492,33 @@ void eczas_hal_audio_pwm_set(int enabled, int16_t pcm_sample)
     audio_pwm_active = 1;
 }
 
+static void lo_setup(void)
+{
+    (void)eczas_hal_set_rx_mode(ECZAS_RX_MODE_NARROWBAND);
+}
+#else
+int eczas_hal_set_rx_mode(eczas_rx_mode_t mode)
+{
+    (void)mode;
+    return 0;
+}
+
+void eczas_hal_audio_pwm_set(int enabled, int16_t pcm_sample)
+{
+    (void)enabled;
+    (void)pcm_sample;
+}
+#endif
+
+uint32_t eczas_hal_get_lo_hz(void)
+{
+    return __atomic_load_n(&g_lo_hz, __ATOMIC_ACQUIRE);
+}
+
 int eczas_hal_usb_read_cmd(char *buf, size_t cap)
 {
 #if defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG) && CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
-    static char line[160];
+    static char line[300];
     static size_t len;
 
     if (!buf || cap < 2u)
@@ -513,11 +548,6 @@ int eczas_hal_usb_read_cmd(char *buf, size_t cap)
     (void)cap;
     return 0;
 #endif
-}
-
-static void lo_setup(void)
-{
-    (void)eczas_hal_set_rx_mode(ECZAS_RX_MODE_NARROWBAND);
 }
 
 static int timer_setup(void)
@@ -571,12 +601,16 @@ static int timer_setup(void)
 int eczas_hal_bringup(void)
 {
     memset(&pps_isr_alarm, 0, sizeof pps_isr_alarm);
+#ifndef BOARD_ATS_MINI_V4
     gpio_setup();
+#endif
     if (timer_setup() != 0)
         return -1;
+#ifndef BOARD_ATS_MINI_V4
     uart_setup();
     lo_setup();
     audio_pwm_setup();
+#endif
     return 0;
 }
 
@@ -614,10 +648,14 @@ void eczas_hal_bind_dsp_task(void *task)
 
 static void IRAM_ATTR pins_pulse(int high)
 {
+#ifndef BOARD_ATS_MINI_V4
     if (high)
         REG_WRITE(GPIO_OUT_W1TS_REG, PPS_PINS_MASK);
     else
         REG_WRITE(GPIO_OUT_W1TC_REG, PPS_PINS_MASK);
+#else
+    (void)high;
+#endif
 }
 
 static void IRAM_ATTR alarm_words(uint32_t lo, uint32_t hi)
@@ -777,11 +815,16 @@ static void hal_pps_schedule(void *ctx, int64_t rise, int64_t width)
 static void hal_led_set(void *ctx, int id, int on)
 {
     (void)ctx;
+#ifndef BOARD_ATS_MINI_V4
     if (id < ECZAS_LED_FRM || id > ECZAS_LED_PPS)
         return;
     if (id == ECZAS_LED_PPS && __atomic_load_n(&pps_phase, __ATOMIC_ACQUIRE) != 0)
         return;
     gpio_set_level(led_gpio[id], on ? 1 : 0);
+#else
+    (void)id;
+    (void)on;
+#endif
 }
 
 static void hal_nmea_write(void *ctx, const uint8_t *buf, size_t n)
@@ -803,8 +846,10 @@ void eczas_hal_nmea_send(void)
 {
     if (!nmea_pending || nmea_len == 0)
         return;
+#ifndef BOARD_ATS_MINI_V4
     if (nmea_uart_ok)
         uart_write_bytes(NMEA_UART_PORT, nmea_buf, nmea_len);
+#endif
     nmea_pending = 0;
 }
 
@@ -861,7 +906,7 @@ static int IRAM_ATTR parse_adc_ch(const uint8_t *buf, uint32_t nbytes, int16_t *
         uint32_t unit = (raw >> 17) & 0x1u;
         uint32_t chan = (raw >> 13) & 0xFu;
 
-        if (unit == 0u && chan == (uint32_t)ADC_CHAN)
+        if (unit == ECZAS_ADC_UNIT_BIT && chan == (uint32_t)ECZAS_ADC_CHAN_ACTIVE)
             out[n++] = (int16_t)(raw & 0x0FFFu);
     }
     return n;
@@ -968,14 +1013,14 @@ int eczas_hal_start_adc(void)
 
     memset(&pattern, 0, sizeof pattern);
     pattern.atten = ADC_ATTEN_DB_12;
-    pattern.channel = ADC_CHAN;
-    pattern.unit = ADC_UNIT_1;
+    pattern.channel = ECZAS_ADC_CHAN_ACTIVE;
+    pattern.unit = ECZAS_ADC_UNIT_ENUM;
     pattern.bit_width = ADC_BITWIDTH_12;
     memset(&cfg, 0, sizeof cfg);
     cfg.pattern_num = 1;
     cfg.adc_pattern = &pattern;
     cfg.sample_freq_hz = 40000;
-    cfg.conv_mode = ADC_CONV_SINGLE_UNIT_1;
+    cfg.conv_mode = ECZAS_ADC_CONV_MODE;
     cfg.format = ADC_OUT_FORMAT;
     err = adc_continuous_config(g_adc, &cfg);
     if (err != ESP_OK) {
@@ -997,8 +1042,21 @@ int eczas_hal_start_adc(void)
         adc_fail("start", err);
         return -1;
     }
-    ESP_LOGI(TAG, "ADC1 ch%d GPIO%d 40 kHz frame %d", (int)ADC_CHAN, (int)PIN_ADC, ECZAS_ADC_FRAME);
+    ESP_LOGI(TAG, "ADC%d ch%d GPIO%d 40 kHz frame %d",
+             (int)ECZAS_ADC_UNIT_BIT + 1, (int)ECZAS_ADC_CHAN_ACTIVE,
+             (int)ECZAS_ADC_GPIO_ACTIVE, ECZAS_ADC_FRAME);
     return 0;
+}
+
+void eczas_hal_stop_adc(void)
+{
+    if (!g_adc)
+        return;
+    (void)adc_continuous_stop(g_adc);
+    (void)adc_continuous_deinit(g_adc);
+    g_adc = NULL;
+    __atomic_store_n(&q_r, __atomic_load_n(&q_w, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
+    ESP_LOGI(TAG, "ADC stopped");
 }
 
 int eczas_hal_take_frame(int16_t *dst, int cap, int *n_out, int64_t *hw_end)

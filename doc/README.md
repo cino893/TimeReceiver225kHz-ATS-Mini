@@ -11,9 +11,10 @@ Centralny spis poradników, dokumentacji technicznej oraz oficjalnych specyfikac
 
 | Dokument | Opis |
 | --- | --- |
-| [**`doc/START.md`**](START.md) | **Poradnik „Start w 10 minut” dla początkujących** — lista zakupów, zamawianie gotowych płytek w JLCPCB (3 kliknięcia), antena bez nawijania, 4 połączenia w domu, wgrywanie 1 kliknięciem, strojenie i FAQ. |
-| [**`ESP32/hardware/README.md`**](../ESP32/hardware/README.md) | **Sprzęt Rev 2.1 (KiCad 10 + JLCPCB PCBA)** — schematy, podglądy 2-warstwowych PCB `HEAD` i `MAIN`, zweryfikowany BOM (LCSC + sklepy PL), pinout XIAO ESP32-S3, strojenie `L1`/`RV1` i automatyczna weryfikacja `verify_hardware.py`. |
-| [**`ESP32/firmware/README.md`**](../ESP32/firmware/README.md) | **Firmware ESP-IDF 5.5.3 (Seeed Studio XIAO ESP32-S3)** — wgrywanie (Web Flasher, `flash.ps1`/`flash.sh`, PlatformIO), scalanie obrazu `merge_bin.py`, tabela pinów GPIO, format logów `STS`/`FRM`/`EVT` i wyjście NMEA `$GPRMC`. |
+| [**`doc/ATS_MINI.md`**](ATS_MINI.md) | **⭐ Przewodnik główny (polecany): ATS-Mini V4 + 1 kabelek** — schemat lutowania HD (`Pin 19 = IO11`), KiCad 10 `0/0 ERC`, Wariant A (gniazdo 3,5 mm) vs Wariant B (`SI4732 Pin 1 LOUT`), antena ferrytowa SMA 225 kHz, obsługa LCD/enkodera i opcjonalny lokalny patch SSB. |
+| [**`doc/START.md`**](START.md) | **Poradnik DIY „Start w 10 minut” (płytki Rev 2.2 + XIAO ESP32-S3)** — lista zakupów, zamawianie gotowych płytek w JLCPCB (3 kliknięcia), antena bez nawijania, 4 połączenia w domu, wgrywanie 1 kliknięciem, strojenie i FAQ. |
+| [**`ESP32/hardware/README.md`**](../ESP32/hardware/README.md) | **Sprzęt Rev 2.2 (KiCad 10 + JLCPCB PCBA)** — schematy, podglądy 2-warstwowych PCB `HEAD` i `MAIN`, zweryfikowany BOM (LCSC + sklepy PL), pinout XIAO ESP32-S3, strojenie `L1`/`RV1` i automatyczna weryfikacja `verify_hardware.py`. |
+| [**`ESP32/firmware/README.md`**](../ESP32/firmware/README.md) | **Firmware ESP-IDF 5.5.3 (ATS-Mini V4 & Seeed Studio XIAO ESP32-S3)** — oba środowiska PlatformIO, wgrywanie (Web Flasher, `flash.ps1`/`flash.sh`), scalanie obrazu `merge_bin.py`, rozkład pinów GPIO, komendy CLI i diagnostyka `STS`/`FRM`/`EVT`/`ATS`/`NET`. |
 | [**`ESP32/README.md`**](../ESP32/README.md) | **Dokumentacja techniczna DSP i narzędzi hosta** — architektura `core/` i `app/`, narzędzie CLI `eczas-host` (`synth`, `decode`, `selftest`, `board`), kalibracja opóźnień `1PPS` i testy CI. |
 | [**`ESP32/NOTES.md`**](../ESP32/NOTES.md) | **Notatki inżynierskie** — dziennik decyzji projektowych, pomiarów demodulatora oraz uwag implementacyjnych. |
 

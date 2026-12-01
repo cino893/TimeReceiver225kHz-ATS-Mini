@@ -2,6 +2,9 @@
 #include "hal_esp32.h"
 #include "net_proto.h"
 #include "wifi_server.h"
+#ifdef BOARD_ATS_MINI_V4
+#include "ats_mini_board.h"
+#endif
 
 #include "eczas/config.h"
 #include "eczas/demod.h"
@@ -266,11 +269,15 @@ static void sync_wifi_time_snapshot(int force)
     upd.audio_usb = __atomic_load_n(&g_cfg_audio_usb, __ATOMIC_ACQUIRE) ? 1 : 0;
     upd.dnr = __atomic_load_n(&g_cfg_dnr, __ATOMIC_ACQUIRE) ? 1 : 0;
     wifi_server_update_time(&upd);
+#ifdef BOARD_ATS_MINI_V4
+    ats_mini_update_time(upd.posix_us, upd.has_fix != 0,
+                         upd.frm_recent != 0, upd.cnr_db);
+#endif
 }
 
 static void poll_usb_commands(void)
 {
-    char raw[160];
+    char raw[300];
     int n;
 
     for (n = 0; n < 4; n++) {
@@ -279,14 +286,27 @@ static void poll_usb_commands(void)
 
         if (!eczas_hal_usb_read_cmd(raw, sizeof raw))
             break;
+#ifdef BOARD_ATS_MINI_V4
+        if (ats_mini_handle_cmd(raw))
+            continue;
+#endif
         if (net_proto_parse_wifi_cmd(raw, &wcmd) != NET_WIFI_CMD_NONE) {
             switch (wcmd.kind) {
             case NET_WIFI_CMD_ON:
+#ifdef BOARD_ATS_MINI_V4
+                /* ESP32-S3 cannot run ADC2 continuous DMA concurrently with Wi-Fi. */
+                eczas_hal_stop_adc();
+                ats_mini_set_wifi_paused(true);
+#endif
                 (void)wifi_server_start();
                 sync_wifi_time_snapshot(1);
                 break;
             case NET_WIFI_CMD_OFF:
                 wifi_server_stop();
+#ifdef BOARD_ATS_MINI_V4
+                if (eczas_hal_start_adc() == 0)
+                    ats_mini_set_wifi_paused(false);
+#endif
                 break;
             case NET_WIFI_CMD_SET:
                 (void)wifi_server_set_credentials(wcmd.ssid, wcmd.pass);
@@ -375,6 +395,27 @@ static void drain_adc(void)
 
         if (n <= 0)
             continue;
+#ifdef BOARD_ATS_MINI_V4
+        {
+            static uint32_t s_rms_decim;
+            if ((++s_rms_decim & 7u) == 0u) {
+                int32_t sum = 0;
+                int i;
+                for (i = 0; i < n; i++) sum += buf[i];
+                int32_t mean = sum / n;
+                uint64_t sq = 0;
+                for (i = 0; i < n; i++) {
+                    int32_t d = buf[i] - mean;
+                    sq += (uint64_t)(d * d);
+                }
+                uint32_t rms = (uint32_t)(sq / (uint64_t)n);
+                /* Map AC RMS^2 on 12-bit ADC (full-scale ~1200 counts peak -> rms~600 -> rms^2~360000) to 0..100% */
+                uint32_t pct = (rms >= 360000u) ? 100u : (rms / 3600u);
+                if (pct == 0u && rms >= 400u) pct = 1u;
+                ats_mini_update_adc_rms((uint8_t)pct);
+            }
+        }
+#endif
         mode = __atomic_load_n(&g_cfg_mode, __ATOMIC_ACQUIRE);
         dnr = __atomic_load_n(&g_cfg_dnr, __ATOMIC_ACQUIRE);
         audio_pin = __atomic_load_n(&g_cfg_audio_pin, __ATOMIC_ACQUIRE);
@@ -556,6 +597,9 @@ void app_main(void)
         ESP_LOGE(TAG, "timebase failed");
         return;
     }
+#ifdef BOARD_ATS_MINI_V4
+    ats_mini_board_start();
+#endif
     am_radio_dsp_init(&g_am_dsp, (eczas_rx_mode_t)ECZAS_BOOT_RX_MODE);
     (void)eczas_hal_set_rx_mode((eczas_rx_mode_t)ECZAS_BOOT_RX_MODE);
     if (evq_init() != 0) {

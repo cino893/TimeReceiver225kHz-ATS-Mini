@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Jednokomendowy skrypt wgrywania firmware e-CzasPL 225 kHz na Seeed Studio XIAO ESP32-S3
-# (alternatywa dla przeglądarek bez Web Serial, np. Firefox / Safari).
+# Jednokomendowy skrypt wgrywania firmware e-CzasPL 225 kHz na ATS-Mini V4 (domyślnie)
+# lub Seeed Studio XIAO ESP32-S3 (alternatywa dla przeglądarek bez Web Serial).
 
 set -euo pipefail
 
-RELEASE_URL="https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-xiao-esp32s3-merged.bin"
+BOARD="ats-mini"
 WEB_FLASHER_URL="https://cino893.github.io/TimeReceiver225kHz-ESP32-source/"
 BAUD="460800"
 PORT=""
@@ -23,9 +23,10 @@ usage() {
 Użycie: ./tools/flash.sh [opcje]
 
 Wgrywa gotowy pojedynczy obraz firmware e-CzasPL 225 kHz (offset 0x0)
-na moduł Seeed Studio XIAO ESP32-S3.
+na ATS-Mini V4 (domyślnie — główna polecana metoda) lub Seeed Studio XIAO ESP32-S3.
 
 Opcje:
+      --board <typ>       Docelowa płytka: ats-mini (domyślnie) lub xiao
   -b, --binary <ścieżka>  Lokalny plik .bin (domyślnie pobiera najnowsze wydanie z GitHub Releases)
   -p, --port <urządzenie> Port szeregowy (np. /dev/ttyACM0 lub /dev/cu.usbmodem1101; domyślnie auto)
       --baud <prędkość>   Prędkość wgrywania (domyślnie: 460800)
@@ -35,6 +36,11 @@ EOF
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --board)
+            [[ $# -ge 2 ]] || { echo "Błąd: brak argumentu dla $1" >&2; exit 2; }
+            BOARD="$2"
+            shift 2
+            ;;
         -b|--binary)
             [[ $# -ge 2 ]] || { echo "Błąd: brak argumentu dla $1" >&2; exit 2; }
             BINARY="$2"
@@ -61,6 +67,25 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+case "${BOARD}" in
+    ats-mini)
+        BIN_NAME="eczas-ats-mini-v4-merged.bin"
+        BOARD_LABEL="ATS-Mini V4 (ESP32-S3 + SI4732)"
+        BOOT_HINT="Przytrzymaj wciśnięte pokrętło enkodera (lub przycisk BOOT / GPIO0) przy włączaniu zasilania / podłączaniu USB-C."
+        ;;
+    xiao)
+        BIN_NAME="eczas-xiao-esp32s3-merged.bin"
+        BOARD_LABEL="Seeed Studio XIAO ESP32-S3 (PCB Rev 2.2)"
+        BOOT_HINT="Przytrzymaj przycisk BOOT (B) na XIAO, wciśnij RESET (R), puść RESET, potem puść BOOT."
+        ;;
+    *)
+        echo "Błąd: nieznana płytka '${BOARD}'. Użyj: --board ats-mini lub --board xiao." >&2
+        exit 2
+        ;;
+esac
+
+RELEASE_URL="https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/${BIN_NAME}"
 
 find_esptool() {
     if command -v esptool >/dev/null 2>&1; then
@@ -110,7 +135,7 @@ validate_bin() {
     echo "Zweryfikowano obraz: ${file} (${size} bajtów, nagłówek 0xE9 OK)."
 }
 
-echo "=== e-CzasPL 225 kHz — wgrywanie firmware na Seeed Studio XIAO ESP32-S3 ==="
+echo "=== e-CzasPL 225 kHz — wgrywanie firmware na ${BOARD_LABEL} ==="
 
 ESPTOOL_CMD=()
 if ! find_esptool; then
@@ -122,7 +147,7 @@ fi
 echo "Używam narzędzia: ${ESPTOOL_CMD[*]}"
 
 if [[ -z "${BINARY}" ]]; then
-    TMP_BIN=$(mktemp "${TMPDIR:-/tmp}/eczas-xiao-esp32s3-XXXXXX.bin")
+    TMP_BIN=$(mktemp "${TMPDIR:-/tmp}/eczas-${BOARD}-XXXXXX.bin")
     echo "Pobieranie najnowszego firmware z GitHub Releases..."
     echo "  URL: ${RELEASE_URL}"
     if command -v curl >/dev/null 2>&1; then
@@ -149,14 +174,14 @@ if [[ -n "${PORT}" ]]; then
 fi
 FLASH_ARGS+=(--baud "${BAUD}" "${WRITE_SUBCMD}" 0x0 "${BINARY}")
 
-echo "Podłącz Seeed Studio XIAO ESP32-S3 kablem USB-C."
+echo "Podłącz ${BOARD_LABEL} kablem USB-C."
 echo "Wgrywanie: ${ESPTOOL_CMD[*]} ${FLASH_ARGS[*]}"
 if ! "${ESPTOOL_CMD[@]}" "${FLASH_ARGS[@]}"; then
     echo "" >&2
     echo "Wgrywanie nie powiodło się. Wskazówki:" >&2
     echo "  1. Sprawdź, czy używasz kabla USB-C z transmisją danych (nie tylko do ładowania)." >&2
-    echo "  2. Przytrzymaj przycisk BOOT (B) na XIAO, wciśnij RESET (R), puść RESET, potem puść BOOT." >&2
-    echo "  3. W razie potrzeby wskaż port ręcznie: ./tools/flash.sh --port /dev/ttyACM0" >&2
+    echo "  2. ${BOOT_HINT}" >&2
+    echo "  3. W razie potrzeby wskaż port ręcznie: ./tools/flash.sh --board ${BOARD} --port /dev/ttyACM0" >&2
     exit 1
 fi
 

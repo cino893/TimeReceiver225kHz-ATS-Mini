@@ -1,12 +1,16 @@
 <#
 .SYNOPSIS
-    Wgrywa gotowy obraz firmware e-CzasPL 225 kHz na Seeed Studio XIAO ESP32-S3.
+    Wgrywa gotowy obraz firmware e-CzasPL 225 kHz na ATS-Mini V4 (domyślnie) lub Seeed Studio XIAO ESP32-S3.
 
 .DESCRIPTION
     Alternatywa wiersza poleceń dla użytkowników bez przeglądarki Chrome/Edge.
     Jeśli nie podano parametru -Binary, skrypt automatycznie pobiera najnowszy
-    scalony plik eczas-xiao-esp32s3-merged.bin z GitHub Releases i wgrywa go
+    scalony plik firmware z GitHub Releases (domyślnie eczas-ats-mini-v4-merged.bin
+    dla ATS-Mini V4; użyj -Board xiao dla Seeed Studio XIAO ESP32-S3) i wgrywa go
     pod adres 0x0 za pomocą esptool.
+
+.PARAMETER Board
+    Docelowe urządzenie: 'ats-mini' (domyślnie — główna polecana metoda) lub 'xiao' (płytka Rev 2.2 DIY).
 
 .PARAMETER Binary
     Opcjonalna ścieżka do lokalnego pliku .bin.
@@ -21,14 +25,16 @@
     .\tools\flash.ps1
 
 .EXAMPLE
-    .\tools\flash.ps1 -Port COM5
+    .\tools\flash.ps1 -Board xiao -Port COM5
 
 .EXAMPLE
-    .\tools\flash.ps1 -Binary .\eczas-xiao-esp32s3-merged.bin -Port COM5
+    .\tools\flash.ps1 -Binary .\eczas-ats-mini-v4-merged.bin -Port COM5
 #>
 
 [CmdletBinding()]
 param(
+    [ValidateSet("ats-mini", "xiao")]
+    [string]$Board = "ats-mini",
     [string]$Binary = "",
     [string]$Port = "",
     [int]$Baud = 460800
@@ -37,7 +43,17 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$ReleaseUrl = "https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-xiao-esp32s3-merged.bin"
+if ($Board -eq "xiao") {
+    $BinName = "eczas-xiao-esp32s3-merged.bin"
+    $BoardLabel = "Seeed Studio XIAO ESP32-S3 (PCB Rev 2.2)"
+    $BootHint = "Przytrzymaj przycisk BOOT (B) na XIAO, wciśnij RESET (R), puść RESET, potem puść BOOT."
+} else {
+    $BinName = "eczas-ats-mini-v4-merged.bin"
+    $BoardLabel = "ATS-Mini V4 (ESP32-S3 + SI4732)"
+    $BootHint = "Przytrzymaj wciśnięte pokrętło enkodera (lub przycisk BOOT / GPIO0) przy włączaniu zasilania / podłączaniu USB-C."
+}
+
+$ReleaseUrl = "https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/$BinName"
 $WebFlasherUrl = "https://cino893.github.io/TimeReceiver225kHz-ESP32-source/"
 
 function Find-Esptool {
@@ -96,7 +112,7 @@ function Test-MergedBinary {
     Write-Host "Zweryfikowano obraz: $($info.FullName) ($($info.Length) bajtów, nagłówek 0xE9 OK)." -ForegroundColor Green
 }
 
-Write-Host "=== e-CzasPL 225 kHz — wgrywanie firmware na Seeed Studio XIAO ESP32-S3 ===" -ForegroundColor Cyan
+Write-Host "=== e-CzasPL 225 kHz — wgrywanie firmware na $BoardLabel ===" -ForegroundColor Cyan
 
 $esptoolCmd = Find-Esptool
 if (-not $esptoolCmd) {
@@ -115,7 +131,7 @@ Write-Host "Używam narzędzia: $($esptoolCmd -join ' ')"
 $tempFile = ""
 try {
     if ([string]::IsNullOrWhiteSpace($Binary)) {
-        $tempFile = Join-Path ([System.IO.Path]::GetTempPath()) ("eczas-xiao-esp32s3-" + [System.Guid]::NewGuid().ToString("N") + ".bin")
+        $tempFile = Join-Path ([System.IO.Path]::GetTempPath()) ("eczas-$Board-" + [System.Guid]::NewGuid().ToString("N") + ".bin")
         Write-Host "Pobieranie najnowszego firmware z GitHub Releases..."
         Write-Host "  URL: $ReleaseUrl"
         Invoke-WebRequest -Uri $ReleaseUrl -OutFile $tempFile -UseBasicParsing
@@ -146,7 +162,7 @@ try {
     }
     $flashArgs += @("--baud", "$Baud", $writeSubcmd, "0x0", $Binary)
 
-    Write-Host "Podłącz Seeed Studio XIAO ESP32-S3 kablem USB-C."
+    Write-Host "Podłącz $BoardLabel kablem USB-C."
     Write-Host "Wgrywanie: $exe $($flashArgs -join ' ')" -ForegroundColor Yellow
 
     & $exe @flashArgs
@@ -154,8 +170,8 @@ try {
         Write-Host ""
         Write-Host "Wgrywanie nie powiodło się. Wskazówki:" -ForegroundColor Red
         Write-Host "  1. Upewnij się, że kabel USB-C obsługuje transmisję danych (nie tylko ładowanie)."
-        Write-Host "  2. Przytrzymaj przycisk BOOT (B) na XIAO, wciśnij RESET (R), puść RESET, potem puść BOOT."
-        Write-Host "  3. Możesz wskazać port ręcznie, np.: .\tools\flash.ps1 -Port COM5"
+        Write-Host "  2. $BootHint"
+        Write-Host "  3. Możesz wskazać port ręcznie, np.: .\tools\flash.ps1 -Board $Board -Port COM5"
         exit $LASTEXITCODE
     }
 
