@@ -80,11 +80,14 @@ jobs:
         run: pio run -e esp32dev
 
   hardware-check:
-    name: Hardware Schematic Determinism
+    name: Hardware Verification & Schematic Determinism
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Verify BOM, netlist, schematic, and firmware GPIO consistency
+        run: python3 ESP32/hardware/verify_hardware.py
 
       - name: Install KiCad 8 symbol library
         run: |

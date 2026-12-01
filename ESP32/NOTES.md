@@ -750,3 +750,36 @@ T10-Z08:
   the anode net LED_PWR_A, and the +3V3D net. J3 pin 1, the DevKit 3V3
   pin, is NC. The analog 3.3 V rail +3V3A from U4 stays. The bought
   ESP32-DevKitC V4 already has a red power LED, and that LED remains.
+
+Post-T10 hardening (CI, HAL, app/leap, static analysis, hardware verifier):
+- Hygiene & CI: `.gitattributes` enforces LF across shell, C, Python,
+  CMake, CSV, and KiCad files; `shellcheck` warnings in `tools/*.sh`
+  fixed; `.github/workflows/ci.yml` runs `host-ci` (`shellcheck`,
+  `cppcheck`, Clang `-Werror`, GCC Release + ASan/UBSan, 26 CTests,
+  `selftest --quick`), `firmware-esp32` (PlatformIO / ESP-IDF 5.5.3),
+  and `hardware-check` (`verify_hardware.py` + `gen_schematic.py`).
+- ESP32 HAL silicon fixes: removed `on_pool_ovf` registration (IDF's
+  unused store ringbuf fills when `adc_done` reads DMA buffers directly)
+  and shrunk `max_store_buf_size` to `2 * ADC_FRAME_BYTES`; added
+  `adc_continuous_deinit` cleanup on `eczas_hal_start_adc` error paths;
+  synchronized `hal_pps_schedule` and `pps_on_alarm` under `s_pps_mux`
+  with LED4 suppression while a pulse is armed/high; replaced Core 0
+  idle busy-spin in `app_task` with `xQueuePeek` wait (TWDT safe) and
+  compile-time `CONFIG_FREERTOS_HZ == 1000` check; extracted pure-C
+  ISR/regression/PPS arithmetic into `firmware/src/hal_math.h` covered
+  by host CTest `hal_math`.
+- App / leap-second / NMEA fixes: `EVT,LEAP delete` emits on the first
+  post-midnight pulse; `refresh_fix_drop` measures 24 h continuous
+  elapsed time across leap boundaries; completed leaps retire cleanly
+  via `eczas_tk_shift_local()` once LS clears and the 2 h fit window is
+  post-leap; `plan_pulse()` enforces a 1 ms guard around 1PPS edges;
+  NMEA coordinate/hemisphere inputs are validated.
+- Static analysis & edge hardening: eliminated all `cppcheck`
+  (`warning,performance,portability`) findings across `core/`, `app/`,
+  `host/`, and `firmware/src/`; hardened `host/wavio.c` against
+  malformed/truncated/wraparound WAV chunks and 0-sample files; added
+  `core_edge` CTest and expanded `wav_roundtrip` (26 CTests total).
+- Hardware consistency verifier: `ESP32/hardware/verify_hardware.py`
+  (Python 3 stdlib only) cross-checks `bom.csv`, `netlist_spec.csv`,
+  `kicad/*.kicad_sch`, and `firmware/src/hal_esp32.c` (+ `hal.h`) GPIO
+  assignments without requiring KiCad.

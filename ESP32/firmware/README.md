@@ -4,7 +4,7 @@ ESP32-DevKitC / ESP32-WROOM-32 image. PlatformIO `framework = espidf` (not Ardui
 
 Pinned platform: `espressif32@6.13.0`, which pulls `framework-espidf` 3.50503.0 (ESP-IDF 5.5.3). That is the last 6.x platform, and it has `adc_continuous`, LEDC and GPTimer. See `ESP32/NOTES.md`.
 
-`dsp_task` (core 1) runs the demodulator. Its callbacks only copy each DCD, frame and stats event into a static queue. `app_task` (core 0) is the only caller of `eczas_app_*`. It applies a queued event when the next 1PPS, LED or FIX edge is at least 50 ms away, and again just after it writes the NMEA sentence, so a frame decode does not move the pulse or the `$`.
+`dsp_task` (core 1) runs the demodulator. Its callbacks only copy each DCD, frame and stats event into a static queue. `app_task` (core 0) is the only caller of `eczas_app_*`. It applies a queued event when the next 1PPS, LED or FIX edge is at least 50 ms away, and again just after it writes the NMEA sentence, so a frame decode does not move the pulse or the `$`. When no edge is due, `app_task` blocks on `xQueuePeek` / `vTaskDelay` rather than spinning, keeping Core 0's 10 s task watchdog fed (`CONFIG_FREERTOS_HZ=1000` is enforced at compile time). `hal_pps_schedule` and `pps_on_alarm` share the `s_pps_mux` spinlock so re-arming disarms any stale alarm cleanly and keeps GPIO26 (LED4) locked to GPIO23 (1PPS).
 
 ## Pinout
 

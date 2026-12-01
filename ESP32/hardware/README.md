@@ -162,6 +162,7 @@ ERC writes `esp32_eczas_ferrite.rpt` next to the project. That file is gitignore
 
 ```
 cd ESP32/hardware
+python3 verify_hardware.py
 python3 gen_schematic.py
 python3 gen_schematic.py
 git diff --exit-code -- kicad
@@ -180,5 +181,7 @@ kicad-cli sch export bom -o bom.csv \
   --group-by Value,Footprint --sort-field Reference --sort-asc --exclude-dnp \
   kicad/esp32_eczas_ferrite.kicad_sch
 ```
+
+`verify_hardware.py` uses only the Python 3 standard library (no KiCad installation needed) and checks `bom.csv`, `netlist_spec.csv`, `kicad/*.kicad_sch`, and the ESP32 GPIO definitions in `ESP32/firmware/src/hal_esp32.c` (`+ app/include/eczas_app/hal.h`) for consistency, duplicate/conflicting assignments, and removed designators/nets (`D5`, `R34`, `+3V3D`, `LED_PWR_A`). It runs in CI alongside `gen_schematic.py`.
 
 `check_netlist.py` prints `0 differences` when the export matches `netlist_spec.csv`. It ignores `PWR_FLAG` (references starting with `#`) and KiCad's `unconnected-` nets on the NC header pins. The second generator run must not change `kicad/`. Do not run `kicad-cli pcb`.

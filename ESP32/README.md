@@ -24,9 +24,9 @@ antenna head (225 kHz LC + JFET) -- cable -- mixer (74HC4053, LO on GPIO18)
 | `app/` | FIX, sanity check, timekeeper, 1PPS schedule, NMEA RMC, `STS` / `FRM` / `EVT`, LED logic. Hardware access is the function table in `app/include/eczas_app/hal.h`. |
 | `host/` | Signal synthesizer, WAV I/O, simulated HAL, and the `eczas-host` binary. |
 | `firmware/` | ESP32-DevKitC HAL only: ADC, LEDC local oscillator, GPTimer 1PPS, UART. |
-| `hardware/` | KiCad 8 schematic (variant A, no PCB), netlist check, BOM, PDF. |
-| `tests/` | ctest binaries. Recordings are not committed. |
-| `tools/ci_host.sh` | Header check, clang Release `-Werror` build when clang is on PATH, gcc Release and ASan/UBSan builds, ctest, `selftest --quick`. |
+| `hardware/` | KiCad 8 schematic (variant A, no PCB), deterministic generator (`gen_schematic.py`), netlist check (`check_netlist.py`), BOM/schematic/firmware verifier (`verify_hardware.py`), BOM, PDF, PNG renders. |
+| `tests/` | 26 ctest targets (core codec/RS/CRC/demod/edge, host synth/WAV, app FIX/holdover/NMEA/timing, header-only firmware `lo_check`/`hal_math`, and `cli_pty`). Recordings are not committed. |
+| `tools/ci_host.sh` | Header check, clang Release `-Werror` build when clang is on PATH, gcc Release and ASan/UBSan builds, all 26 ctests, `selftest --quick`. |
 
 Time fields stay UTC. `unix = 946684800 + 3 * N`, where `N` counts 3 s
 periods since 2000-01-01. The local offset `tz` is not added into RMC.
@@ -48,9 +48,20 @@ cd ESP32 && tools/ci_host.sh
 ```
 
 That script builds `build/clang` when clang is available, then
-`build/release` and `build/asan`, runs ctest in the gcc trees, then
-`build/release/eczas-host selftest --quick`. ctest and that selftest
+`build/release` and `build/asan`, runs all 26 ctests in both gcc trees,
+then `build/release/eczas-host selftest --quick`. ctest and that selftest
 both have to exit 0. `demod_snr` and `demod_offsets` are in that bar.
+
+Static analysis and lint checks run in GitHub Actions (`.github/workflows/ci.yml`):
+
+```
+shellcheck ESP32/tools/*.sh ESP32/tests/*.sh
+cppcheck --enable=warning,performance,portability --std=c11 \
+    --error-exitcode=1 --suppress=missingIncludeSystem --inline-suppr \
+    -I ESP32/core/include -I ESP32/app/include -I ESP32/host -I ESP32/firmware/src \
+    ESP32/core/src ESP32/app/src ESP32/host ESP32/firmware/src
+python3 ESP32/hardware/verify_hardware.py
+```
 
 By hand:
 
@@ -214,7 +225,6 @@ the host. For a board-only residual, assign `cfg.t0_offset_us` in
 - **Demodulator bars.** Coherent decode is ≥ 99% at CNR 15 dB, ≥ 80% at 12 dB, and ≥ 20% at 10 dB. Differential decode is ≥ 95% at CNR 20 dB; the 15 dB row is printed and is not a bar. The old plan bars (80% coherent at 10 dB, 95% differential at 15 dB) are above an ideal detector with the Z06 repair budget, so they are not the tests. Ramps of 1 ms and 10 ms, and preamble `0x680C`, are inside the 99% bar at CNR 20 dB. Counts and the ideal-detector numbers are in `NOTES.md` under T10-Z07.
 - **LO reading.** A good boot is divider `0xB100` (177.0, fraction 0), tick 1, and no `EVT,LO`. The info log may still show `get_freq` 225989, because ESP-IDF 5.5.3 rounds 225988.70 Hz; that number is not a failure. See `NOTES.md` T10-Z04.
 - **Absolute time.** The GPS comparison above is still open (plan §8 R1). Nothing in this environment has a 1PPS reference.
-- **Selftest softness.** S6 runs 30 minutes of ±50 ppm audio through the demodulator, then one hour with the transmitter off. S7 checks one slip position. S8 can print `OK_RS` where the plan names `BAD_CRC`. S9 repairs 4–6 RS-symbol errors instead of dropping them. The pass conditions for S7–S9 are the ones in `NOTES.md` T05. Thresholds were not loosened. T10 reviews them.
 - **T08.** The SI4735 fallback was not built.
 
 ## Sources
