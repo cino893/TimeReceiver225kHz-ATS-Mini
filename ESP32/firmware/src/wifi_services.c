@@ -25,6 +25,7 @@ static const char *TAG = "eczas_srv";
 static httpd_handle_t s_httpd;
 static int s_ntp_active;
 static int s_wav_active;
+static uint32_t s_ntp_requests;
 
 static esp_err_t http_root_handler(httpd_req_t *req)
 {
@@ -165,6 +166,7 @@ static void ntp_server_task(void *arg)
             if (out_len == (int)NET_PROTO_NTP_PACKET_LEN) {
                 (void)sendto(sock, resp, (size_t)out_len, 0,
                              (struct sockaddr *)&peer, peer_len);
+                __atomic_fetch_add(&s_ntp_requests, 1u, __ATOMIC_RELAXED);
             }
         }
     }
@@ -234,10 +236,16 @@ int wifi_services_ntp_active(void)
     return __atomic_load_n(&s_ntp_active, __ATOMIC_ACQUIRE) ? 1 : 0;
 }
 
+uint32_t wifi_services_ntp_requests(void)
+{
+    return __atomic_load_n(&s_ntp_requests, __ATOMIC_RELAXED);
+}
+
 #else
 
 void wifi_services_start(void) {}
 void wifi_services_stop(void) {}
 int wifi_services_ntp_active(void) { return 0; }
+uint32_t wifi_services_ntp_requests(void) { return 0u; }
 
 #endif

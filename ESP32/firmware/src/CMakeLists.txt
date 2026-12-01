@@ -14,7 +14,9 @@ if(CMAKE_BINARY_DIR MATCHES "ats_mini" OR "$ENV{PIOENV}" STREQUAL "ats_mini_esp3
     set(ECZAS_IS_ATS_MINI TRUE)
     list(APPEND ECZAS_SRCS
         "si4732_proto.c"
+        "ats_mini_font.c"
         "ats_mini_ui.c"
+        "ats_mini_render.c"
         "ats_mini_si4732.c"
         "ats_mini_lcd.c"
         "ats_mini_board.c"

@@ -38,6 +38,7 @@ static uint32_t s_patch_rx_crc;
 
 static uint32_t s_adc_rms_atomic;
 static bool s_ui_redraw_req = true;
+static ats_board_ctrl_req_t s_ctrl_req;
 
 static void patch_load_from_nvs(void)
 {
@@ -168,6 +169,65 @@ void ats_mini_set_wifi_paused(bool paused)
         s_ui_redraw_req = true;
         xSemaphoreGive(s_lock);
     }
+}
+
+bool ats_mini_poll_ctrl_req(ats_board_ctrl_req_t *out)
+{
+    if (!out || !s_lock) return false;
+    memset(out, 0, sizeof(*out));
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(10)) != pdTRUE) return false;
+    bool any = s_ctrl_req.has_wifi_req || s_ctrl_req.has_dnr_req || s_ctrl_req.has_usb_audio_req;
+    if (any) {
+        *out = s_ctrl_req;
+        memset(&s_ctrl_req, 0, sizeof(s_ctrl_req));
+    }
+    xSemaphoreGive(s_lock);
+    return any;
+}
+
+void ats_mini_sync_system_state(ats_wifi_state_t wifi_state,
+                                const char *ip,
+                                const char *ssid,
+                                bool ntp_active,
+                                uint32_t ntp_requests,
+                                bool wifi_on,
+                                bool dnr_on,
+                                bool usb_audio_on)
+{
+    if (!s_lock) return;
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) != pdTRUE) return;
+
+    bool changed = (s_tel.wifi_state != wifi_state) ||
+                   (s_tel.ntp_active != ntp_active);
+    s_tel.wifi_state = wifi_state;
+    s_tel.ntp_active = ntp_active;
+    s_tel.ntp_requests = ntp_requests;
+    if (ip != NULL && strncmp(s_tel.wifi_ip, ip, sizeof(s_tel.wifi_ip)) != 0) {
+        snprintf(s_tel.wifi_ip, sizeof(s_tel.wifi_ip), "%s", ip);
+        changed = true;
+    }
+    if (ssid != NULL && strncmp(s_tel.wifi_ssid, ssid, sizeof(s_tel.wifi_ssid)) != 0) {
+        snprintf(s_tel.wifi_ssid, sizeof(s_tel.wifi_ssid), "%s", ssid);
+        changed = true;
+    }
+    /* Keep encoder menu switches synced with external USB-Serial / Web Monitor commands,
+     * unless an encoder-originated toggle request is still pending consumption. */
+    if (!s_ctrl_req.has_wifi_req && s_ui.wifi_on != wifi_on) {
+        s_ui.wifi_on = wifi_on;
+        changed = true;
+    }
+    if (!s_ctrl_req.has_dnr_req && s_ui.dnr_on != dnr_on) {
+        s_ui.dnr_on = dnr_on;
+        changed = true;
+    }
+    if (!s_ctrl_req.has_usb_audio_req && s_ui.usb_audio_on != usb_audio_on) {
+        s_ui.usb_audio_on = usb_audio_on;
+        changed = true;
+    }
+    if (changed) {
+        s_ui_redraw_req = true;
+    }
+    xSemaphoreGive(s_lock);
 }
 
 static void unix_to_ymdhms(int64_t sec, int *year, int *month, int *day,
@@ -360,9 +420,28 @@ int ats_mini_handle_cmd(const char *raw_line)
         handled = 1;
     } else if (ci_prefix(raw_line, "RADIO MODE ")) {
         const char *m = raw_line + 11;
-        if (ci_prefix(m, "SSB")) s_ui.mode = ATS_MODE_ECZAS_SSB;
+        if (ci_prefix(m, "SSB") || ci_prefix(m, "ECZAS")) s_ui.mode = ATS_MODE_ECZAS_SSB;
         else if (ci_prefix(m, "AM")) s_ui.mode = ATS_MODE_JEDYNKA_AM;
         else if (ci_prefix(m, "LW")) s_ui.mode = ATS_MODE_LW_TUNE;
+        s_ui.dirty_radio = true;
+        s_ui_redraw_req = true;
+        handled = 1;
+    } else if (ci_prefix(raw_line, "RADIO ECZAS")) {
+        s_ui.mode = ATS_MODE_ECZAS_SSB;
+        s_ui.dirty_radio = true;
+        s_ui_redraw_req = true;
+        handled = 1;
+    } else if (ci_prefix(raw_line, "RADIO AM")) {
+        s_ui.mode = ATS_MODE_JEDYNKA_AM;
+        s_ui.dirty_radio = true;
+        s_ui_redraw_req = true;
+        handled = 1;
+    } else if (ci_prefix(raw_line, "RADIO LW ")) {
+        int f = atoi(raw_line + 9);
+        if (f >= 153 && f <= 279) {
+            s_ui.lw_freq_khz = (uint16_t)f;
+        }
+        s_ui.mode = ATS_MODE_LW_TUNE;
         s_ui.dirty_radio = true;
         s_ui_redraw_req = true;
         handled = 1;
@@ -405,7 +484,22 @@ int ats_mini_handle_cmd(const char *raw_line)
         s_ui_redraw_req = true;
         handled = 1;
     } else if (ci_prefix(raw_line, "VIEW ")) {
-        s_ui.view = ci_prefix(raw_line + 5, "DIAG") ? ATS_VIEW_DIAG : ATS_VIEW_CLOCK;
+        const char *v = raw_line + 5;
+        if (ci_prefix(v, "RADIO")) {
+            s_ui.view = ATS_VIEW_RADIO;
+            s_ui.prev_view = ATS_VIEW_RADIO;
+        } else if (ci_prefix(v, "ANT") || ci_prefix(v, "DIAG")) {
+            s_ui.view = ATS_VIEW_ANTENNA;
+            s_ui.prev_view = ATS_VIEW_ANTENNA;
+        } else if (ci_prefix(v, "ECZAS")) {
+            s_ui.view = ATS_VIEW_ECZAS_TAB;
+        } else if (ci_prefix(v, "MENU")) {
+            s_ui.view = ATS_VIEW_MENU;
+            s_ui.menu_editing = false;
+        } else {
+            s_ui.view = ATS_VIEW_CLOCK;
+            s_ui.prev_view = ATS_VIEW_CLOCK;
+        }
         s_ui_redraw_req = true;
         handled = 1;
     }
@@ -441,12 +535,25 @@ static void ats_ui_task(void *arg)
 
         if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(10)) == pdTRUE) {
             if (rot != 0) {
-                ats_ui_on_rotate(&s_ui, rot);
+                (void)ats_ui_on_rotate(&s_ui, rot);
                 s_ui_redraw_req = true;
             }
             if (bev != ATS_BTN_NONE) {
-                ats_ui_on_button(&s_ui, bev);
+                (void)ats_ui_on_button(&s_ui, bev);
                 s_ui_redraw_req = true;
+            }
+            uint32_t acts = ats_ui_take_actions(&s_ui);
+            if ((acts & (uint32_t)ATS_ACT_WIFI_TOGGLE) != 0u) {
+                s_ctrl_req.has_wifi_req = true;
+                s_ctrl_req.wifi_on = s_ui.wifi_on;
+            }
+            if ((acts & (uint32_t)ATS_ACT_DNR_TOGGLE) != 0u) {
+                s_ctrl_req.has_dnr_req = true;
+                s_ctrl_req.dnr_on = s_ui.dnr_on;
+            }
+            if ((acts & (uint32_t)ATS_ACT_USB_AUDIO_TOGGLE) != 0u) {
+                s_ctrl_req.has_usb_audio_req = true;
+                s_ctrl_req.usb_audio_on = s_ui.usb_audio_on;
             }
             do_radio = s_ui.dirty_radio;
             do_bl = s_ui.dirty_backlight;

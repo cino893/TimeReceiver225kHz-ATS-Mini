@@ -21,4 +21,7 @@ void wifi_services_stop(void);
 /* Returns 1 if UDP:123 NTP server task is currently active. */
 int wifi_services_ntp_active(void);
 
+/* Returns count of NTPv4 replies served since boot. */
+uint32_t wifi_services_ntp_requests(void);
+
 #endif

@@ -9,10 +9,14 @@
 extern "C" {
 #endif
 
-#define ATS_LCD_W               320
-#define ATS_LCD_H               170
-#define ATS_ENC_LONG_PRESS_MS   800u
-#define ATS_ENC_DEBOUNCE_MS     25u
+#define ATS_LCD_W                320
+#define ATS_LCD_H                170
+#define ATS_ENC_LONG_PRESS_MS    650u
+#define ATS_ENC_DEBOUNCE_MS      25u
+#define ATS_BFO_UI_MIN_HZ        (-500)
+#define ATS_BFO_UI_MAX_HZ        500
+#define ATS_MENU_VISIBLE_ROWS    5
+#define ATS_ECZAS_VISIBLE_ROWS   4
 
 typedef enum {
     ATS_MODE_ECZAS_SSB = 0,  /* 224 kHz USB + BFO -> e-CzasPL 225 kHz atomic time */
@@ -22,25 +26,65 @@ typedef enum {
 } ats_radio_mode_t;
 
 typedef enum {
-    ATS_PARAM_BFO = 0,
-    ATS_PARAM_VOL = 1,
-    ATS_PARAM_MODE = 2,
-    ATS_PARAM_SPEAKER = 3,
-    ATS_PARAM_BACKLIGHT = 4,
-    ATS_PARAM_COUNT = 5
-} ats_edit_param_t;
+    ATS_VIEW_CLOCK = 0,      /* Ekran 1: Zegar Atomowy (domyślny) */
+    ATS_VIEW_RADIO = 1,      /* Ekran 2: PR Jedynka 225 kHz AM + streaming */
+    ATS_VIEW_ANTENNA = 2,    /* Ekran 3: Strojenie Anteny + diagnostyka IO11 */
+    ATS_VIEW_MENU = 3,       /* Ekran 4: Menu Projektu */
+    ATS_VIEW_ECZAS_TAB = 4,  /* Zakładka e-CzasPL: podgląd + checkboxy HTTP/DNR/USB/Głośnik */
+    ATS_VIEW_LIVE_COUNT = 3,
+    ATS_VIEW_COUNT = 5
+} ats_screen_view_t;
 
 typedef enum {
-    ATS_VIEW_CLOCK = 0,
-    ATS_VIEW_DIAG = 1,
-    ATS_VIEW_COUNT = 2
-} ats_screen_view_t;
+    ATS_MENU_ECZAS_TAB = 0,  /* Zakładka e-CzasPL -> */
+    ATS_MENU_MODE = 1,       /* Tryb pracy */
+    ATS_MENU_WIFI = 2,       /* Serwer HTTP + Wi-Fi (checkbox) */
+    ATS_MENU_DNR = 3,        /* Wycinanie szumów DNR (checkbox) */
+    ATS_MENU_USB_AUDIO = 4,  /* Audio przez USB (checkbox) */
+    ATS_MENU_SPEAKER = 5,    /* Głośnik wewnętrzny (checkbox) */
+    ATS_MENU_VOLUME = 6,     /* Głośność (0..63) */
+    ATS_MENU_BFO = 7,        /* Strojenie BFO (-500..+500 Hz) */
+    ATS_MENU_LW_FREQ = 8,    /* Częstotliwość LW (153..279 kHz) */
+    ATS_MENU_BACKLIGHT = 9,  /* Jasność ekranu (10..100%) */
+    ATS_MENU_BACK = 10,      /* Powrót */
+    ATS_MENU_COUNT = 11
+} ats_menu_item_t;
+
+typedef enum {
+    ATS_ECZAS_HTTP_WIFI = 0,     /* [ ] Serwer HTTP + Wi-Fi */
+    ATS_ECZAS_DNR = 1,           /* [ ] Wycinanie szumów (DNR) */
+    ATS_ECZAS_USB_AUDIO = 2,     /* [ ] Audio przez USB */
+    ATS_ECZAS_SPEAKER = 3,       /* [x] Głośnik wewnętrzny */
+    ATS_ECZAS_OPEN_CLOCK = 4,    /* -> Widok Zegara Atomowego */
+    ATS_ECZAS_OPEN_ANTENNA = 5,  /* -> Strojenie Anteny 225 kHz */
+    ATS_ECZAS_BACK = 6,          /* <- Powrót do Menu */
+    ATS_ECZAS_TAB_COUNT = 7
+} ats_eczas_tab_item_t;
+
+typedef enum {
+    ATS_WIFI_OFF = 0,
+    ATS_WIFI_AP = 1,
+    ATS_WIFI_CONNECTING = 2,
+    ATS_WIFI_CONNECTED = 3
+} ats_wifi_state_t;
 
 typedef enum {
     ATS_BTN_NONE = 0,
     ATS_BTN_SHORT = 1,
     ATS_BTN_LONG = 2
 } ats_btn_event_t;
+
+/* Action flags emitted by UI interactions so hardware tasks apply real subsystems. */
+typedef enum {
+    ATS_ACT_NONE             = 0u,
+    ATS_ACT_RADIO_APPLY      = (1u << 0),
+    ATS_ACT_BACKLIGHT_APPLY  = (1u << 1),
+    ATS_ACT_WIFI_TOGGLE      = (1u << 2),
+    ATS_ACT_DNR_TOGGLE       = (1u << 3),
+    ATS_ACT_USB_AUDIO_TOGGLE = (1u << 4),
+    ATS_ACT_MODE_CHANGED     = (1u << 5),
+    ATS_ACT_SPEAKER_TOGGLE   = (1u << 6)
+} ats_ui_action_t;
 
 typedef struct {
     uint8_t prev_ab;
@@ -54,15 +98,24 @@ typedef struct {
 
 typedef struct {
     ats_radio_mode_t mode;
-    ats_edit_param_t active_param;
     ats_screen_view_t view;
+    ats_screen_view_t prev_view;
+    uint8_t menu_cursor;
+    uint8_t menu_scroll;
+    uint8_t eczas_cursor;
+    uint8_t eczas_scroll;
+    bool menu_editing;
     uint16_t lw_freq_khz;    /* 153..279 kHz when mode == ATS_MODE_LW_TUNE */
-    int16_t bfo_hz;          /* -16000..+16000, default +11 Hz */
+    int16_t bfo_hz;          /* -500..+500 Hz in UI, default +11 Hz */
     uint8_t volume;          /* 0..63, default 45 */
-    bool speaker_on;         /* internal speaker amp (IO10); false = silent decode */
-    uint8_t backlight_pct;   /* 10..100% */
+    bool speaker_on;         /* internal speaker amp (IO10); default true */
+    uint8_t backlight_pct;   /* 10..100%, default 80 */
+    bool wifi_on;            /* opt-in Wi-Fi + HTTP/WebRadio/NTP; default false */
+    bool dnr_on;             /* opt-in DSP DNR; default false */
+    bool usb_audio_on;       /* opt-in USB AUD stream; default false */
     bool dirty_radio;        /* caller should push changes to SI4732/amp */
     bool dirty_backlight;    /* caller should update PWM backlight */
+    uint32_t pending_actions;/* accumulated ats_ui_action_t bitmask */
 } ats_ui_state_t;
 
 typedef struct {
@@ -74,7 +127,7 @@ typedef struct {
     uint8_t minute;
     uint8_t second;
     bool is_cest;
-    bool fix_ok;             /* true=FIX, false=SYNC/WAIT */
+    bool fix_ok;             /* true=SYNCHR., false=ODBIÓR/SZUKAM */
     bool frame_sync;
     float cnr_db;
     uint8_t rssi_dbuv;
@@ -85,6 +138,11 @@ typedef struct {
     bool si4732_ok;
     bool patch_loaded;
     bool wifi_paused_adc;
+    ats_wifi_state_t wifi_state;
+    char wifi_ip[20];        /* e.g. "192.168.1.42" or "192.168.4.1" */
+    char wifi_ssid[33];      /* e.g. "eCzas-225kHz" */
+    bool ntp_active;
+    uint32_t ntp_requests;
     char panel_name[16];     /* e.g. "ST7789", "ST7789-HG", "GC9307" */
 } ats_ui_telemetry_t;
 
@@ -93,15 +151,38 @@ void ats_encoder_init(ats_encoder_t *enc, bool a_high, bool b_high, bool btn_pre
 int8_t ats_encoder_update_quad(ats_encoder_t *enc, bool a_high, bool b_high);
 ats_btn_event_t ats_encoder_update_btn(ats_encoder_t *enc, bool btn_pressed, uint32_t now_ms);
 
-/* UI state machine */
+/* UI state machine (returns newly emitted ats_ui_action_t bitmask) */
 void ats_ui_init(ats_ui_state_t *ui);
-void ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta);
-void ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev);
+uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta);
+uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev);
+uint32_t ats_ui_take_actions(ats_ui_state_t *ui);
 uint16_t ats_ui_effective_freq_khz(const ats_ui_state_t *ui);
-const char *ats_mode_name(ats_radio_mode_t mode);
+
+/* Telemetry & Polish display labels */
+const char *ats_mode_name(ats_radio_mode_t mode);      /* "eczas", "am", "lw" */
+const char *ats_mode_label_pl(ats_radio_mode_t mode);  /* Polish LCD label */
+const char *ats_view_name(ats_screen_view_t view);     /* "clock", "radio", "antenna", "menu", "eczas" */
+const char *ats_menu_item_label_pl(ats_menu_item_t item);
+const char *ats_eczas_tab_label_pl(ats_eczas_tab_item_t item);
+
+/* Sakamoto Gregorian weekday helper (0=Niedziela .. 6=Sobota) */
+uint8_t ats_weekday_from_ymd(uint16_t year, uint8_t month, uint8_t day);
+const char *ats_polish_weekday(uint16_t year, uint8_t month, uint8_t day);
 
 /* Battery curve (3.20 V -> 0%, 4.18 V -> 100%) */
 uint8_t ats_battery_mv_to_pct(uint16_t vbat_mv);
+
+/* Pure-C 5:1 baseband audio decimator (40 kS/s -> 8 kS/s) + optional impulse DNR
+ * for ATS-Mini V4 opt-in USB audio / WebRadio path. */
+typedef struct {
+    int32_t dc_q8;
+    int32_t acc;
+    int32_t dnr_env;
+    uint8_t count;
+} ats_audio_decim_t;
+
+void ats_audio_decim_init(ats_audio_decim_t *st);
+bool ats_audio_decim_push(ats_audio_decim_t *st, int16_t raw_adc, bool dnr_on, int16_t *pcm_out);
 
 /* Pure-C RGB565 strip renderer (zero heap, zero ESP-IDF dependencies) */
 void ats_ui_render_strip(const ats_ui_state_t *ui,

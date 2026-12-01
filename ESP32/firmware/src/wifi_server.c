@@ -557,6 +557,21 @@ void wifi_server_update_time(const wifi_time_update_t *upd)
     }
 }
 
+void wifi_server_get_ui_info(wifi_ui_info_t *out)
+{
+    if (!out)
+        return;
+    memset(out, 0, sizeof *out);
+    out->state = __atomic_load_n(&s_state, __ATOMIC_ACQUIRE);
+    out->ntp_active = wifi_services_ntp_active();
+    out->ntp_requests = wifi_services_ntp_requests();
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        safe_copy_str(out->ip, sizeof out->ip, s_ip);
+        safe_copy_str(out->ssid, sizeof out->ssid, s_active_ssid);
+        xSemaphoreGive(s_lock);
+    }
+}
+
 #else /* Host or CONFIG_ESP_WIFI_ENABLED=n */
 
 int wifi_server_init(void) { return 0; }
@@ -572,5 +587,10 @@ int wifi_server_is_on(void) { return 0; }
 void wifi_server_push_audio_pcm(int16_t pcm) { (void)pcm; }
 void wifi_server_update_time(const wifi_time_update_t *upd) { (void)upd; }
 void wifi_server_emit_status(void) {}
+void wifi_server_get_ui_info(wifi_ui_info_t *out)
+{
+    if (out)
+        memset(out, 0, sizeof *out);
+}
 
 #endif

@@ -75,11 +75,13 @@ target_include_directories(net_proto PRIVATE
 target_compile_features(net_proto PRIVATE c_std_11)
 add_test(NAME net_proto COMMAND net_proto)
 
-# Pure-C ATS-Mini V4 SI4732 protocol, rotary encoder, battery curve & RGB565 UI tests.
+# Pure-C ATS-Mini V4 SI4732 protocol, Polish UTF-8 font, rotary encoder, battery curve & RGB565 UI tests.
 add_executable(ats_mini
     ${CMAKE_SOURCE_DIR}/firmware/test/test_ats_mini.c
     ${CMAKE_SOURCE_DIR}/firmware/src/si4732_proto.c
-    ${CMAKE_SOURCE_DIR}/firmware/src/ats_mini_ui.c)
+    ${CMAKE_SOURCE_DIR}/firmware/src/ats_mini_font.c
+    ${CMAKE_SOURCE_DIR}/firmware/src/ats_mini_ui.c
+    ${CMAKE_SOURCE_DIR}/firmware/src/ats_mini_render.c)
 target_link_libraries(ats_mini PRIVATE m)
 target_include_directories(ats_mini PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
