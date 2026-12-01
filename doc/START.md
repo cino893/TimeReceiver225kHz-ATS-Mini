@@ -1,20 +1,65 @@
 # Start w 10 minut — poradnik dla początkujących (e-CzasPL 225 kHz)
 
-> ### ⭐ Główna, najprostsza metoda (polecana): gotowe kieszonkowe radio **ATS-Mini V4**!
-> Nie chcesz zamawiać płytek PCB w JLCPCB? Kup gotowe radio **ATS-Mini V4** (`ESP32-S3` + `SI4732` + ekran LCD `320×170` + akumulator), wgraj firmware 1 kliknięciem w przeglądarce (**Polskie Radio Jedynka 225 kHz AM** działa od razu!) i dolutuj **1 przewód do Pin 19 (`IO11`)**, aby uruchomić dekoder zegara atomowego **e-CzasPL 225 kHz**.
->
-> 👉 **Przejdź do pełnego przewodnika głównego: [`doc/ATS_MINI.md`](ATS_MINI.md)** (ze schematem lutowania HD, schematem KiCad 10 `0/0 ERC` i przepisem na antenę ferrytową SMA).
->
-> ![Podgląd modyfikacji ATS-Mini V4](../ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png)
+Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego czasu urzędowego e-CzasPL (225 kHz, Solec Kujawski)** oraz **Polskiego Radia Program I (Jedynka, 225 kHz AM)**.
+
+- **⭐ Część I (Ścieżka główna, polecana — start w 10 minut):** gotowe kieszonkowe radio **ATS-Mini V4** (`ESP32-S3` + `SI4732` + ekran LCD `320×170` + akumulator) — **1 kliknięcie w przeglądarce** i tylko **1 przewód lutowany**!
+- **Część II (Alternatywa DIY / stacjonarna z 1PPS i NMEA):** własne płytki **Rev 2.2 (`HEAD` + `MAIN`)** zamawiane w JLCPCB + moduł **Seeed Studio XIAO ESP32-S3**.
 
 ---
 
-## Ścieżka 2 (DIY / stacjonarna): własne płytki Rev 2.2 (`HEAD` + `MAIN`) + Seeed Studio XIAO ESP32-S3
+# Część I (Główna — polecana): Start w 10 minut na **ATS-Mini V4**
+
+> **Zero projektowania PCB, zero lutowania SMD i zero instalowania programów na komputerze.**
+> Kupujesz gotowe radio **ATS-Mini V4**, wgrywasz nasz firmware **1 kliknięciem w przeglądarce** (**Polskie Radio Jedynka 225 kHz AM** działa od razu z głośnika i słuchawek!), a dla dekodera zegara atomowego **e-CzasPL 225 kHz** dolutowujesz tylko **1 przewód do Pin 19 (`IO11`)**.
+
+![Schemat podłączenia modyfikacji e-CzasPL na ATS-Mini V4 (Pin 19 = IO11)](../ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png)
+
+> 👉 **Szczegółowy przewodnik sprzętowo-programowy ATS-Mini V4:** [`doc/ATS_MINI.md`](ATS_MINI.md) · **Schemat KiCad 10 (`0/0 ERC`):** [`ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf`](../ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf)
+
+### Krok 1 — Co potrzebujesz?
+1. **Radio ATS-Mini V4** (`ESP32-S3-WROOM-1` + `SI4732-A10` + ekran LCD `320×170` + enkoder + bateria).
+2. **Kabel USB-C z transmisją danych** (uwaga: kable od powerbanków często mają tylko żyły zasilania!).
+3. **Do dekodera zegara atomowego e-CzasPL (1 kabelek do `IO11`):**
+   - **Wariant A (najprostszy lut — duże pady gniazda 3,5 mm):** `C1 = 100 nF`, `R1 = 10 kΩ` (do `+3V3`), `R2 = 10 kΩ` (do `GND`), `R3 = 1 kΩ` (do Pin 19 `IO11`), **albo**
+   - **Wariant B (minimum części — 1 kabelek + 1 rezystor):** `R4 = 1 kΩ` między **`SI4732-A10` Pin 1 (`LOUT`, przy kropce Pin 1)** a **ESP32-S3 Pin 19 (`IO11`)** *(⚠️ Pin 13 SI4732 to zegar `RCLK 32,768 kHz` — NIE lutuj tam audio!)*.
+4. **Prosta antena ferrytowa 225 kHz na wtyku SMA Male** — antena teleskopowa słabo odbiera fale długie; najlepszy odbiór w mieszkaniu daje pręt ferrytowy (`~330–500 µH` + kondensator `1–1,5 nF` albo gotowa cewka LW/DCF77 `1,5 mH` + `330 pF` — przepis w [`doc/ATS_MINI.md`](ATS_MINI.md#4-krok-3--prosta-antena-ferrytowa-225-khz-na-złącze-sma)).
+
+### Krok 2 — Wgraj firmware 1 kliknięciem (ATS-Mini V4 wybrana domyślnie!)
+
+#### Przez przeglądarkę (Chrome / Edge / Opera / Brave)
+1. Otwórz: **<https://cino893.github.io/TimeReceiver225kHz-ESP32-source/>**
+2. Karta **ATS-Mini V4 (ESP32-S3 + SI4732)** jest już **zaznaczona domyślnie** — od razu pod nią masz podgląd schematu lutowania.
+3. Podłącz **ATS-Mini V4** kablem USB-C i włącz zasilanie radia.
+4. Kliknij **„Wgraj firmware (1 klik)”**, wybierz port `USB JTAG/serial debug unit` i poczekaj ~20 s.
+5. Ekran LCD radia sam rozpozna sterownik (`ST7789` lub `GC9307`) i uruchomi interfejs **e-CzasPL / Jedynka 225 kHz**!
+
+#### Lub 1 komendą z terminala (domyślnie wgrywa ATS-Mini V4)
+- **Windows (PowerShell):** `.\tools\flash.ps1`
+- **Linux / macOS (Bash):** `./tools/flash.sh`
+
+*(Wymaga tylko `esptool`: `pip install esptool`. Jeśli bootloader nie startuje automatycznie, przytrzymaj wciśnięty enkoder lub `BOOT / GPIO0` podczas włączania radia.)*
+
+### Krok 3 — Szybka obsługa LCD, enkodera i opcjonalnego patcha SSB
+- **Krótkie kliknięcie enkodera:** przełącza aktywny parametr na dolnym pasku:
+  - **`BFO`** (`±10 Hz`, domyślnie `+11 Hz` w trybie e-CzasPL `224 kHz USB`),
+  - **`VOL`** (głośność `0..63`, optymalnie `35–50` dla wskaźnika `IO11 ADC`),
+  - **`TRYB`** (`e-CzasPL` / `Jedynka AM 225 kHz` / ręczne fale długie `LW 153–279 kHz`),
+  - **`SPK`** (włącz/wyłącz wbudowany głośnik `IO10`),
+  - **`BL`** (jasność podświetlenia `10–100%`).
+- **Długie przytrzymanie enkodera (`> 800 ms`):** przełącza widok **Główny Zegar Atomowy ↔ Diagnostyka / Strojenie Anteny** (pokazuje na żywo `RSSI`, `SNR`, `CNR`, poziom audio `IO11 ADC %`, typ ekranu i status patcha SSB).
+- **Opcjonalny patch SSB dla trybu e-CzasPL (`224 kHz USB`):**
+  - **Polskie Radio Jedynka 225 kHz AM** działa od razu bez żadnego patcha!
+  - Do trybu SSB (`e-CzasPL 224 kHz USB`) połącz radio w **[Web Monitorze](https://cino893.github.io/TimeReceiver225kHz-ESP32-source/)** (`Połącz przez USB (115200)`) i w karcie **ATS-Mini V4** wskaż swój własny lokalny plik `patch_init.h` lub `.bin` — przeglądarka zapisze go lokalnie do pamięci **NVS** (`ssb_patch`) w radiu (repozytorium celowo nie zawiera żadnych zastrzeżonych plików binarnych patcha SSB).
+- **Wskazówka o Wi-Fi na ATS-Mini V4:** opcjonalne Wi-Fi jest domyślnie **WYŁĄCZONE** (`WIFI OFF`). Ze względu na sprzętowe ograniczenie `ADC2` w ESP32-S3, włączenie `WIFI ON` bezpiecznie wstrzymuje próbkowanie `IO11`, a `WIFI OFF` natychmiast je wznawia.
+
+---
+
+# Część II (Alternatywa DIY / stacjonarna): własne płytki Rev 2.2 (`HEAD` + `MAIN`) + Seeed Studio XIAO ESP32-S3
 
 Poniższy poradnik krok po kroku opisuje budowę dedykowanego stacjonarnego **odbiornika atomowego czasu urzędowego e-CzasPL (z wyjściem 1PPS i NMEA) i Polskiego Radia Program I (Jedynka, 225 kHz, Solec Kujawski)** opartego o **Seeed Studio XIAO ESP32-S3** i dwie gotowe płytki **Rev 2.2** (`HEAD` + `MAIN`).
 
 > **Zero lutowania SMD i zero instalowania programów na komputerze.**
-> Płytki zamawiasz gotowe (zmontowane fabrycznie w JLCPCB), w domu wykonujesz tylko **4 proste połączenia**, a oprogramowanie wgrywasz **1 kliknięciem** w przeglądarce Chrome lub Edge!
+> Płytki zamawiasz gotowe (zmontowane fabrycznie w JLCPCB), w domu wykonujesz tylko **4 proste połączenia**, a oprogramowanie wgrywasz **1 kliknięciem** w przeglądarce Chrome lub Edge (wybierając w Web Flasherze kartę **Seeed Studio XIAO ESP32-S3**)!
 
 ---
 

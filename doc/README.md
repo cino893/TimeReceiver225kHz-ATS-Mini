@@ -11,12 +11,24 @@ Centralny spis poradników, dokumentacji technicznej oraz oficjalnych specyfikac
 
 | Dokument | Opis |
 | --- | --- |
-| [**`doc/ATS_MINI.md`**](ATS_MINI.md) | **⭐ Przewodnik główny (polecany): ATS-Mini V4 + 1 kabelek** — schemat lutowania HD (`Pin 19 = IO11`), KiCad 10 `0/0 ERC`, Wariant A (gniazdo 3,5 mm) vs Wariant B (`SI4732 Pin 1 LOUT`), antena ferrytowa SMA 225 kHz, obsługa LCD/enkodera i opcjonalny lokalny patch SSB. |
-| [**`doc/START.md`**](START.md) | **Poradnik DIY „Start w 10 minut” (płytki Rev 2.2 + XIAO ESP32-S3)** — lista zakupów, zamawianie gotowych płytek w JLCPCB (3 kliknięcia), antena bez nawijania, 4 połączenia w domu, wgrywanie 1 kliknięciem, strojenie i FAQ. |
-| [**`ESP32/hardware/README.md`**](../ESP32/hardware/README.md) | **Sprzęt Rev 2.2 (KiCad 10 + JLCPCB PCBA)** — schematy, podglądy 2-warstwowych PCB `HEAD` i `MAIN`, zweryfikowany BOM (LCSC + sklepy PL), pinout XIAO ESP32-S3, strojenie `L1`/`RV1` i automatyczna weryfikacja `verify_hardware.py`. |
-| [**`ESP32/firmware/README.md`**](../ESP32/firmware/README.md) | **Firmware ESP-IDF 5.5.3 (ATS-Mini V4 & Seeed Studio XIAO ESP32-S3)** — oba środowiska PlatformIO, wgrywanie (Web Flasher, `flash.ps1`/`flash.sh`), scalanie obrazu `merge_bin.py`, rozkład pinów GPIO, komendy CLI i diagnostyka `STS`/`FRM`/`EVT`/`ATS`/`NET`. |
+| [**`doc/ATS_MINI.md`**](ATS_MINI.md) | **⭐ Przewodnik główny (polecany): ATS-Mini V4 + 1 kabelek** — schemat lutowania HD (`Pin 19 = IO11`), KiCad 10 `0/0 ERC`, Wariant A (gniazdo 3,5 mm) vs Wariant B (`SI4732 Pin 1 LOUT`), antena ferrytowa SMA 225 kHz, obsługa LCD/enkodera, komendy CLI i opcjonalny lokalny patch SSB w NVS. |
+| [**`doc/START.md`**](START.md) | **Poradnik „Start w 10 minut” (ATS-Mini V4 na czele + alternatywa DIY XIAO)** — najszybsze uruchomienie na ATS-Mini V4 (Część I) oraz kompletna instrukcja budowy stacjonarnych płytek Rev 2.2 w JLCPCB z 1PPS/NMEA (Część II). |
+| [**`ESP32/hardware/README.md`**](../ESP32/hardware/README.md) | **Dokumentacja sprzętu (ATS-Mini V4 Mod + płytki DIY Rev 2.2 JLCPCB)** — modyfikacja 1-przewodowa ATS-Mini V4 (`ats_mini/`), schematy KiCad 10 (`0/0 ERC`), podglądy 2-warstwowych PCB `HEAD`/`MAIN`, zweryfikowany BOM (LCSC + sklepy PL), pinout i automatyczna weryfikacja `verify_hardware.py`. |
+| [**`ESP32/firmware/README.md`**](../ESP32/firmware/README.md) | **Firmware ESP-IDF 5.5.3 (`ats_mini_esp32s3` & `seeed_xiao_esp32s3`)** — oba środowiska PlatformIO, wgrywanie (Web Flasher, `flash.ps1`/`flash.sh`), scalanie obrazu `merge_bin.py`, rozkład pinów GPIO dla obu płytek, komendy CLI (`RADIO`, `BFO`, `VOL`, `SPK`, `PATCH`, `WIFI`) i diagnostyka `ATS`/`STS`/`FRM`/`EVT`/`NET`. |
 | [**`ESP32/README.md`**](../ESP32/README.md) | **Dokumentacja techniczna DSP i narzędzi hosta** — architektura `core/` i `app/`, narzędzie CLI `eczas-host` (`synth`, `decode`, `selftest`, `board`), kalibracja opóźnień `1PPS` i testy CI. |
 | [**`ESP32/NOTES.md`**](../ESP32/NOTES.md) | **Notatki inżynierskie** — dziennik decyzji projektowych, pomiarów demodulatora oraz uwag implementacyjnych. |
+
+## Struktura repozytorium
+
+| Katalog | Zawartość |
+| --- | --- |
+| `doc/` | Poradniki użytkownika po polsku (`ATS_MINI.md`, `START.md`, `README.md`) oraz oficjalne specyfikacje PDF (`doc/spec/`). |
+| `ESP32/hardware/ats_mini/` | **⭐ Główny projekt sprzętowy:** generator i schemat KiCad 10 modyfikacji **ATS-Mini V4** (`ats_mini_eczas_mod.kicad_sch`, `0/0 ERC`, PDF/SVG) oraz render lutowania HD `2400×1500` (`ats_mini_v4_wiring_render.png`). |
+| `ESP32/hardware/head/`, `main/` | Alternatywny projekt DIY (Rev 2.2, KiCad 10 `0/0 ERC`, `0/0 DRC`) i gotowe pakiety JLCPCB PCBA dla **Seeed Studio XIAO ESP32-S3**. |
+| `ESP32/firmware/` | Firmware ESP-IDF 5.5.3 dla **`[env:ats_mini_esp32s3]`** (cel główny) oraz **`[env:seeed_xiao_esp32s3]`** (cel DIY). |
+| `ESP32/core/`, `ESP32/app/` | Przenośny silnik DSP i dekoder ramki czasu e-CzasPL 225 kHz w czystym C (wspólny dla obu płytek i testów hosta). |
+| `site/` | Polski **Web Flasher (1 klik, ATS-Mini V4 domyślnie)** + Monitor na żywo + klient-side uploader lokalnego patcha SSB do NVS (GitHub Pages). |
+| `tools/` | Skrypty wgrywania CLI (`flash.ps1`, `flash.sh` — domyślnie `ats-mini`, opcjonalnie `-Board xiao` / `--board xiao`) oraz testy parsera WWW (`test_web_parser.mjs`). |
 
 ## Oficjalne specyfikacje referencyjne (`doc/spec/`)
 
