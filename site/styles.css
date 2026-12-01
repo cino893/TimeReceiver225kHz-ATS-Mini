@@ -754,6 +754,88 @@ code {
   border-radius: 0 8px 8px 0;
 }
 
+/* Wi-Fi, Web Radio & NTP card (opt-in, default OFF) */
+.wifi-card {
+  border-color: rgba(34, 197, 94, 0.22);
+}
+
+.wifi-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 10px;
+  margin-top: 12px;
+  align-items: end;
+}
+
+.wifi-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wifi-field label {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.wifi-input {
+  width: 100%;
+  background: #080d17;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 0.86rem;
+}
+
+.wifi-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.wifi-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.wifi-links-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.wifi-link-tile {
+  background: #0c1220;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wifi-link-tile a {
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.wifi-link-tile a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 720px) {
+  .wifi-form-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Terminal */
 .terminal-bar {
   display: flex;

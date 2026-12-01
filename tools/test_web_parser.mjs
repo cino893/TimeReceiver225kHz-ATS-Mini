@@ -181,3 +181,34 @@ test('decodes AUD <base64> 8 kHz u-law audio frames cleanly', () => {
   assert.equal(parseSerialLine('AUD ').type, 'RAW');
   assert.equal(parseSerialLine('AUD !!!').type, 'RAW');
 });
+
+test('parses NET lines for Wi-Fi / Web Radio / NTP server status', () => {
+  const off = parseSerialLine('NET state=off ip=0.0.0.0 rssi=0 tx_dbm=11 ntp=0 ssid=-');
+  assert.equal(off.type, 'NET');
+  assert.equal(off.state, 'off');
+  assert.equal(off.ip, '0.0.0.0');
+  assert.equal(off.rssi, 0);
+  assert.equal(off.txDbm, 11);
+  assert.equal(off.ntp, false);
+  assert.equal(off.ssid, '');
+
+  const ap = parseSerialLine('NET state=ap ip=192.168.4.1 rssi=0 tx_dbm=11 ntp=1 ssid=eCzas-225kHz');
+  assert.equal(ap.type, 'NET');
+  assert.equal(ap.state, 'ap');
+  assert.equal(ap.ip, '192.168.4.1');
+  assert.equal(ap.ntp, true);
+  assert.equal(ap.ssid, 'eCzas-225kHz');
+
+  const sta = parseSerialLine('NET state=connected ip=192.168.1.42 rssi=-54 tx_dbm=11 ntp=1 ssid=Domowa Siec 2.4G\r');
+  assert.equal(sta.type, 'NET');
+  assert.equal(sta.state, 'connected');
+  assert.equal(sta.ip, '192.168.1.42');
+  assert.equal(sta.rssi, -54);
+  assert.equal(sta.txDbm, 11);
+  assert.equal(sta.ntp, true);
+  assert.equal(sta.ssid, 'Domowa Siec 2.4G');
+
+  // Invalid NET state or missing fields fall back to RAW
+  assert.equal(parseSerialLine('NET state=bogus ip=1.2.3.4 rssi=-50 tx_dbm=11 ntp=1 ssid=x').type, 'RAW');
+  assert.equal(parseSerialLine('NET state=connected ip=1.2.3.4').type, 'RAW');
+});

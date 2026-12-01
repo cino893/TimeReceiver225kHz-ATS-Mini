@@ -1,5 +1,7 @@
 #include "am_radio_dsp.h"
 #include "hal_esp32.h"
+#include "net_proto.h"
+#include "wifi_server.h"
 
 #include "eczas/config.h"
 #include "eczas/demod.h"
@@ -46,6 +48,8 @@ static int g_cfg_mode = ECZAS_BOOT_RX_MODE;
 static int g_cfg_audio_pin = ECZAS_BOOT_AUDIO_PIN;
 static int g_cfg_audio_usb = 0; /* Opt-in only: ALWAYS OFF at boot */
 static int g_cfg_dnr = 0;       /* Opt-in only: ALWAYS OFF at boot */
+static int g_dcd_on;
+static int64_t g_last_wifi_sync_us;
 
 static const char *TAG = "eczas";
 
@@ -193,12 +197,14 @@ static void drain_demod_events(void)
         if (!g_evq || xQueueReceive(g_evq, &ev, 0) != pdTRUE)
             return;
         taken++;
-        if (ev.kind == DEMOD_EVT_DCD)
+        if (ev.kind == DEMOD_EVT_DCD) {
+            g_dcd_on = ev.dcd_on ? 1 : 0;
             eczas_app_on_dcd(&g_app, ev.dcd_on, ev.sample_q16);
-        else if (ev.kind == DEMOD_EVT_FRAME)
+        } else if (ev.kind == DEMOD_EVT_FRAME) {
             eczas_app_on_frame(&g_app, &ev.u.frame);
-        else if (ev.kind == DEMOD_EVT_STATS)
+        } else if (ev.kind == DEMOD_EVT_STATS) {
             eczas_app_on_stats(&g_app, &ev.u.stats);
+        }
     }
 }
 
@@ -234,16 +240,66 @@ static void emit_cfg_line(void)
     (void)eczas_hal_diag_write_line(line);
 }
 
+static void sync_wifi_time_snapshot(int force)
+{
+    int64_t now_local = eczas_hal_read_us();
+    wifi_time_update_t upd;
+
+    if (!force && (now_local - g_last_wifi_sync_us) < 500000LL)
+        return;
+    g_last_wifi_sync_us = now_local;
+
+    memset(&upd, 0, sizeof upd);
+    upd.local_us_at_update = now_local;
+    upd.posix_us = eczas_app_posix_us(&g_app, now_local);
+    upd.ref_unix_sec = g_app.have_last ? (g_app.last_posix_us / 1000000LL) : 0;
+    upd.has_fix = eczas_app_fix(&g_app) ? 1 : 0;
+    upd.leap_ind = g_app.leap_insert ? 1u : (g_app.leap_delete ? 2u : 0u);
+    upd.dcd = g_dcd_on;
+    upd.frm_recent = g_app.led1_lit ? 1 : 0;
+    upd.cnr_db = g_app.cnr_db;
+    upd.phase_rms_deg = g_app.phase_rms;
+    upd.f_if_hz = g_app.f_if_hz;
+    upd.rx_mode_radio = (__atomic_load_n(&g_cfg_mode, __ATOMIC_ACQUIRE) ==
+                         ECZAS_RX_MODE_WIDEBAND_RADIO) ? 1 : 0;
+    upd.audio_pin = __atomic_load_n(&g_cfg_audio_pin, __ATOMIC_ACQUIRE) ? 1 : 0;
+    upd.audio_usb = __atomic_load_n(&g_cfg_audio_usb, __ATOMIC_ACQUIRE) ? 1 : 0;
+    upd.dnr = __atomic_load_n(&g_cfg_dnr, __ATOMIC_ACQUIRE) ? 1 : 0;
+    wifi_server_update_time(&upd);
+}
+
 static void poll_usb_commands(void)
 {
-    char raw[64];
+    char raw[160];
     int n;
 
     for (n = 0; n < 4; n++) {
+        net_wifi_cmd_t wcmd;
         am_radio_cmd_kind_t cmd;
 
         if (!eczas_hal_usb_read_cmd(raw, sizeof raw))
             break;
+        if (net_proto_parse_wifi_cmd(raw, &wcmd) != NET_WIFI_CMD_NONE) {
+            switch (wcmd.kind) {
+            case NET_WIFI_CMD_ON:
+                (void)wifi_server_start();
+                sync_wifi_time_snapshot(1);
+                break;
+            case NET_WIFI_CMD_OFF:
+                wifi_server_stop();
+                break;
+            case NET_WIFI_CMD_SET:
+                (void)wifi_server_set_credentials(wcmd.ssid, wcmd.pass);
+                sync_wifi_time_snapshot(1);
+                break;
+            case NET_WIFI_CMD_STATUS:
+                break;
+            default:
+                break;
+            }
+            wifi_server_emit_status();
+            continue;
+        }
         cmd = am_radio_parse_cmd(raw);
         if (cmd == AM_CMD_NONE)
             continue;
@@ -275,6 +331,7 @@ static void poll_usb_commands(void)
             __atomic_store_n(&g_cfg_dnr, 0, __ATOMIC_RELEASE);
             break;
         case AM_CMD_STATUS:
+            wifi_server_emit_status();
             break;
         default:
             break;
@@ -344,6 +401,7 @@ static void drain_adc(void)
                                             &time_s, &audio_s, &audio_ready);
                 buf[i] = time_s;
                 if (audio_ready) {
+                    wifi_server_push_audio_pcm(audio_s);
                     if (audio_pin)
                         eczas_hal_audio_pwm_set(1, audio_s);
                     if (audio_usb) {
@@ -408,13 +466,16 @@ static void app_task(void *arg)
         for (;;)
             vTaskDelay(pdMS_TO_TICKS(1000));
     }
+    (void)wifi_server_init();
     emit_cfg_line();
+    wifi_server_emit_status();
     for (;;) {
         int64_t now;
         int64_t next;
         int spin = 0;
 
         poll_usb_commands();
+        sync_wifi_time_snapshot(0);
         report_evq_drops();
         eczas_hal_diag_flush();
         /* Decode only with >= 50 ms until the edge this loop will arm. */

@@ -365,6 +365,74 @@
         </p>
       </div>
 
+      <!-- KARTA: SERWER WI-FI, WEB RADIO (/radio.wav) I NTP STRATUM 1 (OPCJONALNY — DOMYŚLNIE WYŁ) -->
+      <div class="subcard wifi-card" aria-labelledby="wifi-heading">
+        <div class="audio-head">
+          <div>
+            <span class="eyebrow" data-i18n="wifi_eyebrow">Rdzeń 0 • Lokalny panel WWW, strumień /radio.wav i serwer NTP Stratum 1 (UDP:123)</span>
+            <h3 id="wifi-heading" data-i18n="wifi_title">
+              Serwer Wi-Fi, Web Radio i NTP (opcjonalny — domyślnie WYŁ)
+            </h3>
+          </div>
+          <div class="audio-head-actions">
+            <span id="wifi-state-badge" class="pill pill-muted" data-i18n="wifi_st_off">WYŁ</span>
+            <span id="wifi-rssi-pill" class="pill pill-muted">RSSI: —</span>
+            <span id="wifi-tx-pill" class="pill pill-accent">TX: 11 dBm</span>
+          </div>
+        </div>
+
+        <div class="radio-ctrl-box">
+          <div class="toggle-list toggle-list-compact" style="margin-top: 0;">
+            <label class="toggle-row" for="sw-wifi-on">
+              <span class="toggle-text">
+                <strong data-i18n="wifi_sw_label">Włącz serwer Wi-Fi (HTTP + /radio.wav + NTP UDP:123)</strong>
+                <span class="muted-sm" data-i18n="wifi_sw_sub">
+                  Domyślnie WYŁ przy starcie dla ciszy RF na 225 kHz. Gdy brak zapisanej sieci, XIAO uruchamia własny punkt dostępowy <code>eCzas-225kHz</code>.
+                </span>
+              </span>
+              <span class="switch-wrap">
+                <span id="sw-wifi-state" class="switch-state" data-i18n="state_off">WYŁ</span>
+                <input id="sw-wifi-on" type="checkbox" class="switch-input" disabled />
+                <span class="switch-slider" aria-hidden="true"></span>
+              </span>
+            </label>
+          </div>
+
+          <div class="wifi-form-row">
+            <div class="wifi-field">
+              <label for="inp-wifi-ssid" data-i18n="wifi_ssid_label">Nazwa sieci Wi-Fi (SSID)</label>
+              <input id="inp-wifi-ssid" class="wifi-input" type="text" maxlength="32" placeholder="MojaSiecWiFi" disabled />
+            </div>
+            <div class="wifi-field">
+              <label for="inp-wifi-pass" data-i18n="wifi_pass_label">Hasło Wi-Fi (puste = sieć otwarta)</label>
+              <input id="inp-wifi-pass" class="wifi-input" type="password" maxlength="63" placeholder="••••••••" disabled />
+            </div>
+            <button id="btn-wifi-save" class="btn btn-secondary" type="button" disabled data-i18n="wifi_save_btn">
+              Zapisz sieć i połącz
+            </button>
+          </div>
+
+          <div id="wifi-links-box" class="wifi-links-grid hidden">
+            <div class="wifi-link-tile">
+              <span class="metric-label" data-i18n="wifi_link_dash">Panel WWW (zegar i status)</span>
+              <a id="wifi-link-root" href="#" target="_blank" rel="noopener">http://0.0.0.0/</a>
+            </div>
+            <div class="wifi-link-tile">
+              <span class="metric-label" data-i18n="wifi_link_radio">Strumień audio (telefon / VLC)</span>
+              <a id="wifi-link-wav" href="#" target="_blank" rel="noopener">http://0.0.0.0/radio.wav</a>
+            </div>
+            <div class="wifi-link-tile">
+              <span class="metric-label" data-i18n="wifi_link_ntp">Serwer czasu NTP Stratum 1</span>
+              <strong id="wifi-ntp-addr"><code>0.0.0.0:123</code></strong>
+            </div>
+          </div>
+        </div>
+
+        <p class="audio-note" data-i18n="wifi_honest_note">
+          <strong>Cisza RF przede wszystkim:</strong> Moduł Wi-Fi jest <strong>domyślnie WYŁĄCZONY przy każdym starcie</strong>, a po włączeniu pracuje z obniżoną mocą nadajnika <strong>11 dBm</strong> na rdzeniu Core 0 (bez konfliktu z <code>ADC1_CH0 / GPIO1</code>). Dla najwyższego CNR na falach długich 225 kHz trzymaj płytkę antenową <code>HEAD</code> w odległości <strong>1–2 m</strong> od płytki <code>MAIN</code> z XIAO ESP32-S3.
+        </p>
+      </div>
+
       <!-- Surowy terminal logów -->
       <div class="subcard terminal-card">
         <div class="terminal-bar">

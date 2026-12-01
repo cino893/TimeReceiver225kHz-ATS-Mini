@@ -423,6 +423,50 @@ function parseCfgLine(line) {
   };
 }
 
+function parseNetLine(line) {
+  // NET state=off|ap|connecting|connected ip=<ip> rssi=<dbm> tx_dbm=11 ntp=<0|1> ssid=<ssid>
+  if (!line.startsWith('NET ')) return null;
+  let rest = line.slice(4).trim();
+  if (!rest) return null;
+
+  let ssidRaw = '-';
+  const ssidMarker = ' ssid=';
+  const ssidIdx = rest.indexOf(ssidMarker);
+  if (ssidIdx !== -1) {
+    ssidRaw = rest.slice(ssidIdx + ssidMarker.length).trim();
+    rest = rest.slice(0, ssidIdx).trim();
+  } else if (rest.startsWith('ssid=')) {
+    return null;
+  }
+
+  const tokens = rest.split(/\s+/);
+  const kv = Object.create(null);
+  for (const tok of tokens) {
+    const eq = tok.indexOf('=');
+    if (eq <= 0) continue;
+    kv[tok.slice(0, eq)] = tok.slice(eq + 1);
+  }
+
+  const validStates = new Set(['off', 'ap', 'connecting', 'connected']);
+  if (!validStates.has(kv.state)) return null;
+  if (!kv.ip) return null;
+  const rssi = Number.parseInt(kv.rssi, 10);
+  const txDbm = Number.parseInt(kv.tx_dbm, 10);
+  const ntp = kv.ntp === '1' ? true : kv.ntp === '0' ? false : null;
+  if (Number.isNaN(rssi) || Number.isNaN(txDbm) || ntp === null) return null;
+
+  return {
+    type: 'NET',
+    state: kv.state,
+    ip: kv.ip,
+    rssi,
+    txDbm,
+    ntp,
+    ssid: ssidRaw === '-' ? '' : ssidRaw,
+    raw: line,
+  };
+}
+
 function parseAudLine(line) {
   // AUD <base64_of_ulaw_bytes>
   if (!line.startsWith('AUD ')) return null;
@@ -467,6 +511,9 @@ export function parseSerialLine(rawLine) {
   }
   if (line.startsWith('CFG ')) {
     return parseCfgLine(line) || { type: 'RAW', raw: line };
+  }
+  if (line.startsWith('NET ')) {
+    return parseNetLine(line) || { type: 'RAW', raw: line };
   }
   if (line.startsWith('STS,')) {
     return parseStsLine(line) || { type: 'RAW', raw: line };

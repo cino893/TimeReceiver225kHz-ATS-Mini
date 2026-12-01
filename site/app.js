@@ -68,6 +68,21 @@ const I18N = {
     sw_ai_label: 'Odszumianie AI mowy (eksperymentalne, po stronie przeglądarki — 0% obciążenia ESP32)',
     sw_ai_sub: 'Widmowa bramka aktywności mowy i tłumienie szumu tła między sylabami w Web Audio API.',
     audio_honest_note: '<strong>Rev 2.2 na żywo:</strong> Jednoczesny odbiór <strong>Polskiego Radia Program I (Jedynka, AM na 225 kHz)</strong> i <strong>zegara atomowego e-CzasPL (PM na 225 kHz)</strong> działa już na pojedynczym XIAO ESP32-S3! W trybie szerokopasmowym (LO = 215,05 kHz, IF = 9,95 kHz) DSP rozdziela kanał zegara (DDC → 988,7 Hz) oraz obwiednię AM 8 kHz (ortogonalną do modulacji fazy ±1 rad) na sprzętowe wyjście <code>J6 AUDIO_OUT (D2/GPIO3)</code> i opcjonalny strumień USB. Oba filtry Web Audio (DSP DNR i AI mowy) działają w 100% lokalnie w przeglądarce (domyślnie WYŁ, 0% obciążenia ESP32).',
+    wifi_eyebrow: 'Rdzeń 0 • Lokalny panel WWW, strumień /radio.wav i serwer NTP Stratum 1 (UDP:123)',
+    wifi_title: 'Serwer Wi-Fi, Web Radio i NTP (opcjonalny — domyślnie WYŁ)',
+    wifi_st_off: 'WYŁ',
+    wifi_st_ap: 'AP',
+    wifi_st_connecting: 'Łączenie…',
+    wifi_st_connected: 'Połączono',
+    wifi_sw_label: 'Włącz serwer Wi-Fi (HTTP + /radio.wav + NTP UDP:123)',
+    wifi_sw_sub: 'Domyślnie WYŁ przy starcie dla ciszy RF na 225 kHz. Gdy brak zapisanej sieci, XIAO uruchamia własny punkt dostępowy <code>eCzas-225kHz</code>.',
+    wifi_ssid_label: 'Nazwa sieci Wi-Fi (SSID)',
+    wifi_pass_label: 'Hasło Wi-Fi (puste = sieć otwarta)',
+    wifi_save_btn: 'Zapisz sieć i połącz',
+    wifi_link_dash: 'Panel WWW (zegar i status)',
+    wifi_link_radio: 'Strumień audio (telefon / VLC)',
+    wifi_link_ntp: 'Serwer czasu NTP Stratum 1',
+    wifi_honest_note: '<strong>Cisza RF przede wszystkim:</strong> Moduł Wi-Fi jest <strong>domyślnie WYŁĄCZONY przy każdym starcie</strong>, a po włączeniu pracuje z obniżoną mocą nadajnika <strong>11 dBm</strong> na rdzeniu Core 0 (bez konfliktu z <code>ADC1_CH0 / GPIO1</code>). Dla najwyższego CNR na falach długich 225 kHz trzymaj płytkę antenową <code>HEAD</code> w odległości <strong>1–2 m</strong> od płytki <code>MAIN</code> z XIAO ESP32-S3.',
     state_off: 'WYŁ',
     state_on: 'WŁ',
     chain_bypass: 'Tor: Surowy (bypass)',
@@ -168,6 +183,21 @@ const I18N = {
     sw_ai_label: 'AI Speech Denoising (experimental, browser-side — 0% ESP32 load)',
     sw_ai_sub: 'Spectral voice-activity gate attenuating inter-syllable hiss in Web Audio API.',
     audio_honest_note: '<strong>Live in Rev 2.2:</strong> Simultaneous reception of <strong>Polskie Radio Program I (Jedynka, AM on 225 kHz)</strong> and the <strong>e-CzasPL atomic clock (PM on 225 kHz)</strong> now runs on a single XIAO ESP32-S3! In wideband mode (LO = 215.05 kHz, IF = 9.95 kHz), the DSP separates the clock channel (DDC → 988.7 Hz) and the 8 kHz AM envelope (orthogonal to ±1 rad PM) to both hardware <code>J6 AUDIO_OUT (D2/GPIO3)</code> and opt-in USB audio. Both browser Web Audio filters (DSP DNR & AI speech) remain OFF by default with 0% ESP32 CPU load.',
+    wifi_eyebrow: 'Core 0 • Local Web Dashboard, /radio.wav Stream & Stratum-1 NTP Server (UDP:123)',
+    wifi_title: 'Wi-Fi, Web Radio & NTP Server (opt-in — OFF by default)',
+    wifi_st_off: 'OFF',
+    wifi_st_ap: 'AP',
+    wifi_st_connecting: 'Connecting…',
+    wifi_st_connected: 'Connected',
+    wifi_sw_label: 'Enable Wi-Fi server (HTTP + /radio.wav + NTP UDP:123)',
+    wifi_sw_sub: 'OFF by default at boot for maximum 225 kHz RF silence. If no SSID is saved, XIAO starts its own <code>eCzas-225kHz</code> SoftAP.',
+    wifi_ssid_label: 'Wi-Fi Network Name (SSID)',
+    wifi_pass_label: 'Wi-Fi Password (blank = open network)',
+    wifi_save_btn: 'Save network & connect',
+    wifi_link_dash: 'Web Dashboard (clock & status)',
+    wifi_link_radio: 'Audio stream (phone / VLC)',
+    wifi_link_ntp: 'Stratum-1 NTP Time Server',
+    wifi_honest_note: '<strong>RF silence first:</strong> Wi-Fi is <strong>OFF by default on every boot</strong>, and runs at reduced <strong>11 dBm</strong> TX power on Core 0 when enabled (zero conflict with <code>ADC1_CH0 / GPIO1</code>). For best 225 kHz long-wave CNR, keep the <code>HEAD</code> ferrite antenna <strong>1–2 m</strong> away from the <code>MAIN</code> board.',
     state_off: 'OFF',
     state_on: 'ON',
     chain_bypass: 'Chain: Raw (bypass)',
@@ -231,6 +261,14 @@ const state = {
     dnr: false,
     loHz: 225989,
   },
+  net: {
+    state: 'off',
+    ip: '0.0.0.0',
+    rssi: 0,
+    txDbm: 11,
+    ntp: false,
+    ssid: '',
+  },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -253,6 +291,7 @@ function applyTranslations() {
   updateConnectionUi();
   updateAudioUi();
   updateRadioControlsUi();
+  updateWifiUi();
   $('btn-log-pause').textContent = state.logPaused ? t('log_resume') : t('log_pause');
   if (state.lastUtcMs !== null) {
     renderClock(state.lastUtcMs);
@@ -423,7 +462,7 @@ function entryMatchesFilter(entry) {
   if (state.logFilter === 'all') return true;
   if (state.logFilter === 'sts') return entry.type === 'STS';
   if (state.logFilter === 'frm_evt') {
-    return entry.type === 'FRM' || entry.type === 'EVT' || entry.type === 'NMEA_RMC' || entry.type === 'NMEA_ZDA';
+    return entry.type === 'FRM' || entry.type === 'EVT' || entry.type === 'NET' || entry.type === 'NMEA_RMC' || entry.type === 'NMEA_ZDA';
   }
   return true;
 }
@@ -432,6 +471,7 @@ function cssClassForEntry(entry) {
   if (entry.type === 'STS') return 'log-sts';
   if (entry.type === 'FRM') return entry.accepted ? 'log-frm-ok' : 'log-frm-bad';
   if (entry.type === 'EVT') return entry.kind === 'warn' ? 'log-evt-warn' : 'log-evt';
+  if (entry.type === 'NET') return 'log-evt';
   if (entry.type === 'NMEA_RMC' || entry.type === 'NMEA_ZDA') return 'log-nmea';
   return 'log-esp';
 }
@@ -471,6 +511,19 @@ function handleParsedLine(parsed) {
   }
 
   appendLog(parsed);
+
+  if (parsed.type === 'NET') {
+    state.net = {
+      state: parsed.state,
+      ip: parsed.ip,
+      rssi: parsed.rssi,
+      txDbm: parsed.txDbm,
+      ntp: parsed.ntp,
+      ssid: parsed.ssid,
+    };
+    updateWifiUi();
+    return;
+  }
 
   if (parsed.type === 'CFG') {
     state.rxConfig.mode = parsed.mode;
@@ -586,6 +639,81 @@ function updateConnectionUi() {
 
   btnDemo.textContent = state.demoTimer !== null ? t('mon_demo_stop') : t('mon_demo');
   updateRadioControlsUi();
+  updateWifiUi();
+}
+
+function updateWifiUi() {
+  const connected = Boolean(state.serialPort);
+  const net = state.net;
+  const isOn = net.state !== 'off';
+
+  const sw = $('sw-wifi-on');
+  const stTxt = $('sw-wifi-state');
+  const inpSsid = $('inp-wifi-ssid');
+  const inpPass = $('inp-wifi-pass');
+  const btnSave = $('btn-wifi-save');
+  const badge = $('wifi-state-badge');
+  const rssiPill = $('wifi-rssi-pill');
+  const txPill = $('wifi-tx-pill');
+  const linksBox = $('wifi-links-box');
+
+  if (sw) {
+    sw.disabled = !connected;
+    sw.checked = isOn;
+  }
+  if (stTxt) {
+    stTxt.textContent = isOn ? t('state_on') : t('state_off');
+    stTxt.classList.toggle('on', isOn);
+  }
+  if (inpSsid) inpSsid.disabled = !connected;
+  if (inpPass) inpPass.disabled = !connected;
+  if (btnSave) btnSave.disabled = !connected;
+
+  if (badge) {
+    if (net.state === 'connected') {
+      badge.textContent = net.ssid ? `${t('wifi_st_connected')}: ${net.ssid}` : t('wifi_st_connected');
+      badge.className = 'pill pill-ok';
+    } else if (net.state === 'ap') {
+      badge.textContent = net.ssid ? `${t('wifi_st_ap')}: ${net.ssid}` : t('wifi_st_ap');
+      badge.className = 'pill pill-accent';
+    } else if (net.state === 'connecting') {
+      badge.textContent = t('wifi_st_connecting');
+      badge.className = 'pill pill-warn';
+    } else {
+      badge.textContent = t('wifi_st_off');
+      badge.className = 'pill pill-muted';
+    }
+  }
+
+  if (rssiPill) {
+    rssiPill.textContent = net.state === 'connected' && net.rssi < 0 ? `RSSI: ${net.rssi} dBm` : 'RSSI: —';
+  }
+  if (txPill) {
+    txPill.textContent = `TX: ${net.txDbm} dBm`;
+  }
+
+  const hasIp = isOn && net.ip && net.ip !== '0.0.0.0';
+  if (linksBox) {
+    linksBox.classList.toggle('hidden', !hasIp);
+    if (hasIp) {
+      const rootUrl = `http://${net.ip}/`;
+      const wavUrl = `http://${net.ip}/radio.wav`;
+      const linkRoot = $('wifi-link-root');
+      const linkWav = $('wifi-link-wav');
+      const ntpAddr = $('wifi-ntp-addr');
+      if (linkRoot) {
+        linkRoot.href = rootUrl;
+        linkRoot.textContent = rootUrl;
+      }
+      if (linkWav) {
+        linkWav.href = wavUrl;
+        linkWav.textContent = wavUrl;
+      }
+      if (ntpAddr) {
+        ntpAddr.innerHTML = `<code>${net.ip}:123</code>${net.ntp ? ' (UDP)' : ''}`;
+      }
+    }
+  }
 }
 
 function updateRadioControlsUi() {
@@ -680,6 +808,7 @@ async function disconnectSerial() {
   } finally {
     state.serialClosing = false;
     state.rxConfig.audioUsb = false;
+    state.net = { state: 'off', ip: '0.0.0.0', rssi: 0, txDbm: 11, ntp: false, ssid: '' };
     updateConnectionUi();
   }
 }
@@ -978,6 +1107,39 @@ function initEvents() {
       state.rxConfig.dnr = swEspDnr.checked;
       updateRadioControlsUi();
       await sendSerialCommand(swEspDnr.checked ? 'DNR ON' : 'DNR OFF');
+    });
+  }
+
+  // Opcjonalny serwer Wi-Fi, Web Radio (/radio.wav) i NTP Stratum 1 (domyślnie WYŁ)
+  const swWifi = $('sw-wifi-on');
+  if (swWifi) {
+    swWifi.checked = false;
+    swWifi.addEventListener('change', async () => {
+      const on = swWifi.checked;
+      if (on) {
+        state.net.state = 'connecting';
+        updateWifiUi();
+        await sendSerialCommand('WIFI ON');
+      } else {
+        state.net = { state: 'off', ip: '0.0.0.0', rssi: 0, txDbm: state.net.txDbm, ntp: false, ssid: '' };
+        updateWifiUi();
+        await sendSerialCommand('WIFI OFF');
+      }
+    });
+  }
+
+  const btnWifiSave = $('btn-wifi-save');
+  if (btnWifiSave) {
+    btnWifiSave.addEventListener('click', async () => {
+      const ssid = ($('inp-wifi-ssid')?.value || '').trim();
+      const pass = $('inp-wifi-pass')?.value || '';
+      if (!ssid) return;
+      const fmtSsid = /\s/.test(ssid) ? `"${ssid.replace(/"/g, '')}"` : ssid;
+      const cmd = pass.length > 0 ? `WIFI SET ${fmtSsid} ${pass}` : `WIFI SET ${fmtSsid}`;
+      state.net.state = 'connecting';
+      state.net.ssid = ssid;
+      updateWifiUi();
+      await sendSerialCommand(cmd);
     });
   }
 
