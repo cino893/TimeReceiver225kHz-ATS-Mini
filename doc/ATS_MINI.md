@@ -121,7 +121,8 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
        - `[ ]` **`Audio przez USB`** — włącza/wyłącza strumień audio `AUD` przez USB-C do Web Monitora,
        - `[✓]` **`Głośnik wewnętrzny`** — włącza/wyłącza wzmacniacz `AMP_EN (IO10)`,
      - Szybkie skróty: **`Widok Zegara Atomowego`**, **`Strojenie Anteny 225 kHz`** i **`← Powrót do Menu`**.
-   - Pozostałe pozycje w **`MENU PROJEKTU`**: `Tryb pracy` (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), te same checkboxy (`Serwer HTTP + Wi-Fi`, `Głośnik wewnętrzny`, `Wycinanie szumów`, `Audio przez USB`) oraz edytowalne parametry liczbowe (`Głośność 0..63`, `Strojenie BFO -500..+500 Hz`, `Częstotliwość LW 153..279 kHz`, `Jasność ekranu 10..100%`) i `Powrót`.
+   - Pozostałe pozycje w **`MENU PROJEKTU`**: `Tryb pracy` (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), te same checkboxy (`Serwer HTTP + Wi-Fi`, `Głośnik wewnętrzny`, `Wycinanie szumów`, `Audio przez USB`), parametry liczbowe (`Głośność 0..63`, `Strojenie BFO -500..+500 Hz`, `Częstotliwość LW 153..279 kHz`, `Jasność ekranu 10..100%`), **`Obrót ekranu`** (`0°` / `180°` na żywo dla ST7789 i GC9307) oraz `Powrót`.
+   - **Automatyczny zapis ustawień w NVS (`ats_cfg`):** zmiany trybu, częstotliwości LW, BFO, głośności, głośnika, jasności i obrotu ekranu są automatycznie zapisywane w pamięci flash po **3 sekundach** od ostatniej zmiany (z ochroną flasha przed zużyciem i kontrolą CRC-32). Opcjonalne przełączniki **`Serwer HTTP + Wi-Fi`**, **`DNR`** oraz **`Audio przez USB`** celowo **NIE** są zapamiętywane — przy każdym uruchomieniu radia startują bezpiecznie jako **WYŁ** (`[ ]`).
 
 ### Sterowanie enkoderem obrotowym (`IO1 / IO2 / IO21`)
 
@@ -156,7 +157,7 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
 
 | Komenda | Działanie |
 | --- | --- |
-| `ATS` | Wypisuje linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... vol=... spk=... vbat=... pct=... patch=... panel=... adc=... wifi_pause=...` |
+| `ATS` | Wypisuje linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... vol=... spk=... bl=... rot=0\|180 vbat=... pct=... patch=... panel=... adc=... wifi_pause=...` |
 | `RADIO AM` | Tryb Polskie Radio Jedynka `225 kHz AM` (działa bez patcha SSB) |
 | `RADIO ECZAS` | Tryb zegara atomowego e-CzasPL `224 kHz USB` (wymaga patcha SSB w NVS) |
 | `RADIO LW [kHz]` | Ręczne strojenie fal długich (`153..279 kHz`) |
@@ -164,6 +165,8 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
 | `VOL <0..63>` | Ustawienie głośności SI4732 |
 | `SPK ON\|OFF` | Włączenie / wyłączenie wbudowanego głośnika (`IO10`) |
 | `BL <10..100>` | Jasność podświetlenia LCD w procentach |
+| `ROT 0\|180` | Obrót ekranu LCD na żywo (`0°` lub `180°`, zapisywany automatycznie w NVS) |
+| `CFG RESET` | Kasuje zapisane ustawienia z NVS (`ats_cfg`) i przywraca domyślne wartości |
 | `VIEW [CLOCK\|RADIO\|ANT\|ECZAS\|MENU]` | Przełączenie ekranu LCD (`Zegar Atomowy`, `PR Jedynka`, `Strojenie Anteny`, `Zakładka e-CzasPL`, `Menu Projektu`) |
 | `PATCH STATUS` / `PATCH CLEAR` | Sprawdzenie stanu lub usunięcie patcha SSB z NVS |
 

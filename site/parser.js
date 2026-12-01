@@ -538,6 +538,7 @@ export function parseAtsLine(line) {
     usbAudioOn: kv.aud === '1',
     view: kv.view || 'clock',
     backlightPct: kv.bl !== undefined ? Number.parseInt(kv.bl, 10) : null,
+    rotDeg: kv.rot !== undefined ? Number.parseInt(kv.rot, 10) : null,
     raw: line,
   };
 }
