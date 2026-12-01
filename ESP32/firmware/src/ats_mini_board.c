@@ -820,6 +820,7 @@ static void ats_ui_task(void *arg)
             }
             s_tel.adc_rms_pct = (uint8_t)__atomic_load_n(&s_adc_rms_atomic, __ATOMIC_RELAXED);
             s_tel.si4732_ok = ats_si4732_is_ok();
+            s_tel.ssb_active = ats_si4732_is_ssb_active();
             s_tel.patch_loaded = (s_patch_len > 0u);
             ui_snap = s_ui;
             tel_snap = s_tel;
@@ -954,6 +955,8 @@ int ats_mini_board_start(void)
     vbat_sample(&s_tel.vbat_mv, &s_tel.usb_power);
 
     (void)ats_si4732_apply(&s_ui, s_patch_buf, s_patch_len);
+    s_tel.si4732_ok = ats_si4732_is_ok();
+    s_tel.ssb_active = ats_si4732_is_ssb_active();
     s_ui.dirty_radio = false;
     s_ui.dirty_backlight = false;
     s_ui.dirty_rotation = false;

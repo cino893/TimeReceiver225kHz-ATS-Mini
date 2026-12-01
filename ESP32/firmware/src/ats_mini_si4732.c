@@ -309,14 +309,7 @@ int ats_si4732_apply(const ats_ui_state_t *ui, const uint8_t *patch_buf, size_t 
     }
 
     /* H4: NEVER tune AM mode to 224 kHz! Without SSB patch, fall back to 225 kHz AM. */
-    uint16_t freq;
-    if (s_ssb_active) {
-        freq = SI4732_ECZAS_SSB_KHZ;
-    } else if (ui->mode == ATS_MODE_ECZAS_SSB) {
-        freq = SI4732_ECZAS_AM_KHZ;
-    } else {
-        freq = ats_ui_effective_freq_khz(ui);
-    }
+    uint16_t freq = ats_ui_tuned_freq_khz(ui, s_ssb_active);
 
     if (s_applied_mode != ui->mode || s_applied_freq != freq) {
         bool tuned = false;

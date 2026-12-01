@@ -86,6 +86,7 @@ enum {
 typedef struct demod_evt {
     int kind;
     int dcd_on;
+    uint32_t epoch;
     int64_t sample_q16;
     union {
         eczas_demod_frame_t frame;
@@ -121,9 +122,11 @@ static void report_evq_drops(void)
         g_evq_drops_logged = n;
 }
 
-/* dsp_task. Copy the event and return. Timeout 0: never block. */
-static void enq_or_drop(const demod_evt_t *ev)
+/* dsp_task. Copy the event and return. Timeout 0: never block. The event is
+ * stamped with the sample timebase epoch it was produced in. */
+static void enq_or_drop(demod_evt_t *ev)
 {
+    ev->epoch = eczas_hal_timebase_epoch();
     if (!g_evq || xQueueSend(g_evq, ev, 0) != pdTRUE)
         __atomic_fetch_add(&g_evq_drops, 1u, __ATOMIC_RELAXED);
 }
@@ -202,6 +205,10 @@ static void drain_demod_events(void)
         if (!g_evq || xQueueReceive(g_evq, &ev, 0) != pdTRUE)
             return;
         taken++;
+        /* Sample indices from before an ADC resume cannot be mapped to
+         * local time any more (ATS-Mini Wi-Fi pause); drop them. */
+        if (ev.epoch != eczas_hal_timebase_epoch())
+            continue;
         if (ev.kind == DEMOD_EVT_DCD) {
             g_dcd_on = ev.dcd_on ? 1 : 0;
             eczas_app_on_dcd(&g_app, ev.dcd_on, ev.sample_q16);
@@ -565,6 +572,9 @@ static void dsp_task(void *arg)
             g_ulaw_len = 0u;
             (void)eczas_demod_init(&g_demod, &g_demod_cfg,
                                    enq_dcd, enq_frame, enq_stats, NULL);
+            /* The re-initialised demod starts without carrier; tell app_task
+             * so LED2 / dashboard DCD do not stay latched from before. */
+            enq_dcd(NULL, 0, 0);
         }
         if (!paused)
             drain_adc();

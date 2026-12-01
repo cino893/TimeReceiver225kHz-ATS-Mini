@@ -103,6 +103,10 @@ static bool pps_on_alarm(gptimer_handle_t timer,
 #define ECZAS_ADC_CHAN_ACTIVE ADC_CHANNEL_0 /* Pin 19 = GPIO11 = ADC2_CH0 */
 #define ECZAS_ADC_GPIO_ACTIVE GPIO_NUM_11
 #define ECZAS_ADC_SAMPLE_US   125u          /* 8 kS/s = 125 us per sample */
+#if !defined(CONFIG_GPTIMER_ISR_CACHE_SAFE) || !CONFIG_GPTIMER_ISR_CACHE_SAFE || \
+    !defined(CONFIG_ADC_ONESHOT_CTRL_FUNC_IN_IRAM) || !CONFIG_ADC_ONESHOT_CTRL_FUNC_IN_IRAM
+#error "ATS-Mini 8 kS/s ADC2 sampler needs CONFIG_GPTIMER_ISR_CACHE_SAFE and CONFIG_ADC_ONESHOT_CTRL_FUNC_IN_IRAM"
+#endif
 #else
 #define ECZAS_ADC_UNIT_ENUM   ADC_UNIT_1
 #define ECZAS_ADC_CONV_MODE   ADC_CONV_SINGLE_UNIT_1
@@ -163,6 +167,7 @@ static uint32_t g_lo_hz = LO_REQUEST_HZ;
 
 static int s_adc_pause_req;
 static int s_adc_pause_ack;
+static uint32_t s_timebase_epoch;
 
 static TaskHandle_t app_task_h;
 static TaskHandle_t dsp_task_h;
@@ -1002,7 +1007,6 @@ int eczas_hal_start_adc(void)
 
     if (!g_adc2_oneshot) {
         adc_oneshot_unit_init_cfg_t ucfg;
-        adc_oneshot_chan_cfg_t ccfg;
 
         memset(&ucfg, 0, sizeof ucfg);
         ucfg.unit_id = ECZAS_ADC_UNIT_ENUM;
@@ -1014,6 +1018,12 @@ int eczas_hal_start_adc(void)
             eczas_hal_log_evt("adc2 oneshot unit failed");
             return -1;
         }
+    }
+
+    /* Re-applied on every (re)start: the Wi-Fi PHY shares SAR ADC2 while the
+     * sampler is paused, so do not trust the channel attenuation it left. */
+    {
+        adc_oneshot_chan_cfg_t ccfg;
 
         memset(&ccfg, 0, sizeof ccfg);
         ccfg.atten = ADC_ATTEN_DB_12;
@@ -1266,8 +1276,9 @@ void eczas_hal_stop_adc(void)
 #endif
 
 /* Reset the SPSC ring, warmup counter, hardware sample counter, and
- * sample-to-time regression cleanly. Must ONLY be called on dsp_task while
- * the ADC ISR is stopped so no concurrent ISR updates reg.r or hw_lo/hi. */
+ * sample-to-time regression cleanly, and start a new timebase epoch. Must
+ * ONLY be called on dsp_task while the ADC ISR is stopped so no concurrent
+ * ISR updates reg.r or hw_lo/hi. */
 static void hal_reset_timebase(void)
 {
     uint32_t seq;
@@ -1290,6 +1301,12 @@ static void hal_reset_timebase(void)
     eczas_hal_set_bias(0);
     fs_evt_done = 0;
     drops_reported = __atomic_load_n(&overflow_frames, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&s_timebase_epoch, 1u, __ATOMIC_ACQ_REL);
+}
+
+uint32_t eczas_hal_timebase_epoch(void)
+{
+    return __atomic_load_n(&s_timebase_epoch, __ATOMIC_ACQUIRE);
 }
 
 int eczas_hal_request_adc_pause(int pause, uint32_t timeout_ms)
@@ -1321,8 +1338,11 @@ int eczas_hal_dsp_service_pause(int *resumed_out)
         *resumed_out = 0;
 
     if (req && !ack) {
+        /* Keep the regression and bias: demod events already queued for
+         * app_task still map through the pre-pause timebase while paused.
+         * Only the unread ring is dropped; the full reset happens on resume. */
         eczas_hal_stop_adc();
-        hal_reset_timebase();
+        __atomic_store_n(&q_r, __atomic_load_n(&q_w, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
         __atomic_store_n(&s_adc_pause_ack, 1, __ATOMIC_RELEASE);
         return 1;
     }
