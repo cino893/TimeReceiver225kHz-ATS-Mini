@@ -853,3 +853,20 @@ Rozbieżności zostawione albo opisane, nie „naprawione” w demodulatorze:
 - Obraz firmware kopiuje `ECZAS_T0_OFFSET_US`, `ECZAS_ANALOG_DELAY_US` i `ECZAS_PROP_DELAY_US` z `core/include/eczas/config.h` (domyślnie 0). Wcześniej `main.c` wpisywał cztery zera po `eczas_app_config_init`, więc sama zmiana makra t0 nie wchodziła do obrazu. Analog i propagacja są tylko we firmware. Makro t0 wchodzi też do hosta przez `eczas_app_config_init`; selftest zakłada 0.
 
 Horyzont liczników przy 40 kHz i roku 365,25 doby: `int64` mikrosekund do `2^63−1` to 292271 lat; indeks Q16 (`próbka · 65536`) to 111,49 lat. Oba są dłuższe niż rok. Szczegóły i tabela S1–S15 są w `ESP32/NOTES.md`, sekcja T09.
+
+## Errata po Z01–Z08
+
+Recenzja T10 (`doc/esp32-recenzja-opus.md`) jest wykonana. `tools/ci_host.sh` i pełny `selftest` wychodzą 0. Wierszy DEFER nie ma. Akapit T09 o czerwonych testach i miękkich S6–S9 opisuje stan sprzed tych zleceń.
+
+- Z01: `adc_rms` jest liczone po odjęciu składowej stałej. Nieużywana suma `st` zniknęła, więc clang z `-Werror` przechodzi.
+- Z02: siatka 3 s jest prostą dopasowaną, z okresem ściśniętym do ±300 ppm. Emisja jest przyczynowa. S6 idzie 30 min pełnym torem audio przy ±50 ppm.
+- Z03: zdarzenia demodulatora idą statyczną kolejką z `dsp_task` do `app_task`.
+- Z04: LO zalicza dzielnik `0xB100`, rozdzielczość 1 bit i zegar APB. `ledc_get_freq` równe 225989 zostaje w linii informacyjnej i nie daje `EVT,LO`.
+- Z05: po wykryciu kandydata oceniany jest bank ramp 1, 10 i 19 ms, a start ramki bierze wyższy wzorzec 24-bitowy. `demod_offsets` jest zielony, w tym rampa 1 ms, 10 ms i `0x680C`.
+- Z06: budżet naprawy to co najwyżej 4 (odwrócone bity + poślizgi + błędy RS). Rozpoznany `0x60`, który nie przechodzi, wychodzi jako `BAD_*`. S7, S8 i S9 są według planu. Na teście 900 s fałszywych czasów jest 0.
+- Z07: detektor koherentny to max-log-MAP po trajektorii fazy. Progi: koherentnie 15 dB ≥ 99 %, 12 dB ≥ 80 %, 10 dB ≥ 20 %; różnicowo 20 dB ≥ 95 %; różnicowo 15 dB jest tylko wydrukiem. Próg 80 % przy 10 dB leży ponad idealnym detektorem z tym budżetem (około 44 %). Zmierzono 60/60, 48/60, 16/60 i 60/60.
+- Z08: D5, R34 i sieć `+3V3D` usunięte. Pin 1 J3 jest NC. D1–D4 są opcjonalne. Lutowane jest 13 pinów elektrycznych i dwa skrajne piny mechaniczne.
+
+Zostają z erraty T09: LPF 40 Hz, nieważona regresja, `digital_delay_us` równe 0, wzmocnienie U3B 1,47…22,7 oraz `no_wifi_stub.h`. T08 (SI4735) nie został zrobiony. Ze drzewa wypadły `KiCAD/`, `Eagle/`, `Firmware/` i `img/`. Zostały cztery PDF-y opisu ramki i odbiornika, bo ten plan się na nie powołuje.
+
+Bez płytki zostają: t0 względem GPS 1PPS, opóźnienie analogowe, rzeczywiste fs ADC i CNR z eteru.

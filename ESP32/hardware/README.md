@@ -26,7 +26,7 @@ Older IDF v4.4 pages called the left header J1. The pin order is the same. This 
 
 Use an ESP32-WROOM-32 or ESP32-SOLO DevKit. A WROVER module reserves GPIO16 and GPIO17 for PSRAM, and those two pins are NMEA RX and NMEA TX.
 
-Schematic J3 = Espressif J2 (left header). Pin 1 is 3V3.
+Schematic J3 = Espressif J2 (left header). The DevKit silkscreen on pin 1 says 3V3; this schematic leaves that pin open.
 
 | Pin | Silkscreen | Net |
 | --- | --- | --- |

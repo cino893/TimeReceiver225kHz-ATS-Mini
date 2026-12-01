@@ -361,3 +361,7 @@ Rozbieżności zostawione albo opisane, nie „naprawione” w demodulatorze:
 - Obraz firmware kopiuje `ECZAS_T0_OFFSET_US`, `ECZAS_ANALOG_DELAY_US` i `ECZAS_PROP_DELAY_US` z `core/include/eczas/config.h` (domyślnie 0). Wcześniej `main.c` wpisywał cztery zera po `eczas_app_config_init`, więc sama zmiana makra t0 nie wchodziła do obrazu. Analog i propagacja są tylko we firmware. Makro t0 wchodzi też do hosta przez `eczas_app_config_init`; selftest zakłada 0.
 
 Horyzont liczników przy 40 kHz i roku 365,25 doby: `int64` mikrosekund do `2^63−1` to 292271 lat; indeks Q16 (`próbka · 65536`) to 111,49 lat. Oba są dłuższe niż rok. Szczegóły i tabela S1–S15 są w `ESP32/NOTES.md`, sekcja T09.
+
+## Errata po Z01–Z08
+
+Zlecenia Z01–Z08 z recenzji są na `main`. `tools/ci_host.sh` i pełny `selftest` wychodzą 0. Szczegóły progów, budżetu naprawy, kolejki między rdzeniami i zdjętej diody D5 są w erracie planu pod tym samym tytułem. Ze starego drzewa wypadły `KiCAD/`, `Eagle/`, `Firmware/` i `img/`. Zostały cztery PDF-y opisu sygnału, na które powołuje się plan.

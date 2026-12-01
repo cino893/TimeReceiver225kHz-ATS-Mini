@@ -3,8 +3,8 @@
 Host-tested receiver for the Polish long-wave time service (PCSK-225, 225 kHz).
 The on-air frame is 12 bytes at 50 bit/s, phase-modulated on the AM carrier.
 This tree is the ESP32 design: codec, demodulator, application, host tool,
-firmware HAL, and the ferrite-head schematic. The older dsPIC / SI4735
-sources at the repository root are not part of this build.
+firmware HAL, and the ferrite-head schematic. The protocol PDFs it was
+checked against are in `doc/`.
 
 The design notes are `doc/esp32-analiza-i-plan.md` (the plan) and
 `doc/esp32-kolejka.md` (the task queue). Decisions that do not match the
