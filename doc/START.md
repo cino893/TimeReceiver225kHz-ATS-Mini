@@ -127,7 +127,22 @@ Nadajnik Polskiego Radia Jedynka (**225 kHz**, sygnał czasu **e-CzasPL / PCSK-2
 
 ---
 
-## 5. Zamienniki części w polskich sklepach (TME / Botland / Allegro / LCSC)
+## 5. Opcjonalny serwer Wi-Fi, Web Radio (`/radio.wav`) i NTP Stratum 1 (`UDP:123`)
+
+Aby zachować maksymalną ciszę radiową na falach długich 225 kHz, **Wi-Fi jest domyślnie WYŁĄCZONE po każdym uruchomieniu XIAO ESP32-S3**. Gdy chcesz słuchać Polskiego Radia Jedynka na telefonie lub zsynchronizować czas w sieci domowej:
+
+1. W Monitorze na żywo (po połączeniu USB-C) w karcie **„Serwer Wi-Fi, Web Radio i NTP”** wpisz nazwę swojej sieci (SSID) i hasło oraz kliknij **„Zapisz sieć i połącz”** (lub po prostu włącz przełącznik **Wi-Fi ON**, aby uruchomić własny punkt dostępowy `eCzas-225kHz` pod adresem `192.168.4.1`).
+2. Wi-Fi uruchamia się na rdzeniu **Core 0** z obniżoną mocą nadajnika **11 dBm** (minimalne zakłócenia EMI; `ADC1_CH0` na `GPIO1` nie ma konfliktu sprzętowego z Wi-Fi). Trzymaj płytkę antenową `HEAD` **1–2 m** od `MAIN`.
+3. Po uzyskaniu adresu IP masz dostęp do:
+   - **`http://<ip>/`** — lokalny polski panel WWW z czasem atomowym, statusem `FIX` / `CNR` oraz wbudowanym odtwarzaczem `<audio>` Polskiego Radia Jedynka,
+   - **`http://<ip>/radio.wav`** — bezpośredni strumień PCM 8 kHz 16-bit mono (działa na telefonie, w przeglądarce i w VLC; pamiętaj o przełączeniu trybu na `MODE RADIO`),
+   - **`http://<ip>/api/status`** — status odbiornika w formacie JSON,
+   - **`<ip>:123` (UDP)** — **lokalny serwer czasu NTP Stratum 1** (`Reference ID: ECZ`, RFC 5905) do synchronizacji komputerów, routerów i serwerów w sieci LAN (np. `ntpdate -q <ip>` lub `server <ip> iburst` w Chrony).
+4. Kliknięcie **Wi-Fi OFF** (lub komenda `WIFI OFF`) całkowicie wyłącza radio Wi-Fi i przywraca pełną ciszę RF.
+
+---
+
+## 6. Zamienniki części w polskich sklepach (TME / Botland / Allegro / LCSC)
 
 Zgodnie z zasadą projektu **„dostępność ważniejsza od egzotycznych parametrów”**, wszystkie kluczowe elementy łatwo kupisz również w Polsce (jeśli lutujesz samodzielnie lub wymieniasz pojedynczy element):
 
@@ -146,7 +161,7 @@ Zgodnie z zasadą projektu **„dostępność ważniejsza od egzotycznych parame
 
 ---
 
-## 6. Najczęstsze problemy (FAQ początkującego)
+## 7. Najczęstsze problemy (FAQ początkującego)
 
 ### Komputer nie widzi portu USB / przeglądarka nie pokazuje XIAO ESP32-S3
 1. **Sprawdź kabel USB-C** — to przyczyna 80% problemów! Użyj kabla do transmisji danych (np. od telefonu), a nie kabla „tylko do ładowania”.

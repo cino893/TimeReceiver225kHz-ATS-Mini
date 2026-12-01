@@ -63,3 +63,14 @@ target_include_directories(am_radio_dsp PRIVATE
     ${CMAKE_SOURCE_DIR}/firmware/src)
 target_compile_features(am_radio_dsp PRIVATE c_std_11)
 add_test(NAME am_radio_dsp COMMAND am_radio_dsp)
+
+# Pure-C NTPv4 Stratum-1, streaming WAV, SPSC ringbuf, JSON, and WIFI CLI tests.
+add_executable(net_proto
+    ${CMAKE_SOURCE_DIR}/firmware/test/test_net_proto.c
+    ${CMAKE_SOURCE_DIR}/firmware/src/net_proto.c)
+target_link_libraries(net_proto PRIVATE m)
+target_include_directories(net_proto PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/firmware/src)
+target_compile_features(net_proto PRIVATE c_std_11)
+add_test(NAME net_proto COMMAND net_proto)

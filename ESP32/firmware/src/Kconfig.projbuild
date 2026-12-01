@@ -1,8 +1,8 @@
-# IDF 5.5 defines this with no prompt and default y, so sdkconfig.defaults
-# cannot turn it off. A second definition adds a prompt; the defaults file
-# then sets n and the Wi-Fi driver is left out of the image.
+# Expose ESP_WIFI_ENABLED with a prompt so sdkconfig.defaults can toggle it
+# cleanly (default y for opt-in Core 0 Wi-Fi server; radio remains OFF at boot).
 config ESP_WIFI_ENABLED
     bool "Enable Wi-Fi"
+    default y
 
 menu "e-CzasPL receiver"
 
@@ -51,5 +51,41 @@ config ECZAS_AUDIO_PIN_DEFAULT
         Drives LEDC_CHANNEL_1 (8-bit 312.5 kHz PWM) on GPIO3 (XIAO D2) through
         the Rev 2.2 R34/C31/C32 RC low-pass filter to J6 AUDIO_OUT when in
         WIDEBAND_RADIO mode. Can be toggled live via AUDIO PIN ON / OFF.
+
+config ECZAS_WIFI_DEFAULT_ON
+    bool "Start Wi-Fi web radio & Stratum-1 NTP server automatically at boot"
+    default n
+    help
+        Keep OFF by default for maximum 225 kHz long-wave RF silence.
+        When OFF, the Wi-Fi radio is not started until the user sends
+        `WIFI ON` or `WIFI SET <ssid> <pass>` over USB-Serial.
+
+config ECZAS_WIFI_TX_POWER_DBM
+    int "Wi-Fi maximum TX power (dBm)"
+    range 2 20
+    default 11
+    help
+        Maximum Wi-Fi transmit power in dBm when Wi-Fi is enabled.
+        11 dBm provides reliable indoor coverage while minimizing 225 kHz EMI.
+
+config ECZAS_WIFI_SSID
+    string "Default Wi-Fi STA SSID (optional, empty = SoftAP fallback)"
+    default ""
+    help
+        Optional default Wi-Fi network SSID used if no credentials are stored
+        in NVS. Leave empty to start in SoftAP mode (eCzas-225kHz) until
+        configured via `WIFI SET <ssid> <pass>`.
+
+config ECZAS_WIFI_PASS
+    string "Default Wi-Fi STA password (optional)"
+    default ""
+    help
+        Optional default Wi-Fi STA password paired with ECZAS_WIFI_SSID.
+
+config ECZAS_WIFI_AP_SSID
+    string "SoftAP fallback SSID"
+    default "eCzas-225kHz"
+    help
+        SSID advertised when Wi-Fi is enabled without saved STA credentials.
 
 endmenu

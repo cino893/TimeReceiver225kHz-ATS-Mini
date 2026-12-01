@@ -1,16 +1,26 @@
 # Seeed Studio XIAO ESP32-S3 (8 MB QIO flash, native USB-C).
 CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
 # Route diagnostics and ESP_LOG to the native USB-Serial/JTAG peripheral so
 # UART1 (GPIO43/44 = D6/D7) stays dedicated to NMEA output.
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 
-# Wi-Fi and Bluetooth are not used. The radios are not initialized.
-# ESP_WIFI_ENABLED has no prompt in ESP-IDF 5.5 (visibility n, so a
-# defaults assignment is ignored). src/Kconfig.projbuild adds a prompt
-# so this assignment sticks.
-CONFIG_ESP_WIFI_ENABLED=n
+# Opt-in Wi-Fi (Core 0) for local web dashboard, /radio.wav audio stream, and
+# Stratum-1 NTP server (UDP:123). Radio stays OFF by default at boot for
+# maximum 225 kHz RF silence; when enabled via `WIFI ON`, TX power is clamped
+# to 11 dBm. Bluetooth remains compiled out.
+CONFIG_ESP_WIFI_ENABLED=y
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
+CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_0=y
+CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
+CONFIG_LWIP_SO_REUSE=y
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=512
+CONFIG_HTTPD_MAX_URI_LEN=256
+CONFIG_ECZAS_WIFI_DEFAULT_ON=n
+CONFIG_ECZAS_WIFI_TX_POWER_DBM=11
 CONFIG_BT_ENABLED=n
 
 # 1 ms ticks so the app task can wake inside the 2 ms NMEA window.

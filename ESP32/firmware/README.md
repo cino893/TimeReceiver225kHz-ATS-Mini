@@ -20,7 +20,24 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
 - **`dsp_task` (rdzeń 1)** uruchamia demodulator 225 kHz. Jego callbacki wyłącznie kopiują zdarzenia DCD, ramek i statystyk do statycznej kolejki.
 - **`app_task` (rdzeń 0)** jest jedynym wątkiem wywołującym `eczas_app_*`. Przetwarza kolejkę zdarzeń, gdy do kolejnego zbocza 1PPS, LED lub zmiany stanu FIX pozostaje co najmniej 50 ms (oraz tuż po wysłaniu ramki NMEA), dzięki czemu dekodowanie ramki nie wprowadza jittera impulsu 1PPS ani znaku `$`. W stanie oczekiwania blokuje się na `xQueuePeek` / `vTaskDelay`, dbając o watchdog rdzenia 0 (`CONFIG_FREERTOS_HZ=1000` jest wymuszane podczas kompilacji).
 - `hal_pps_schedule` oraz `pps_on_alarm` współdzielą spinlock `s_pps_mux`, co gwarantuje czyste rozbrojenie nieaktualnego alarmu i synchroniczne przełączanie wyjścia 1PPS oraz diody LED4 (`D4`) w pojedynczym zapisie rejestru GPIO banku 0 (`W1TS` / `W1TC`).
-- **Wi-Fi i Bluetooth są całkowicie wyłączone w konfiguracji (`sdkconfig.defaults`)** — nie są inicjalizowane ani linkowane, aby nie generować zakłóceń RF w paśmie fal długich.
+- **Opt-in serwer Wi-Fi + HTTP + NTP Stratum 1 na rdzeniu Core 0 (`wifi_server.c` + `net_proto.c`):** Bluetooth jest wyłączony, a **Wi-Fi pozostaje domyślnie WYŁĄCZONE przy starcie** (`CONFIG_ECZAS_WIFI_DEFAULT_ON=n`), aby zapewnić pełną ciszę RF na 225 kHz. Po włączeniu komendą USB-Serial (`WIFI ON` lub `WIFI SET <ssid> <haslo>`) radio uruchamia się z obniżoną mocą TX **11 dBm** (`CONFIG_ECZAS_WIFI_TX_POWER_DBM=11`, `esp_wifi_set_max_tx_power(44)`) i udostępnia na rdzeniu 0:
+  - `GET /` — polski panel WWW z czasem UTC/PL, statusem `FIX`/`DCD`/`FRM`/`CNR` i odtwarzaczem `<audio src="/radio.wav">`,
+  - `GET /api/status` — JSON z telemetrią odbiornika i statusem sieci,
+  - `GET /radio.wav` — asynchroniczny ciągły strumień 8 kHz 16-bit mono PCM zasilany bezblokadowym buforem kołowym SPSC (`pcm_ringbuf_t`, 4096 próbek) z rdzenia Core 1,
+  - `UDP:123` — lokalny **serwer NTP Stratum 1 (RFC 5905)** z identyfikatorem referencyjnym `ECZ` (lub `Stratum 16 / INIT` przed uzyskaniem `FIX`).
+  Tablica partycji [`partitions.csv`](partitions.csv) rezerwuje **2 MB** na partycję aplikacyjną `factory` (w 8 MB flash XIAO ESP32-S3) oraz 24 KB `nvs` do zapamiętywania poświadczeń Wi-Fi. Pin `PIN_ADC = GPIO1` należy do **`ADC1_CHANNEL_0`**, dzięki czemu nie występuje żaden konflikt sprzętowy z Wi-Fi na ESP32-S3. Komenda `WIFI OFF` zatrzymuje serwer NTP/HTTP i całkowicie wyłącza radio Wi-Fi.
+
+### Komendy sterujące przez USB-Serial/JTAG (115200 baud)
+
+| Komenda | Działanie |
+| --- | --- |
+| `MODE TIME` / `MODE RADIO` | Przełączenie między wąskim IF zegara (`LO = 225,989 kHz`) a szerokim IF zegar + Polskie Radio Jedynka AM (`LO = 215,054 kHz`) |
+| `AUDIO PIN ON\|OFF` | Włączenie / wyłączenie sprzętowego wyjścia PWM audio na `D2/GPIO3` (`J6 AUDIO_OUT`) |
+| `AUDIO USB ON\|OFF` | Włączenie / wyłączenie strumienia audio `AUD <base64>` (8 kHz G.711 µ-law) przez USB-C (domyślnie WYŁ) |
+| `DNR ON\|OFF` | Włączenie / wyłączenie filtra impulsowego (Noise Blanker) w DSP na kanale AM (domyślnie WYŁ) |
+| `WIFI ON` / `WIFI OFF` | Włączenie (STA lub SoftAP `eCzas-225kHz`, 11 dBm) / całkowite wyłączenie radia Wi-Fi (domyślnie WYŁ) |
+| `WIFI SET <ssid> [haslo]` | Zapisanie sieci Wi-Fi w NVS i natychmiastowe połączenie (nazwy ze spacjami w cudzysłowie `"Moja Siec"`) |
+| `WIFI STATUS` / `STATUS` | Wypisanie aktualnego stanu (`CFG ...` oraz `NET state=... ip=... rssi=... tx_dbm=11 ntp=... ssid=...`) |
 
 ---
 
@@ -97,7 +114,7 @@ Dedykowany port NMEA (`UART_NUM_1`, `GPIO43` / `D6`) wysyła co sekundę `$GPRMC
 - Transmisji NMEA na fizycznej linii dla prędkości 9600 i 4800 baud.
 - Polaryzacji i jasności diod LED.
 - Poziomów `STS` (`adc_min` / `adc_max` / `adc_rms`) dla rzeczywistego sygnału 225 kHz z anteny.
-- Braku emisji radiowej Wi-Fi/BLE (plik `sdkconfig.defaults` potwierdza jedynie ich wyłączenie na etapie kompilacji).
+- Braku emisji radiowej Bluetooth oraz poziomu zakłóceń RF po włączeniu opcjonalnego Wi-Fi 11 dBm (domyślnie `CONFIG_ECZAS_WIFI_DEFAULT_ON=n`, wyłączone przy starcie).
 - Zapasu stosu `dsp_task` podczas dekodowania i braku zdarzeń `EVT,app call off app_task` / `EVT,evq drops` / `EVT,adc drops` w pracy ciągłej.
 
 ---

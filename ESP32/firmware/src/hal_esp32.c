@@ -483,7 +483,7 @@ void eczas_hal_audio_pwm_set(int enabled, int16_t pcm_sample)
 int eczas_hal_usb_read_cmd(char *buf, size_t cap)
 {
 #if defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG) && CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
-    static char line[64];
+    static char line[160];
     static size_t len;
 
     if (!buf || cap < 2u)
