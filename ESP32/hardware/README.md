@@ -30,7 +30,7 @@ Schematic J3 = Espressif J2 (left header). Pin 1 is 3V3.
 
 | Pin | Silkscreen | Net |
 | --- | --- | --- |
-| 1 | 3V3 | +3V3D |
+| 1 | 3V3 | NC |
 | 2 | EN | NC |
 | 3 | VP / GPIO36 | NC |
 | 4 | VN / GPIO39 | NC |
@@ -74,7 +74,11 @@ Schematic J4 = Espressif J3 (right header). Pin 1 is GND.
 | 18 | D0 / GPIO7 | NC |
 | 19 | CLK / GPIO6 | NC |
 
-Names on the right of each header are the silkscreen. Labels on the left are the nets. An X is a pin left open. Strapping pins 0, 2, 5, 12, 15 and flash pins 6–11 are open, matching plan §4.5.
+Names on the right of each header are the silkscreen. Labels on the left are the nets. An X is a pin left open. Strapping pins 0, 2, 5, 12, 15 and flash pins 6–11 are open, matching plan §4.5. J3 pin 1 is the DevKit 3V3 pin and is open on this board. The module's own red power LED shows that 3.3 V is up.
+
+D1–D4 are optional. The firmware runs without them.
+
+Sockets J3 and J4 have 38 pins. Solder the 13 that are electrically used, plus one pin at each outer end of each strip so the DevKit is held mechanically, and leave the other socket pins unsoldered. The used pins are J3 pin 19 (5V), J3 pin 14 and J4 pins 1 and 7 (GND), J3 pin 5 (IO34), J3 pin 10 (IO26), J4 pin 2 (IO23), J4 pin 3 (IO22), J4 pin 6 (IO21), J4 pin 8 (IO19), J4 pin 9 (IO18), J4 pin 11 (IO17), and J4 pin 12 (IO16). J3 pin 19 and J4 pin 1 are already outer ends, so the two added pins are J3 pin 1 and J4 pin 19. Those two are soldered only to hold the module. J3 pin 1 stays electrically open.
 
 Firmware pinout (`ESP32/firmware/README.md`): GPIO18 LO, GPIO34 ADC, GPIO23 1PPS, GPIO17 NMEA TX, GPIO16 NMEA RX, GPIO21/22/19/26 LEDs. UART0 diagnostics stay on the DevKit USB (GPIO1/GPIO3), which are not wired on J4.
 
@@ -82,7 +86,7 @@ Firmware pinout (`ESP32/firmware/README.md`): GPIO18 LO, GPIO34 ADC, GPIO23 1PPS
 
 - Build HEAD and MAIN separately. Keep the head 0.5–2 m from the ESP32 and from power supplies.
 - Cable between J1 and J2 is shielded, 3 wires, same pin order at both ends: 1 = +5V_HEAD, 2 = signal (HEAD_OUT on the head, SIG_IN on the main board), 3 = GND. The shield is GND at both ends.
-- Power comes only from the DevKit USB connector. Do not also feed the 5V header pin. USB 5 V enters MAIN as +5V, through FB1 to +5V_F. U4 (MCP1700-3302E) makes +3V3A for the analog ICs. The DevKit 3V3 pin (+3V3D) only lights D5. Do not tie +3V3D to +3V3A.
+- Power comes only from the DevKit USB connector. Do not also feed the 5V header pin. USB 5 V enters MAIN as +5V, through FB1 to +5V_F. U4 (MCP1700-3302E) makes +3V3A for the analog ICs. Do not tie the DevKit 3V3 pin to +3V3A.
 - One ground net. On the board, star the analog ground at U4. LED and ESP32 current must not return through the ground of U1–U3 (plan §5.9 rule 2).
 - R15 (100 Ω) sits at the ESP32 end of the LO wire (GPIO18 → R15 → U2 pin 11), away from U1 and SIG_IN.
 - Each IC gets its 100 nF next to the supply pins (C28 at U1, C29 at U2, C30 at U3). C26 and C27 decouple VREF; keep them near U1 and U3.
@@ -133,7 +137,7 @@ Set RV1 for **0.8 V peak-to-peak** (about 280 mV rms) at the ADC. Scope TP3 or t
 
 ## Bring-up
 
-1. No antenna yet. USB only. D5 (red) lights from +3V3D. +3V3A at U4 pin 2 is about 3.3 V. VREF is about 1.65 V.
+1. No antenna yet. USB only. The red power LED on the DevKit lights. +3V3A at U4 pin 2 is about 3.3 V. VREF is about 1.65 V.
 2. Flash `ESP32/firmware`. On UART0 a good boot shows divider `0xb100`, fraction 0, tick 1, and no `EVT,LO` line. The info log may still show `get_freq` 225989; that number is not a failure. Hardware frequency is 80 MHz / 354 = 225988.70 Hz.
 3. ADC sample rate. One line `EVT,adc fs <whole>.<tenth> Hz` is printed after about 2 s. It is not a 60 s average. Compare it with 40000 Hz. More than about 100 ppm (4 Hz) means the runtime rate is the measured one (plan §8 R5). eFuse ADC calibration is not required.
 4. Connect the head. Tune CT1 and RV1 as above. A usable signal is `cnr_dB` above 20 on `STS`, and frames marked OK (`FRM` lines, LED1).

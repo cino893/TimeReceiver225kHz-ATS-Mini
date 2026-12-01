@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Generate the KiCad 8 schematic for the e-CzasPL ferrite receiver.
 
-The netlist is plan section 5.8. Symbols come from the KiCad 8 standard
-library and are embedded in lib_symbols. ESP32-DevKitC V4 is two
-Conn_01x19 headers (schematic J3 = Espressif J2, J4 = Espressif J3).
+The netlist is plan section 5.8, except LED5. Symbols come from the
+KiCad 8 standard library and are embedded in lib_symbols.
+ESP32-DevKitC V4 is two Conn_01x19 headers (schematic J3 = Espressif
+J2, J4 = Espressif J3). D5, R34 and +3V3D are omitted: the DevKit
+already has a power LED, and J3 pin 1 is left open.
 """
 
 from __future__ import annotations
@@ -51,7 +53,9 @@ FP_TP = "TestPoint:TestPoint_Pad_D1.5mm"
 # Espressif user guide (header tables J2 and J3). Pin 1 is the antenna end.
 # https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html
 DEVKIT_J2 = [
-    (1, "3V3", "+3V3D"),
+    # DevKit 3V3. Open: the module's own power LED already shows 3.3 V.
+    # +3V3A from U4 is the analog rail and is not this pin.
+    (1, "3V3", None),
     (2, "EN", None),
     (3, "VP/GPIO36", None),
     (4, "VN/GPIO39", None),
@@ -163,20 +167,20 @@ NOTES = [
 
 REQUIRED_NETS = {
     "ANT_HOT", "GND", "HEAD_VD", "HEAD_SRC", "HEAD_OUT", "+5V_HEAD",
-    "+5V", "+5V_F", "SIG_IN", "+3V3A", "+3V3D", "VREF",
+    "+5V", "+5V_F", "SIG_IN", "+3V3A", "VREF",
     "U1A_INP", "U1A_INM", "RF_AMP", "RF_G", "U1B_INM", "RF_INV",
     "LO", "LO_ESP", "MIX_OUT",
     "BP_N1", "BP_INM", "BP_OUT", "U3B_INM", "AF_FB", "AF_OUT", "ADC_IN",
     "PPS_ESP", "PPS_OUT", "NMEA_TX", "NMEA_RX",
     "LED_FRM", "LED_DCD", "LED_FIX", "LED_PPS",
-    "LED_FRM_A", "LED_DCD_A", "LED_FIX_A", "LED_PPS_A", "LED_PWR_A",
+    "LED_FRM_A", "LED_DCD_A", "LED_FIX_A", "LED_PPS_A",
 }
 EXPECTED_REFS = """
 L1 C1 C2 CT1 Q1 R1 R2 C3 C4 C5 R3 J1
 J2 FB1 C20 C21 R20 C22 U4 C23 C24 C25 R21 R22 C26 C27
 C10 R10 U1 R11 R12 C11 R13 R14 C28 U2 C29 R15
 U3 R17 R19 C13 C14 R18 R23 R24 RV1 C15 C30 R25 C16
-J3 J4 R26 J5 R30 D1 R31 D2 R32 D3 R33 D4 R34 D5
+J3 J4 R26 J5 R30 D1 R31 D2 R32 D3 R33 D4
 TP1 TP2 TP3 TP4
 """.split()
 
@@ -643,9 +647,6 @@ def build_parts() -> list[dict]:
         r("R33", "470R", "MAIN", (680, 402), "LED_PPS", "LED_PPS_A"),
         part("D4", "Device:LED", "yellow", FP_LED, "MAIN", (740, 402),
              {"1": "GND", "2": "LED_PPS_A"}, rot=90),
-        r("R34", "1k", "MAIN", (680, 436), "+3V3D", "LED_PWR_A"),
-        part("D5", "Device:LED", "red", FP_LED, "MAIN", (740, 436),
-             {"1": "GND", "2": "LED_PWR_A"}, rot=90),
     ]
     return parts
 
@@ -759,7 +760,7 @@ def validate(parts: list[dict], records: list[dict]) -> None:
         ("J3", "5"): "ADC_IN",
         ("J3", "10"): "LED_PPS",
         ("J3", "19"): "+5V",
-        ("J3", "1"): "+3V3D",
+        ("J3", "1"): None,
         ("J4", "9"): "LO_ESP",
         ("J4", "2"): "PPS_ESP",
         ("J4", "11"): "NMEA_TX",
@@ -767,7 +768,6 @@ def validate(parts: list[dict], records: list[dict]) -> None:
         ("J4", "6"): "LED_FRM",
         ("D1", "2"): "LED_FRM_A",
         ("D1", "1"): "GND",
-        ("D5", "2"): "LED_PWR_A",
         ("RV1", "1"): "AF_FB",
         ("RV1", "2"): "AF_OUT",
         ("RV1", "3"): "AF_OUT",

@@ -729,3 +729,9 @@ T10-Z07:
   `demod_offsets` ramp 1 ms 200/200, ramp 10 ms 200/200, 0x680C
   100/100. `demod_false_accept` bad 0 on every Z06 point.
   `demod_real_wav` 65 (need 36) and 3 (need 3).
+
+T10-Z08:
+- Drops LED5 from plan §5.8 and §4.5. Removed D5 (red LED), R34 (1 kΩ),
+  the anode net LED_PWR_A, and the +3V3D net. J3 pin 1, the DevKit 3V3
+  pin, is NC. The analog 3.3 V rail +3V3A from U4 stays. The bought
+  ESP32-DevKitC V4 already has a red power LED, and that LED remains.
