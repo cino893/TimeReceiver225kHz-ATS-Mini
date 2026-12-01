@@ -3,18 +3,16 @@
 Host-tested receiver for the Polish long-wave time service (PCSK-225, 225 kHz).
 The on-air frame is 12 bytes at 50 bit/s, phase-modulated on the AM carrier.
 This tree is the ESP32 design: codec, demodulator, application, host tool,
-firmware HAL, and the ferrite-head schematic. The protocol PDFs it was
-checked against are in `doc/`.
-
-The design notes are `doc/esp32-analiza-i-plan.md` (the plan) and
-`doc/esp32-kolejka.md` (the task queue). Decisions that do not match the
-plan are in the “Errata / stan po realizacji” section at the end of both,
-and in `NOTES.md`.
+firmware HAL, and the Rev 2.1 KiCad 10 hardware design. The official protocol
+PDFs it was checked against live in [`doc/spec/`](../doc/spec/) (indexed in
+[`doc/README.md`](../doc/README.md)); for the Polish beginner quickstart see
+[`doc/START.md`](../doc/START.md). Implementation notes live in
+[`NOTES.md`](NOTES.md).
 
 ## Architecture
 
 ```
-antenna head (225 kHz LC + JFET) -- cable -- mixer (SN74LV4053AD, LO on GPIO9/D10)
+antenna head (225 kHz LC + JFET) -- cable -- mixer (74HC4053D, LO on GPIO9/D10)
         -- audio ~989 Hz -- ADC GPIO1/D0 -- demodulator -- app -- 1PPS / NMEA
 ```
 
@@ -24,7 +22,7 @@ antenna head (225 kHz LC + JFET) -- cable -- mixer (SN74LV4053AD, LO on GPIO9/D1
 | `app/` | FIX, sanity check, timekeeper, 1PPS schedule, NMEA RMC, `STS` / `FRM` / `EVT`, LED logic. Hardware access is the function table in `app/include/eczas_app/hal.h`. |
 | `host/` | Signal synthesizer, WAV I/O, simulated HAL, and the `eczas-host` binary. |
 | `firmware/` | Seeed Studio XIAO ESP32-S3 (`seeed_xiao_esp32s3`) HAL only: ADC, LEDC local oscillator, GPTimer 1PPS, `UART_NUM_1` NMEA, native USB-Serial/JTAG console. |
-| `hardware/` | Rev 2.0 KiCad 10 two-board projects (`head/` + `main/` schematics, 2-layer PCBs, Gerbers, BOMs, PDFs, preview PNGs), Python generators (`gen_schematics.py`, `gen_pcbs.py`), and stdlib verifier (`verify_hardware.py`). |
+| `hardware/` | Rev 2.1 KiCad 10 two-board projects (`head/` + `main/` schematics, 2-layer PCBs, JLCPCB PCBA bundles, Gerbers, BOMs, PDFs, preview PNGs), Python generators (`gen_schematics.py`, `gen_pcbs.py`, `gen_jlcpcb.py`), and stdlib verifier (`verify_hardware.py`). |
 | `tests/` | 26 ctest targets (core codec/RS/CRC/demod/edge, host synth/WAV, app FIX/holdover/NMEA/timing, header-only firmware `lo_check`/`hal_math`, and `cli_pty`). Recordings are not committed. |
 | `tools/ci_host.sh` | Header check, clang Release `-Werror` build when clang is on PATH, gcc Release and ASan/UBSan builds, all 26 ctests, `selftest --quick`. |
 
@@ -88,7 +86,7 @@ row S15 runs instead of SKIP.
 
 ## Firmware build
 
-PlatformIO `espressif32@6.13.0` / ESP-IDF 5.5.3 (`framework = espidf`) targeting **Seeed Studio XIAO ESP32-S3** (`seeed_xiao_esp32s3`, Rev 2.0 KiCad 10 PCB). Pinouts, flash, monitor, and boot lines are in `firmware/README.md`.
+PlatformIO `espressif32@6.13.0` / ESP-IDF 5.5.3 (`framework = espidf`) targeting **Seeed Studio XIAO ESP32-S3** (`seeed_xiao_esp32s3`, Rev 2.1 KiCad 10 PCB). Pinouts, 1-click Web Flasher, `merge_bin.py`, monitor, and boot lines are in [`firmware/README.md`](firmware/README.md).
 
 ```
 cd ESP32/firmware
@@ -228,12 +226,10 @@ the host. For a board-only residual, assign `cfg.t0_offset_us` in
 
 ## Sources
 
-The plan's source table is `doc/esp32-analiza-i-plan.md`, section
-“Źródła”. The pieces this tree actually implements are:
+Official protocol and reference receiver PDFs are archived in [`doc/spec/`](../doc/spec/) (summarized in [`doc/README.md`](../doc/README.md)). The pieces this tree implements are:
 
-- Frame, CRC, RS, and the on-air vectors: plan §3, checked against sp5wwp/e-Czas `4f3d056` and sp6hfe/e-CzasPL `01c450fc`. The reference decoders were not copied.
-- Modulation and the 1PPS instant: plan §3.2 and §3.8, including Sadowski, Metrol. Meas. Syst. 32(4) 2025.
-- NMEA sentences: plan §3.10 D, the first of which is the original firmware dump.
+- Frame, CRC, RS, and on-air vectors: checked against the PCSK-225 PDFs as well as sp5wwp/e-Czas `4f3d056` and sp6hfe/e-CzasPL `01c450fc`. The reference decoders were not copied.
+- Modulation and the 1PPS instant: Sadowski, Metrol. Meas. Syst. 32(4) 2025, and the GUM PCSK-225 specifications.
+- NMEA sentences: `$GPRMC` UTC output matching the original e-Czas receiver format.
 - Recordings: `tools/fetch_samples.sh` (GPL-3.0 upstream, not committed).
-- Front end: plan §5, ferrite data from J-K-Kowalski PCSK225-Antenna.
-- Pins and line formats: plan §4.5. Schematic nets: plan §5.8.
+- Front end: Rev 2.1 KiCad 10 design in [`hardware/README.md`](hardware/README.md), ferrite data from J-K-Kowalski PCSK225-Antenna.

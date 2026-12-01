@@ -1,31 +1,47 @@
-# Firmware
+# Firmware — Seeed Studio XIAO ESP32-S3 (ESP-IDF 5.5.3)
 
-PlatformIO `framework = espidf` (not Arduino) firmware targeting **Seeed Studio XIAO ESP32-S3** (`seeed_xiao_esp32s3`, Rev 2.0 KiCad 10 PCB): 8 MB flash, native USB-Serial/JTAG console, `UART_NUM_1` NMEA, `LEDC_LOW_SPEED_MODE`, and ADC DMA TYPE2.
+Firmware w środowisku PlatformIO `framework = espidf` (czysty ESP-IDF, bez Arduino) przeznaczony dla modułu **Seeed Studio XIAO ESP32-S3** (`seeed_xiao_esp32s3`, płytka **Rev 2.1 KiCad 10**): 8 MB flash, natywna konsola diagnostyczna **USB-Serial/JTAG**, dedykowany **`UART_NUM_1`** dla NMEA, generator LO w trybie `LEDC_LOW_SPEED_MODE` oraz ciągłe próbkowanie ADC DMA (`TYPE2`).
 
-`core/` and `app/` are linked as ESP-IDF components; the HAL in `src/` is the only code that calls ESP-IDF.
+> **Chcesz po prostu wgrać firmware bez kompilowania?**
+> - **1 klik w przeglądarce (Chrome / Edge):** <https://cino893.github.io/TimeReceiver225kHz-ESP32-source/>
+> - **1 komenda z terminala (pobiera gotowy obraz z GitHub Releases):**
+>   - Windows (PowerShell): `.\tools\flash.ps1`
+>   - Linux / macOS (Bash): `./tools/flash.sh`
+> - **Pełny poradnik dla początkujących:** [`doc/START.md`](../../doc/START.md)
 
-Pinned platform: `espressif32@6.13.0`, which pulls `framework-espidf` 3.50503.0 (ESP-IDF 5.5.3). That is the last 6.x platform, and it has `adc_continuous`, LEDC, and GPTimer. See `ESP32/NOTES.md`.
+---
 
-`dsp_task` (core 1) runs the demodulator. Its callbacks only copy each DCD, frame, and stats event into a static queue. `app_task` (core 0) is the only caller of `eczas_app_*`. It applies a queued event when the next 1PPS, LED, or FIX edge is at least 50 ms away, and again just after it writes the NMEA sentence, so a frame decode does not move the pulse or the `$`. When no edge is due, `app_task` blocks on `xQueuePeek` / `vTaskDelay` rather than spinning, keeping Core 0's 10 s task watchdog fed (`CONFIG_FREERTOS_HZ=1000` is enforced at compile time). `hal_pps_schedule` and `pps_on_alarm` share the `s_pps_mux` spinlock so re-arming disarms any stale alarm cleanly and keeps LED4 locked to 1PPS in a single bank-0 GPIO write (`W1TS`/`W1TC`).
+## Architektura oprogramowania
 
-## Pinout — Seeed Studio XIAO ESP32-S3 (`[env:seeed_xiao_esp32s3]`)
+Komponenty [`ESP32/core/`](../core/) i [`ESP32/app/`](../app/) są dołączane jako niezależne komponenty ESP-IDF bez żadnych nagłówków FreeRTOS/ESP-IDF. Jedyną warstwą wywołującą API ESP-IDF jest HAL w katalogu [`src/`](src/).
 
-| Signal | XIAO Pin | GPIO | Notes |
+Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framework-espidf` 3.50503.0 (**ESP-IDF 5.5.3**) z obsługą `adc_continuous`, LEDC oraz GPTimer (szczegóły w [`ESP32/NOTES.md`](../NOTES.md)).
+
+- **`dsp_task` (rdzeń 1)** uruchamia demodulator 225 kHz. Jego callbacki wyłącznie kopiują zdarzenia DCD, ramek i statystyk do statycznej kolejki.
+- **`app_task` (rdzeń 0)** jest jedynym wątkiem wywołującym `eczas_app_*`. Przetwarza kolejkę zdarzeń, gdy do kolejnego zbocza 1PPS, LED lub zmiany stanu FIX pozostaje co najmniej 50 ms (oraz tuż po wysłaniu ramki NMEA), dzięki czemu dekodowanie ramki nie wprowadza jittera impulsu 1PPS ani znaku `$`. W stanie oczekiwania blokuje się na `xQueuePeek` / `vTaskDelay`, dbając o watchdog rdzenia 0 (`CONFIG_FREERTOS_HZ=1000` jest wymuszane podczas kompilacji).
+- `hal_pps_schedule` oraz `pps_on_alarm` współdzielą spinlock `s_pps_mux`, co gwarantuje czyste rozbrojenie nieaktualnego alarmu i synchroniczne przełączanie wyjścia 1PPS oraz diody LED4 (`D4`) w pojedynczym zapisie rejestru GPIO banku 0 (`W1TS` / `W1TC`).
+- **Wi-Fi i Bluetooth są całkowicie wyłączone w konfiguracji (`sdkconfig.defaults`)** — nie są inicjalizowane ani linkowane, aby nie generować zakłóceń RF w paśmie fal długich.
+
+---
+
+## Rozkład wyprowadzeń — Seeed Studio XIAO ESP32-S3 (`[env:seeed_xiao_esp32s3]`)
+
+| Sygnał | Pin XIAO | GPIO | Opis |
 | --- | --- | --- | --- |
-| ADC | `D0` | `GPIO1` | ADC1 channel 0 (`ADC_CHANNEL_0`), 12-bit, 12 dB, 40 kHz, 400-sample DMA TYPE2 frames |
-| LO | `D10` | `GPIO9` | LEDC low-speed (`LEDC_LOW_SPEED_MODE`), 1-bit, APB 80 MHz, requested 225989 Hz |
-| 1PPS | `D8` | `GPIO7` | 100 ms high, GPTimer alarm (`J5` pin 3 via `R26`) |
-| NMEA TX | `D6` | `GPIO43` | `UART_NUM_1`, 8N1, 115200 unless Kconfig `ECZAS_NMEA_BAUD` overrides (`J5` pin 2) |
-| NMEA RX | `D7` | `GPIO44` | `UART_NUM_1`, optional, internally pulled up (`J5` pin 4) |
-| Diag | USB-C | Native USB | USB-Serial/JTAG console (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y`, flushed via `stdout`) |
-| LED1 FRM | `D1` | `GPIO2` | Active high (`D1` orange) |
-| LED2 DCD | `D3` | `GPIO4` | Active high (`D2` blue) |
-| LED3 FIX | `D4` | `GPIO5` | Active high (`D3` green) |
-| LED4 PPS | `D5` | `GPIO6` | Active high (`D4` yellow), driven by the PPS ISR on the same register write as `GPIO7` |
+| **ADC** | `D0` | `GPIO1` | `ADC1_CH0` (`ADC_CHANNEL_0`), 12-bit, tłumienie 12 dB, 40 kHz, ramki DMA TYPE2 po 400 próbek |
+| **LO** | `D10` | `GPIO9` | LEDC low-speed (`LEDC_LOW_SPEED_MODE`), 1-bit, zegar APB 80 MHz, żądane 225 989 Hz |
+| **1PPS** | `D8` | `GPIO7` | Impuls 100 ms HIGH z alarmu GPTimer (`J5` pin 3 przez rezystor `R26` 100 Ω) |
+| **NMEA TX** | `D6` | `GPIO43` | `UART_NUM_1`, 8N1, domyślnie `115200` baud (konfigurowalne przez Kconfig `ECZAS_NMEA_BAUD`, `J5` pin 2) |
+| **NMEA RX** | `D7` | `GPIO44` | `UART_NUM_1`, opcjonalne, z wewnętrznym podciągnięciem pull-up (`J5` pin 4) |
+| **Diagnostyka** | USB-C | Native USB | Konsola USB-Serial/JTAG (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y`, buforowana przez `stdout`) |
+| **LED1 FRM** | `D1` | `GPIO2` | Stan wysoki — odebrana ramka (`D1` czerwona na płytce `MAIN` Rev 2.1) |
+| **LED2 DCD** | `D3` | `GPIO4` | Stan wysoki — wykryta nośna 225 kHz (`D2` biała) |
+| **LED3 FIX** | `D4` | `GPIO5` | Stan wysoki — czas zsynchronizowany (`D3` zielona) |
+| **LED4 PPS** | `D5` | `GPIO6` | Stan wysoki — impuls 1PPS (`D4` żółta), sterowana wspólnym zapisem GPIO w ISR z `GPIO7` |
 
-Wi-Fi and Bluetooth are not initialized. `sdkconfig.defaults` disables both, sets 8 MB flash, and configures native USB-Serial/JTAG as the sole console.
+---
 
-## Build, flash, monitor
+## Budowanie, scalanie obrazu (`merge_bin.py`) i wgrywanie z PlatformIO
 
 ```sh
 cd ESP32/firmware
@@ -34,33 +50,59 @@ pio run -e seeed_xiao_esp32s3 -t upload
 pio device monitor -e seeed_xiao_esp32s3
 ```
 
-NMEA baud is the Kconfig choice `ECZAS_NMEA_BAUD` (`115200`, `9600`, `4800`), configured with `pio run -e seeed_xiao_esp32s3 -t menuconfig` under the "e-CzasPL receiver" menu. A preprocessor definition `ECZAS_NMEA_BAUD` overrides that choice. The native USB-Serial/JTAG diagnostics console is independent of the NMEA baud rate.
+### Tworzenie pojedynczego pliku `.bin` pod offset `0x0` (dla Web Flashera i `esptool`)
 
-## Lines after boot
+Skrypt [`scripts/merge_bin.py`](scripts/merge_bin.py) odczytuje dokładne offsety z `flasher_args.json` (bootloader + tablica partycji + aplikacja), łączy je przez `esptool` (kompatybilny z wersją v4 i v5) oraz weryfikuje rozmiar (> 64 KiB) i bajt magiczny ESP32-S3 (`0xE9` pod adresem `0x0`):
 
-On the native USB-Serial/JTAG console (USB-C):
+```sh
+python3 ESP32/firmware/scripts/merge_bin.py \
+  --build-dir ESP32/firmware/.pio/build/seeed_xiao_esp32s3 \
+  --output ESP32/firmware/.pio/build/seeed_xiao_esp32s3/eczas-xiao-esp32s3-merged.bin
+```
 
-- The IDF banner, then `I (...) eczas: LO conf=0x........ div=0x........ ... get_freq=... hw=...`
-- A good boot is divider `0xb100` (177.0 in Q10.8, fraction 0), `tick=1` (APB), and no `EVT,LO` line. The info line may still show `get_freq` 225989: ESP-IDF 5.5.3 rounds 80 MHz / 354 = 225988.70 Hz to 225989, and that number is not a failure. `EVT,LO` is printed when the divider register (`LEDC_LSTIMER0_CONF_REG`) is not that value, or when `ledc_timer_config` or `ledc_channel_config` returns an error.
+Tak utworzony obraz można wgrać bezpośrednio jednym poleceniem:
+- Windows: `.\tools\flash.ps1 -Binary ESP32\firmware\.pio\build\seeed_xiao_esp32s3\eczas-xiao-esp32s3-merged.bin`
+- Linux / macOS: `./tools/flash.sh --binary ESP32/firmware/.pio/build/seeed_xiao_esp32s3/eczas-xiao-esp32s3-merged.bin`
+
+### Zmiana prędkości NMEA (`ECZAS_NMEA_BAUD`)
+
+Prędkość portu NMEA (`115200`, `9600` lub `4800`) ustawisz przez `pio run -e seeed_xiao_esp32s3 -t menuconfig` w menu **„e-CzasPL receiver”** (lub makro preprocesora `ECZAS_NMEA_BAUD`). Natywna konsola diagnostyczna USB-Serial/JTAG działa niezależnie od wybranej prędkości NMEA.
+
+---
+
+## Komunikaty startowe i diagnostyka (USB-C)
+
+Na natywnej konsoli USB-Serial/JTAG (115200 baud lub bezpośrednio w [Monitorze na żywo](https://cino893.github.io/TimeReceiver225kHz-ESP32-source/)) po starcie pojawiają się kolejno:
+
+- Baner ESP-IDF, a po nim `I (...) eczas: LO conf=0x........ div=0x........ ... get_freq=... hw=...`.
+- Poprawny start heterodyny LO to dzielnik `0xb100` (177,0 w formacie Q10.8, część ułamkowa 0), `tick=1` (APB) oraz **brak** linii `EVT,LO`. Wartość `get_freq` równa `225989` jest prawidłowa (ESP-IDF 5.5.3 zaokrągla `80 MHz / 354 = 225 988,70 Hz` do `225989`). `EVT,LO` oznacza inny dzielnik w rejestrze `LEDC_LSTIMER0_CONF_REG` lub błąd konfiguracji LEDC.
 - `I (...) eczas: NMEA UART1 115200 8N1 TX 43 RX 44`
 - `I (...) eczas: ADC1 ch0 GPIO1 40 kHz frame 400`
 - `I (...) eczas: tasks started`
-- `I (...) eczas: adc raw 0x.... 0x....` once the first DMA buffer arrives
-- About one second after conversions start, `STS,...` about once per second. `adc_min`, `adc_max`, and `adc_rms` are the raw 12-bit codes (`0..4095`), not rescaled.
-- About two seconds after the first kept frame, one `EVT,adc fs <whole>.<tenth> Hz`. A `drops N` suffix means `N` DMA frames did not fit in the sample queue. After that line, new queue drops print `EVT,adc drops <delta>`, at most once every 10 s. ESP-IDF's own ADC store buffer is not used (frames are read in the DMA callback), so its pool-overflow callback is not registered and does not count.
-- `EVT,adc <step> failed (<err>)` means an ADC driver call failed at start-up; the handle is released and no samples arrive.
-- `EVT,app call off app_task` and `EVT,evq drops N` must not appear in normal operation. The first means an `eczas_app_*` call did not run on `app_task`. The second means the demod-event queue overflowed; `N` is how many events were not copied onto it.
+- `I (...) eczas: adc raw 0x.... 0x....` po odebraniu pierwszego bufora DMA.
+- Po ok. 1 s od startu konwersji pojawiają się co sekundę linie `STS,...`. Pola `adc_min`, `adc_max` i `adc_rms` to surowe 12-bitowe kody ADC (`0..4095`).
+- Po ok. 2 s od pierwszej zachowanej ramki wypisywana jest pojedyncza linia `EVT,adc fs <całość>.<dziesiąte> Hz`. Dopisek `drops N` oznacza, że `N` ramek DMA nie zmieściło się w kolejce próbek; kolejne ewentualne dropy raportowane są jako `EVT,adc drops <delta>` (nie częściej niż raz na 10 s).
+- `EVT,adc <step> failed (<err>)` oznacza błąd startu sterownika ADC (uchwyt jest zwalniany i próbki nie napływają).
+- W normalnej pracy nigdy nie powinny pojawić się linie `EVT,app call off app_task` (wywołanie spoza `app_task`) ani `EVT,evq drops N` (przepełnienie kolejki zdarzeń demodulatora).
 
-The dedicated NMEA UART (`UART_NUM_1` on `GPIO43` / `D6`) emits `$GPRMC,,V,,,,,,,,,,N*53` once a second until FIX. The `$` is written from `app_task` after the PPS ISR notifies it.
+Dedykowany port NMEA (`UART_NUM_1`, `GPIO43` / `D6`) wysyła co sekundę `$GPRMC,,V,,,,,,,,,,N*53` do momentu uzyskania synchronizacji `FIX`, a po synchronizacji pełną ważną ramkę `$GPRMC` w czasie UTC (znak `$` jest wysyłany z `app_task` natychmiast po powiadomieniu z ISR 1PPS).
 
-## Not verifiable without a board
+---
 
-- The real ADC rate against 40 kHz, and the `EVT,adc fs` number
-- LO jitter, and the silicon value of `ledc_get_freq` and `LEDC_LSTIMER0_CONF_REG`
-- 1PPS against a GPS receiver, and that `$` leaves the NMEA UART within 2 ms of the GPIO edge
-- NMEA baud on the wire, including 9600 and 4800
-- LED polarity and wiring
-- `STS` min/max/rms with a real 225 kHz signal
-- That the radios are silent (the sdkconfig only shows they are compiled out)
-- `dsp_task` stack headroom while a frame is decoded (the decode itself runs on `app_task`)
-- That `EVT,app call off app_task`, `EVT,evq drops`, and `EVT,adc drops` stay absent while both cores run
+## Czego nie da się zweryfikować bez fizycznej płytki
+
+- Rzeczywistej częstotliwości próbkowania ADC względem 40 kHz (`EVT,adc fs`).
+- Jittera generatora LO oraz sprzętowego odczytu `ledc_get_freq` i `LEDC_LSTIMER0_CONF_REG`.
+- Zgodności fazy impulsu 1PPS względem odbiornika GPS oraz opóźnienia znaku `$` na UART NMEA (< 2 ms od zbocza GPIO).
+- Transmisji NMEA na fizycznej linii dla prędkości 9600 i 4800 baud.
+- Polaryzacji i jasności diod LED.
+- Poziomów `STS` (`adc_min` / `adc_max` / `adc_rms`) dla rzeczywistego sygnału 225 kHz z anteny.
+- Braku emisji radiowej Wi-Fi/BLE (plik `sdkconfig.defaults` potwierdza jedynie ich wyłączenie na etapie kompilacji).
+- Zapasu stosu `dsp_task` podczas dekodowania i braku zdarzeń `EVT,app call off app_task` / `EVT,evq drops` / `EVT,adc drops` w pracy ciągłej.
+
+---
+
+## Developer note (English)
+
+PlatformIO (`espressif32@6.13.0`, ESP-IDF 5.5.3) firmware for **Seeed Studio XIAO ESP32-S3** (`[env:seeed_xiao_esp32s3]`). Build with `pio run -e seeed_xiao_esp32s3`, create a single `0x0` merged flash image with `python3 scripts/merge_bin.py`, or flash prebuilt releases via the [Web Flasher](https://cino893.github.io/TimeReceiver225kHz-ESP32-source/), `.\tools\flash.ps1` (Windows), or `./tools/flash.sh` (Linux/macOS).
+

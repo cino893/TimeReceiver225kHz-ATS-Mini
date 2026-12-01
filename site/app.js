@@ -4,6 +4,7 @@ import { createAudioMonitor } from './audio_denoiser.js';
 const I18N = {
   pl: {
     brand_sub: 'Odbiornik czasu atomowego (Solec Kujawski) • Seeed Studio XIAO ESP32-S3',
+    nav_quickstart: 'Start w 10 min',
     nav_releases: 'Wydania',
     flash_eyebrow: 'Krok 1 • Bez instalacji narzędzi',
     flash_title: 'Wgraj firmware na XIAO ESP32-S3 (1 klik)',
@@ -92,6 +93,7 @@ const I18N = {
   },
   en: {
     brand_sub: 'Atomic Time Receiver (225 kHz Solec Kujawski) • Seeed Studio XIAO ESP32-S3',
+    nav_quickstart: '10-Min Start',
     nav_releases: 'Releases',
     flash_eyebrow: 'Step 1 • Zero-install browser flashing',
     flash_title: 'Flash XIAO ESP32-S3 firmware (1 click)',
