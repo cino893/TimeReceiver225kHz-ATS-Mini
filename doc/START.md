@@ -1,0 +1,179 @@
+# Start w 10 minut — poradnik dla początkujących (e-CzasPL 225 kHz)
+
+Ten poradnik prowadzi krok po kroku od pustego biurka do działającego **odbiornika atomowego czasu urzędowego e-CzasPL (225 kHz, Solec Kujawski)** opartego o **Seeed Studio XIAO ESP32-S3** i dwie gotowe płytki **Rev 2.1** (`HEAD` + `MAIN`).
+
+> **Zero lutowania SMD i zero instalowania programów na komputerze.**
+> Płytki zamawiasz gotowe (zmontowane fabrycznie w JLCPCB), w domu wykonujesz tylko **4 proste połączenia**, a oprogramowanie wgrywasz **1 kliknięciem** w przeglądarce Chrome lub Edge!
+
+---
+
+## 1. Co potrzebujesz (minimalna lista zakupów)
+
+### A. Mikrokontroler (1 sztuka)
+- **Seeed Studio XIAO ESP32-S3** (wersja podstawowa — nie potrzebujesz wersji Sense z kamerą).
+  - Gdzie kupić w Polsce: **Botland**, **Kamami**, **Allegro**, **Seeed Studio** (~35–45 zł).
+
+### B. Gotowe, zmontowane płytki `HEAD` i `MAIN` z JLCPCB (PCBA — 3 kliknięcia, zero lutowania SMD!)
+
+Pobierz dwa gotowe archiwa z zakładki **[GitHub Releases](https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest)**:
+- **[`eczas-head-jlcpcb-pcba.zip`](https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-head-jlcpcb-pcba.zip)** — płytka antenowa `HEAD` (45 × 28 mm, 9 elementów SMD),
+- **[`eczas-main-jlcpcb-pcba.zip`](https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest/download/eczas-main-jlcpcb-pcba.zip)** — płytka główna `MAIN` (94 × 56 mm, 47 elementów SMD).
+
+Rozpakuj oba pliki ZIP. W każdym środku znajdziesz **3 pliki do wgrania na [jlcpcb.com](https://jlcpcb.com/)** (plus schemat PDF do podglądu):
+
+1. **Klik 1 (Gerbery):** Kliknij **Add Gerber file** i wskaż `eczas_head_gerbers.zip` (dla drugiej płytki: `eczas_main_gerbers.zip`). Parametry PCB ustawią się same (2 warstwy, FR-4 1,6 mm).
+2. **Klik 2 (Montaż SMD):** Włącz przełącznik **PCB Assembly** → wybierz **Economic** → **Assemble top side** → **Confirm**.
+3. **Klik 3 (BOM i CPL):** Wgraj `bom_jlcpcb.csv` (Add BOM File) oraz `cpl_jlcpcb.csv` (Add CPL File) → kliknij **Process BOM & CPL** → sprawdź podgląd 3D i złóż zamówienie.
+
+> **Dlaczego to takie tanie?** Aż **26 z 33 pozycji BOM** to części **JLCPCB Basic** (0 USD opłaty przygotowawczej), a wszystkie elementy SMD leżą wyłącznie po jednej stronie płytki (`Top`). Pełna tabela części i numerów LCSC jest w [`ESP32/hardware/README.md`](../ESP32/hardware/README.md).
+
+### C. Antena / cewka ferrytowa ~1,5 mH — **bez ręcznego nawijania!**
+
+Nie musisz nawijać kilkudziesięciu zwojów licy na pręcie ferrytowym. Najprostsze sposoby na gotową antenę za **2–10 zł**:
+
+1. **Gotowy pręt ferrytowy z modułu DCF77** (Allegro / Botland / demontaż taniego zegarka radiowego DCF77) — bardzo często ma indukcyjność **1,0–2,2 mH**. Wylutuj lub odetnij istniejący kondensator równoległy (strojony fabrycznie na 77,5 kHz) i przylutuj samą cewkę do padów `L1`.
+2. **Antena fal długich (LW / AM) ze starego radia tranzystorowego** — uzwojenie fal długich (LW, 150–285 kHz) ma zwykle **1,2–2,2 mH** i jest wręcz stworzone do odbioru 225 kHz!
+3. **Gotowy dławik osiowy / ferrytowy 1,5 mH** (TME / Allegro, np. dławik osiowy lub na rdzeniu szpulkowym o wysokiej dobroci Q) — działa w mocniejszym sygnale (szczególnie w promieniu kilkuset km od Solca Kujawskiego), choć klasyczny pręt ferrytowy 6–10 cm daje dużo większy zasięg.
+
+#### Dobór kondensatorów `C1 + C2` dla innej cewki niż 1,5 mH
+
+Fabrycznie płytka `HEAD` Rev 2.1 ma wlutowane `C1 = 270 pF` + `C2 = 47 pF` (`C_tot ≈ 330 pF` z pojemnością montażową), co trafia prosto w **225 kHz dla `L1 ≈ 1,5 mH`** — bez konieczności montażu trymera `CT1` (oznaczony jako **DNP**).
+
+Jeśli Twoja gotowa cewka ma inną indukcyjność (zmierzoną miernikiem LCR lub znaną ze specyfikacji), dobierz kondensatory C0G/NP0 według tabeli:
+
+| Indukcyjność `L1` | Wymagana pojemność `C_tot` (225 kHz) | Zalecane `C1 + C2` (bez `CT1`) |
+| --- | --- | --- |
+| **1,0 mH** | 500 pF | **470 pF + 15 pF** (~485 pF) |
+| **1,2 mH** | 417 pF | **390 pF + 15 pF** (~405 pF) |
+| **1,5 mH (domyślna)** | **334 pF** | **270 pF + 47 pF** (fabryczne w Rev 2.1) |
+| **1,8 mH** | 278 pF | **220 pF + 47 pF** (~265 pF) |
+| **2,2 mH** | 227 pF | **180 pF + 33 pF** (~215 pF) |
+
+> **Wskazówka:** Jeśli nie masz miernika indukcyjności, a sygnał jest słaby, możesz dolutować na pady `CT1` mały trymer 5–30 pF lub równolegle do `C2` przetestować kondensator 47–150 pF C0G/NP0, obserwując pasek **CNR (dB)** w monitorze na żywo.
+
+### D. Drobne akcesoria montażowe (Botland / Allegro / TME)
+- **Przewód 3-żyłowy (0,5–2 m)** do połączenia `HEAD ↔ MAIN` — najlepiej cienki kabel mikrofonowy/audio w ekranie (2 żyły + oplot jako masa `GND`), ewentualnie 3 przewody DuPont/goldpin skręcone razem.
+- **2× listwa żeńska goldpin 1×7 (raster 2,54 mm)** — pod moduł Seeed Studio XIAO ESP32-S3 (`U5`), żeby można go było łatwo wypiąć.
+- **2× listwa goldpin 1×3 (raster 2,54 mm)** dla złączy `J1` i `J2` (albo wlutuj przewód bezpośrednio w płytki).
+- *(Opcjonalnie)* **1× listwa goldpin 1×4 (raster 2,54 mm)** dla `J5` (`PPS_NMEA`), jeśli planujesz podłączyć wyjście `1PPS` / `NMEA` np. do Raspberry Pi, serwera NTP lub innego projektu.
+- **Kabel USB-C z transmisją danych** (uwaga: kable dołączane do powerbanków lub słuchawek często mają tylko żyły zasilania i komputer nie wykryje płytki!).
+
+---
+
+## 2. Cztery proste połączenia w domu
+
+Po wyjęciu zmontowanych płytek `HEAD` i `MAIN` z paczki JLCPCB robisz wyłącznie te **4 kroki** (zwykła lutownica kolbowa wystarczy):
+
+| Krok | Co łączysz | Szczegóły |
+| --- | --- | --- |
+| **1** | **Cewka `L1` na płytce `HEAD`** | Przylutuj 2 wyprowadzenia anteny ferrytowej do padów `L1`. Kierunek (biegunowość) cewki **nie ma znaczenia**. Pad `CT1` zostaw pusty. |
+| **2** | **Kabelek 3-żyłowy `HEAD ↔ MAIN`** | Połącz złącze `J1` (na `HEAD`) z `J2` (na `MAIN`) dokładnie **1 do 1**:<br>• **Pin 1** (`+5V_HEAD`) ↔ **Pin 1** (`+5V_HEAD`)<br>• **Pin 2** (sygnał) ↔ **Pin 2** (sygnał)<br>• **Pin 3** (`GND` + ekran kabla) ↔ **Pin 3** (`GND`) |
+| **3** | **Moduł `XIAO ESP32-S3` na `MAIN`** | Wlutuj dwie listwy żeńskie 1×7 w miejsce `U5` na płytce `MAIN` i wepnij moduł **portem USB-C w stronę górnej krawędzi płytki** (zgodnie z nadrukiem `USB-C` na płytce). |
+| **4** | **Kabel USB-C do komputera** | Podłącz USB-C do gniazda w XIAO ESP32-S3 — to jednocześnie zasilanie całego odbiornika i port do programowania oraz podglądu zegara. |
+
+> **Ważne:** Zasilaj układ **wyłącznie** przez gniazdo USB-C na XIAO ESP32-S3. Pin 12 (`3V3_OUT`) na XIAO jest celowo niepodłączony — analogowa część odbiornika ma własny, cichy stabilizator `+3.3VA` (`U4`).
+
+---
+
+## 3. Programowanie ESP32 — 1 kliknięcie w przeglądarce!
+
+Nie musisz instalować Arduino IDE, PlatformIO ani Pythona.
+
+### Metoda zalecana: Web Flasher w przeglądarce (Chrome / Edge / Opera / Brave)
+
+1. Otwórz stronę: **<https://cino893.github.io/TimeReceiver225kHz-ESP32-source/>**
+2. Podłącz **Seeed Studio XIAO ESP32-S3** kablem USB-C do komputera.
+3. Kliknij duży przycisk **„Wgraj firmware (1 klik)”**.
+4. W oknie przeglądarki wybierz port **`USB JTAG/serial debug unit`** (Windows: `COMx`, Linux: `/dev/ttyACMx`, macOS: `/dev/cu.usbmodem...`).
+5. Poczekaj ok. 20 sekund na komunikat o zakończeniu — gotowe!
+
+### Alternatywa z terminala (1 komenda — dla Firefox / Safari / bez przeglądarki)
+
+Jeśli wolisz konsolę, repozytorium ma gotowe skrypty, które same pobierają najnowszy scalony plik `eczas-xiao-esp32s3-merged.bin` z GitHub Releases i wgrywają go pod adres `0x0`:
+
+- **Windows (PowerShell):**
+  ```powershell
+  .\tools\flash.ps1
+  ```
+- **Linux / macOS (Bash):**
+  ```bash
+  ./tools/flash.sh
+  ```
+
+*(Wymaga tylko `esptool`: `pip install esptool`.)*
+
+---
+
+## 4. Strojenie anteny w mieszkaniu krok po kroku
+
+Nadajnik Polskiego Radia Jedynka (**225 kHz**, sygnał czasu **e-CzasPL / PCSK-225**) nadaje z **Solca Kujawskiego** (koło Bydgoszczy) i pokrywa całą Polskę oraz sąsiednie kraje.
+
+1. Na stronie **[Web Flashera](https://cino893.github.io/TimeReceiver225kHz-ESP32-source/)** przewiń do sekcji **„Monitor na żywo i zegar e-Czas 225 kHz”** i kliknij **„Połącz z XIAO (115200)”** (wybierz ten sam port USB).
+2. **Odsuń płytkę `HEAD`** (dzięki kabelkowi 0,5–2 m) z dala od komputera, monitora, zasilaczy laptopowych, ładowarek USB i lamp LED — to główne źródła zakłóceń na falach długich. Najlepiej postawić ją na parapecie lub na końcu biurka.
+3. **Obracaj powoli pręt ferrytowy na płasko.** Antena ferrytowa odbiera najsilniej, gdy **oś pręta jest prostopadła** do kierunku na **Solec Kujawski** (czyli pręt ustawiony „bokiem” do Solca Kujawskiego, a nie końcem w jego stronę).
+4. **Obserwuj pasek `CNR (dB)` w monitorze na żywo:**
+   - `< 10 dB` — zbyt słaby sygnał lub silne zakłócenia (odsuń `HEAD` od elektroniki / obróć o 90°),
+   - `12–18 dB` — odbiór działa (dekoder koherentny potrafi już wyłapać ramki),
+   - **`> 20 dB`** — świetny odbiór, stabilna synchronizacja!
+5. **Sprawdź poziom ADC i trymer `RV1`:**
+   - W monitorze sprawdź kafelek **Poziom ADC (RMS / zakres)**. Zakres `min..max` powinien mieścić się z zapasem między `0` a `4095` (bez ostrzeżenia **PRZESTEROWANIE!**).
+   - Jeśli sygnał się przesterowuje (lub jest bardzo słaby mimo dobrego ustawienia anteny), obróć delikatnie małym śrubokrętem potencjometr **`RV1`** na płytce `MAIN`.
+6. **Obserwuj 4 diody LED na płytce `MAIN` (i w monitorze na ekranie):**
+   - **`D2` biała (`DCD`)** — zapala się, gdy odbiornik wykrył nośną 225 kHz,
+   - **`D1` czerwona (`FRM`)** — mruga co 3 sekundy przy każdej poprawnie odebranej ramce czasu,
+   - **`D3` zielona (`FIX`)** — zapala się na stałe po zsynchronizowaniu zegara z czasem atomowym GUM (zwykle po 2–3 poprawnych ramkach, czyli w **6–12 sekund**),
+   - **`D4` żółta (`1PPS`)** — mruga dokładnie raz na sekundę (impuls 100 ms równo na początku każdej sekundy UTC).
+
+---
+
+## 5. Zamienniki części w polskich sklepach (TME / Botland / Allegro / LCSC)
+
+Zgodnie z zasadą projektu **„dostępność ważniejsza od egzotycznych parametrów”**, wszystkie kluczowe elementy łatwo kupisz również w Polsce (jeśli lutujesz samodzielnie lub wymieniasz pojedynczy element):
+
+| Element | Oznaczenie | LCSC (JLCPCB) | Gdzie kupić w Polsce / popularny zamiennik |
+| --- | --- | --- | --- |
+| **Seeed Studio XIAO ESP32-S3** | `U5` | — (THT w domu) | **Botland**, **Kamami**, **Allegro**, Seeed Studio |
+| **JFET N-ch `MMBFJ310`** (SOT-23) | `Q1` | `C33416` | **TME / Allegro**: `MMBFJ310LT1G`; zamienniki 1:1: `MMBFJ309`, `MMBF4393` |
+| **2× Op-amp `MCP6022-I/SN`** (SOIC-8) | `U1`, `U3` | `C57639` | **TME / Botland / Allegro**: `MCP6022-I/SN`; zamiennik LCSC: `TSV912IDT` (`C1509138`) |
+| **Multiplekser `74HC4053D`** (SOIC-16) | `U2` | `C547012` | **TME / Allegro**: `74HC4053D`, `CD74HC4053M96`, `SN74LV4053ADR` |
+| **LDO 3,3 V `XC6206P332MR`** (SOT-23) | `U4` | `C5446` (**Basic**) | **Allegro / TME**: `XC6206P332MR`; upgrade niskoszumowy 1:1 (ten sam pinout): `MCP1700-3302E/TT` (**TME / Botland**) |
+| **Potencjometr SMD 100 kΩ `TC33X`** | `RV1` | `C719186` | **TME**: `Bourns TC33X-2-104E` |
+| **Kondensatory filtra `10 nF C0G`** (0805) | `C13`, `C14` | `C527201` | **TME**: dowolny MLCC 0805 `10 nF 50 V C0G/NP0` *(ważny dielektryk C0G!)* |
+| **Kondensatory rezonansowe `270 pF` / `47 pF` C0G** | `C1`, `C2` | `C113828` / `C14857` | **TME / Allegro**: MLCC 0805 `C0G/NP0 50 V` (wartości dobrane do `L1`) |
+| **Rezystory 0805 (1%), LED 0805, koralik `FB1`** | różne | wszystkie **Basic** | **TME / Botland / Allegro**: standardowe SMD 0805 (pełna lista w [`ESP32/hardware/README.md`](../ESP32/hardware/README.md)) |
+| **Antena ferrytowa ~1,5 mH** | `L1` | — (THT w domu) | **Allegro / Botland**: cewka z modułu DCF77 (po usunięciu kondensatora 77,5 kHz) lub antena LW ze starego radia |
+
+---
+
+## 6. Najczęstsze problemy (FAQ początkującego)
+
+### Komputer nie widzi portu USB / przeglądarka nie pokazuje XIAO ESP32-S3
+1. **Sprawdź kabel USB-C** — to przyczyna 80% problemów! Użyj kabla do transmisji danych (np. od telefonu), a nie kabla „tylko do ładowania”.
+2. **Wejdź ręcznie w tryb bootloadera:** przytrzymaj malutki przycisk **`B` (BOOT)** na płytce XIAO, wciśnij i puść **`R` (RESET)**, a dopiero potem puść **`B` (BOOT)**. Port `USB JTAG/serial debug unit` pojawi się natychmiast.
+3. Upewnij się, że używasz **Chrome, Edge, Opera lub Brave** (Firefox i Safari nie obsługują Web Serial — użyj wtedy `.\tools\flash.ps1` lub `./tools/flash.sh`).
+
+### Brak sygnału w bloku / niski CNR (< 10 dB)
+1. **Zakłócenia z biurka:** zasilacze impulsowe, monitory LCD/OLED, listwy LED i ładowarki USB potrafią całkowicie zagłuszyć 225 kHz z odległości 30 cm. Odsuń płytkę `HEAD` na pełną długość kabla (1–2 m), najlepiej w pobliże okna.
+2. **Ustawienie anteny:** obracaj pręt powoli o 15–30° co kilka sekund — różnica między maksimum a minimum (tzw. zerem kierunkowym) potrafi przekroczyć 20 dB!
+3. **Przerwa konserwacyjna nadajnika:** bardzo rzadko (zwykle wybrane wtorki w godzinach przedpołudniowych) nadajnik w Solcu Kujawskim ma planowaną przerwę konserwacyjną. Wieczorem i w nocy sygnał fal długich bywa jeszcze mocniejszy.
+4. **Niestrojona cewka `L1`:** jeśli używasz innej cewki niż ~1,5 mH (np. z radia lub modułu DCF77, w którym został fabryczny kondensator 77,5 kHz!), obwód rezonansowy nie trafia w 225 kHz — sprawdź tabelę `L1` vs `C1 + C2` w sekcji 1C.
+
+### Odwrócony kabel `J1 ↔ J2` lub brak reakcji toru analogowego
+- Jeśli pomyliłeś kolejność przewodów w kablu `J1 ↔ J2` (np. zamienione `+5V_HEAD` z `GND`), odłącz USB-C i popraw okablowanie.
+- Szybki test multimetrem (z podłączonym USB-C, bez płytki `HEAD`):
+  - na wyjściu stabilizatora `U4` (pin 2) powinno być **`+3,30 V`**,
+  - w punkcie `/VREF` (np. na `TP1` lub `C23`) powinno być **`+1,65 V`**.
+
+### Jak sprawdzić, czy samo XIAO działa, zanim jeszcze przyjdą płytki PCB?
+1. Podłącz **goły moduł Seeed Studio XIAO ESP32-S3** kablem USB-C do komputera.
+2. Wgraj firmware na **[stronie Web Flashera](https://cino893.github.io/TimeReceiver225kHz-ESP32-source/)** i kliknij **„Połącz z XIAO (115200)”**.
+3. W oknie terminala u dołu strony po ~2 sekundach zobaczysz poprawne komunikaty startowe (`eczas: LO conf=...`, `ADC1 ch0 GPIO1 40 kHz frame 400`, `EVT,adc fs 40000.x Hz`) oraz cykliczne linie `STS,...` co 1 sekundę.
+4. Możesz też kliknąć przycisk **„Tryb Demo (symulacja)”**, żeby zobaczyć, jak wygląda żywy zegar atomowy i wskaźnik strojenia anteny podczas odbioru.
+
+---
+
+## Co dalej?
+
+- **Pełna dokumentacja sprzętu, schematy i BOM:** [`ESP32/hardware/README.md`](../ESP32/hardware/README.md)
+- **Opis firmware, pinoutu i logów diagnostycznych:** [`ESP32/firmware/README.md`](../ESP32/firmware/README.md)
+- **Indeks dokumentacji i oficjalne specyfikacje PDF (GUM / PCSK-225):** [`doc/README.md`](README.md)

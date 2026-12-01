@@ -1,65 +1,102 @@
-# e-CzasPL receiver on Seeed Studio XIAO ESP32-S3
+# Odbiornik czasu atomowego e-CzasPL (225 kHz) na Seeed Studio XIAO ESP32-S3
 
 [![CI](https://github.com/cino893/TimeReceiver225kHz-ESP32-source/actions/workflows/ci.yml/badge.svg)](https://github.com/cino893/TimeReceiver225kHz-ESP32-source/actions/workflows/ci.yml)
+[![Web Flasher](https://img.shields.io/badge/Web%20Flasher-Wgraj%201%20klikiem-2563eb?logo=espressif&logoColor=white)](https://cino893.github.io/TimeReceiver225kHz-ESP32-source/)
+[![Latest Release](https://img.shields.io/github/v/release/cino893/TimeReceiver225kHz-ESP32-source?label=Wydanie&color=16a34a)](https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest)
 
-Host-tested receiver, decoder, and Rev 2.0 KiCad 10 two-board hardware design for the Polish long-wave time service (PCSK-225, 225 kHz, Solec Kujawski). Targets a **Seeed Studio XIAO ESP32-S3** on a 2-layer PCB paired with a remote 225 kHz ferrite antenna head. Produces 1PPS (100 ms high) and NMEA `$GPRMC` UTC output, plus `STS` / `FRM` / `EVT` diagnostics over native USB-Serial/JTAG.
+Otwarty odbiornik, dekoder DSP i kompletny dwupłytkowy projekt sprzętu **Rev 2.1 (KiCad 10 + gotowe PCBA JLCPCB)** dla polskiego systemu dystrybucji czasu urzędowego **e-CzasPL (PCSK-225, 225 kHz, Solec Kujawski)** na mikrokontrolerze **Seeed Studio XIAO ESP32-S3**. Generuje impuls **1PPS** (100 ms HIGH), ramki **NMEA `$GPRMC`** (UTC) oraz diagnostykę na żywo (`STS` / `FRM` / `EVT`) przez natywny port USB-C.
 
-Full technical documentation lives in [`ESP32/README.md`](ESP32/README.md), [`ESP32/firmware/README.md`](ESP32/firmware/README.md), [`ESP32/hardware/README.md`](ESP32/hardware/README.md), and [`ESP32/NOTES.md`](ESP32/NOTES.md).
+---
 
-## Repository layout
+## Szybki start dla początkujących
 
-| Path | Contents |
+- **Wgraj firmware 1 kliknięciem (Web Flasher + Monitor zegara na żywo):**
+  **<https://cino893.github.io/TimeReceiver225kHz-ESP32-source/>** *(Chrome / Edge / Opera / Brave — zero instalacji!)*
+- **Pobierz gotowe paczki JLCPCB PCBA i firmware `.bin` (GitHub Releases):**
+  **<https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest>**
+- **Poradnik „Start w 10 minut” krok po kroku (zakupy, JLCPCB, antena bez nawijania, strojenie, FAQ):**
+  👉 **[`doc/START.md`](doc/START.md)**
+
+---
+
+## Podgląd sprzętu Rev 2.1 (`HEAD` + `MAIN`)
+
+| Płytka antenowa `HEAD` (`45 × 28 mm`) | Płytka główna `MAIN` (`94 × 56 mm`) |
 | --- | --- |
-| [`ESP32/core/`](ESP32/core/) | Portable C11 DSP & frame codec (CRC-8, RS(15,9), scramble, streaming demodulator). No ESP-IDF/FreeRTOS headers. |
-| [`ESP32/app/`](ESP32/app/) | FIX state machine, 2 h timekeeper, leap-second handling & retirement, 1PPS scheduler, NMEA `$GPRMC`, diagnostics, LED logic. |
-| [`ESP32/host/`](ESP32/host/) | Signal synthesizer, WAV I/O, simulated HAL, and the `eczas-host` CLI (`synth`, `decode`, `selftest`, `board`). |
-| [`ESP32/firmware/`](ESP32/firmware/) | Seeed Studio XIAO ESP32-S3 (`seeed_xiao_esp32s3`) ESP-IDF 5.5.3 HAL on PlatformIO `espressif32@6.13.0` (`adc_continuous`, LEDC LO, GPTimer 1PPS, dedicated `UART_NUM_1` NMEA, native USB-Serial/JTAG console). |
-| [`ESP32/hardware/`](ESP32/hardware/) | Rev 2.0 KiCad 10 two-board projects (`head/` 45×28 mm + `main/` 94×56 mm 2-layer PCBs, ready-to-order Gerbers, BOMs, PDFs, preview PNGs, custom `lib/`), Python generators (`gen_schematics.py`, `gen_pcbs.py`), and stdlib verifier (`verify_hardware.py`). |
-| [`ESP32/tests/`](ESP32/tests/) | 26 CTests covering core codec/RS/CRC/demod/edge cases, host synth/WAV, app/timekeeper/NMEA, header-only firmware math/LO checks, and CLI PTY integration. |
-| [`ESP32/tools/`](ESP32/tools/) | `ci_host.sh` (full host build & test runner) and `fetch_samples.sh` (downloads pinned on-air 225 kHz WAV recordings). |
-| [`doc/`](doc/) | Design analysis/plan (`doc/esp32-analiza-i-plan.md`), task queue (`doc/esp32-kolejka.md`), and reference PCSK-225 / e-CzasPL PDFs. |
+| ![Płytka HEAD top](ESP32/hardware/head/eczas_head_top.png) | ![Płytka MAIN top](ESP32/hardware/main/eczas_main_top.png) |
+| Antena ferrytowa `L1` (~1,5 mH) + obwód LC 225 kHz + wtórnik JFET `MMBFJ310` (**9 SMD JLCPCB**, strefa `NO GND` pod cewką) | Wzmacniacz RF `MCP6022` + mieszacz `74HC4053D` + filtr 1 kHz MFB + LDO `+3.3VA` + 4 diody LED + **Seeed Studio XIAO ESP32-S3** (**47 SMD JLCPCB**) |
 
-## Quickstart
+### Najważniejsze cechy architektury
+- **Seeed Studio XIAO ESP32-S3** (`seeed_xiao_esp32s3`, ESP-IDF 5.5.3 / PlatformIO `espressif32@6.13.0`) — Wi-Fi i Bluetooth skompilowane poza obrazem (cisza radiowa na 225 kHz), ADC DMA 40 kS/s (`D0`/`GPIO1`), heterodyna LEDC 225,989 kHz (`D10`/`GPIO9`), sprzętowy 1PPS GPTimer (`D8`/`GPIO7`), dedykowany UART NMEA (`D6`/`GPIO43`), diagnostyka przez natywny USB-Serial/JTAG.
+- **KiCad 10 Rev 2.1 z wynikiem `0/0 ERC` i `0/0 DRC`** na obu płytkach, automatycznie sprawdzany w CI skryptem [`ESP32/hardware/verify_hardware.py`](ESP32/hardware/verify_hardware.py).
+- **26 z 33 pozycji BOM to części JLCPCB Basic** (jednostronny montaż SMD `Top` — **zero lutowania SMD w domu**, tylko 4 proste połączenia THT!).
+- **Czysty, przenośny kod C11 (`core/` + `app/`)** — dekoder koherentny i różnicowy, CRC-8, Reed-Solomon RS(15,9), 2-godzinny holdover, obsługa sekund przestępnych i 26 testów automatycznych (w tym testy na prawdziwych nagraniach radiowych 225 kHz).
 
-### Host build, tests, and selftest
+---
 
+## Struktura repozytorium
+
+| Ścieżka | Zawartość |
+| --- | --- |
+| [`doc/`](doc/) | Poradnik dla początkujących ([`doc/START.md`](doc/START.md)), spis dokumentacji ([`doc/README.md`](doc/README.md)) oraz 4 oficjalne specyfikacje PDF w [`doc/spec/`](doc/spec/). |
+| [`site/`](site/) | Statyczna strona **GitHub Pages**: Web Flasher 1 kliknięciem (ESP Web Tools) + Monitor na żywo (Web Serial), zegar atomowy PL/UTC, wskaźnik strojenia anteny `CNR (dB)` i eksperymentalny filtr Web Audio. |
+| [`tools/`](tools/) | Skrypty 1-komendowego wgrywania firmware z terminala ([`flash.ps1`](tools/flash.ps1) dla Windows, [`flash.sh`](tools/flash.sh) dla Linux/macOS) oraz testy parsera webowego ([`test_web_parser.mjs`](tools/test_web_parser.mjs)). |
+| [`ESP32/core/`](ESP32/core/) | Przenośna biblioteka DSP C11 (CRC-8, RS(15,9), scrambling, demodulator strumieniowy) — bez zależności od ESP-IDF/FreeRTOS. |
+| [`ESP32/app/`](ESP32/app/) | Maszyna stanów FIX, zegar z 2 h holdoverem, sekundy przestępne, harmonogram 1PPS, NMEA `$GPRMC`, logi `STS`/`FRM`/`EVT` i sterowanie LED. |
+| [`ESP32/host/`](ESP32/host/) | Syntezator sygnału 225 kHz, obsługa WAV, symulowany HAL i narzędzie CLI `eczas-host` (`synth`, `decode`, `selftest`, `board`). |
+| [`ESP32/firmware/`](ESP32/firmware/) | Firmware ESP-IDF 5.5.3 dla **Seeed Studio XIAO ESP32-S3** ([`ESP32/firmware/README.md`](ESP32/firmware/README.md)) oraz skrypt scalający obraz pod adres `0x0` ([`merge_bin.py`](ESP32/firmware/scripts/merge_bin.py)). |
+| [`ESP32/hardware/`](ESP32/hardware/) | Kompletny projekt KiCad 10 **Rev 2.1** ([`ESP32/hardware/README.md`](ESP32/hardware/README.md)): `head/` i `main/`, gotowe pakiety `jlcpcb/`, Gerbery, BOM, CPL, PDF, podglądy PNG oraz weryfikator [`verify_hardware.py`](ESP32/hardware/verify_hardware.py). |
+| [`ESP32/tests/`](ESP32/tests/) | 26 testów CTest (kodek, RS, CRC, demodulator, aplikacja, matematyka HAL i testy integracyjne PTY). |
+| [`ESP32/tools/`](ESP32/tools/) | Skrypt pełnych testów hosta (`ci_host.sh`) oraz pobieranie referencyjnych nagrań radiowych 225 kHz (`fetch_samples.sh`). |
+
+---
+
+## Dla programistów (budowanie i testy lokalne)
+
+### 1. Testy hosta C11 (Clang, GCC, ASan/UBSan, 26 CTests + selftest)
 ```sh
-./ESP32/tools/fetch_samples.sh   # optional: enables on-air WAV tests (demod_real_wav, S15)
-./ESP32/tools/ci_host.sh         # header guard, Clang -Werror, GCC Release + ASan/UBSan (26 CTests), selftest --quick
+./ESP32/tools/fetch_samples.sh   # opcjonalnie: włącza testy na realnych nagraniach 225 kHz (demod_real_wav, S15)
+./ESP32/tools/ci_host.sh         # pełna weryfikacja: Clang -Werror, GCC Release + ASan/UBSan, selftest --quick
 ```
 
-### Firmware (PlatformIO / ESP-IDF 5.5.3)
-
+### 2. Kompilacja firmware (PlatformIO / ESP-IDF 5.5.3) i scalenie pliku `.bin`
 ```sh
 cd ESP32/firmware
 pio run -e seeed_xiao_esp32s3
+python3 scripts/merge_bin.py     # tworzy pojedynczy plik eczas-xiao-esp32s3-merged.bin (offset 0x0)
 pio run -e seeed_xiao_esp32s3 -t upload
 pio device monitor -e seeed_xiao_esp32s3
 ```
 
-### Hardware verification
-
+### 3. Weryfikacja sprzętu i parsera Web Monitora
 ```sh
-python3 ESP32/hardware/verify_hardware.py   # KiCad 10 HEAD+MAIN schematics, netlists, BOMs, 2-layer PCBs, Gerbers & HAL parity (stdlib only)
+python3 ESP32/hardware/verify_hardware.py   # KiCad 10 HEAD+MAIN, pakiety JLCPCB i zgodność pinów z hal_esp32.c
+node --test tools/test_web_parser.mjs       # testy jednostkowe parsera linii STS/FRM/EVT w site/parser.js
 ```
 
-## CI & verification matrix
+---
 
-GitHub Actions (`.github/workflows/ci.yml`) runs three jobs on every push and pull request:
+## CI/CD i automatyzacja (GitHub Actions)
 
-| Job | Checks |
+| Workflow | Zadanie |
 | --- | --- |
-| `host-ci` | `shellcheck` (`ESP32/tools/*.sh`, `ESP32/tests/*.sh`), `cppcheck` (`--enable=warning,performance,portability --std=c11 --error-exitcode=1`), forbidden-header guard (`core/` + `app/`), Clang Release `-Werror`, GCC Release + ASan/UBSan running all 26 CTests (including on-air WAVs), and `eczas-host selftest --quick` (S1–S15). |
-| `firmware-esp32` | Full PlatformIO (`espressif32@6.13.0` / ESP-IDF 5.5.3, Wi-Fi & Bluetooth compiled out) firmware build for `seeed_xiao_esp32s3`. |
-| `hardware-check` | `verify_hardware.py` (KiCad 10 `head/` + `main/` schematics, netlists, BOMs, 2-layer PCBs, Gerbers, and XIAO ESP32-S3 firmware HAL pinout parity). |
+| [**`ci.yml`**](.github/workflows/ci.yml) | Trzy równoległe zadania przy każdym push/PR: `host-ci` (`shellcheck`, `cppcheck`, JS + `test_web_parser.mjs`, Clang `-Werror`, GCC Release + ASan/UBSan, 26 CTests, `selftest --quick`), `firmware-esp32` (pełny build PlatformIO + `merge_bin.py`) oraz `hardware-check` (`verify_hardware.py`). |
+| [**`pages.yml`**](.github/workflows/pages.yml) | Buduje firmware XIAO ESP32-S3, generuje `manifest.json` i publikuje Web Flasher + Monitor na żywo na **GitHub Pages**. |
+| [**`release.yml`**](.github/workflows/release.yml) | Na każdy tag `v*` weryfikuje sprzęt, buduje firmware, pakuje gotowe archiwa JLCPCB PCBA (`eczas-head-jlcpcb-pcba.zip`, `eczas-main-jlcpcb-pcba.zip`), Gerbery, `eczas-xiao-esp32s3-merged.bin` i `SHA256SUMS.txt` w **GitHub Releases**. |
 
-## Design notes & reference documents
+---
 
-The design notes are [`doc/esp32-analiza-i-plan.md`](doc/esp32-analiza-i-plan.md). Schematic and 2-layer PCB previews, without needing KiCad, are embedded in [`ESP32/hardware/README.md`](ESP32/hardware/README.md).
+## Dokumentacja i oficjalne specyfikacje
 
-The frame and modulation documents this design was checked against stay in `doc/`:
+Pełny spis dokumentacji znajduje się w **[`doc/README.md`](doc/README.md)**, a wszystkie 4 oficjalne dokumenty PDF (GUM / PCSK-225, wersje PL i EN) w katalogu **[`doc/spec/`](doc/spec/)**.
 
-- `doc/PCSK-225 - Distribution of official time on long waves.pdf`
-- `doc/e-CzasPL-Opis-ramki-czasu-e-Czas-Radio.pdf`
-- `doc/Simple Time Receiver for PCSK-225.pdf`
-- `doc/e-CzasPL-Opis-projektu-przykladowego-modulu-odbiorczego-e-Czas-Radio.pdf`
+---
+
+## English summary
+
+Open-source **e-CzasPL 225 kHz** (PCSK-225, Solec Kujawski, Poland) long-wave atomic time receiver for **Seeed Studio XIAO ESP32-S3** with a **Rev 2.1 KiCad 10** two-board hardware design (`HEAD` 45×28 mm ferrite front-end + `MAIN` 94×56 mm RF/IF & MCU board, `0/0 ERC` & `0/0 DRC`, 26/33 JLCPCB Basic parts for turnkey single-sided PCBA). Outputs **1PPS** (100 ms high), **NMEA `$GPRMC`** (UTC), and live `STS`/`FRM`/`EVT` diagnostics over native USB-Serial/JTAG.
+
+- **1-Click Browser Web Flasher & Live Monitor (PL/EN):** <https://cino893.github.io/TimeReceiver225kHz-ESP32-source/>
+- **Prebuilt Firmware & Turnkey JLCPCB PCBA Bundles:** <https://github.com/cino893/TimeReceiver225kHz-ESP32-source/releases/latest>
+- **Technical DSP / Host Docs (English):** [`ESP32/README.md`](ESP32/README.md) · **Beginner Quickstart (Polish):** [`doc/START.md`](doc/START.md) · **Reference Protocol PDFs:** [`doc/spec/`](doc/spec/)
+
