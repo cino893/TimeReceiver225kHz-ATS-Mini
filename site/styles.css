@@ -228,6 +228,11 @@ code {
   color: #bae6fd;
 }
 
+.btn-accent-outline {
+  border-color: var(--accent);
+  color: #bae6fd;
+}
+
 .btn-ghost {
   background: transparent;
   color: var(--muted);
