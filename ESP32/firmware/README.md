@@ -2,7 +2,7 @@
 
 Firmware w środowisku PlatformIO `framework = espidf` (czysty ESP-IDF 5.5.3, bez Arduino) wspierający **dwa cele sprzętowe** z tej samej bazy kodu DSP (`ESP32/core/` + `ESP32/app/`):
 
-1. **`[env:ats_mini_esp32s3]` (⭐ cel główny, polecany):** kieszonkowe radio **ATS-Mini V4** (`ESP32-S3-WROOM-1`, `SI4732-A10` po I2C, ekran 8-bit i80 `320×170` z auto-detekcją `ST7789`/`GC9307`, enkoder `IO1/IO2/IO21`, bateria `IO4`, `40 kS/s` DMA na `Pin 19 = IO11 / ADC2_CH0`, opcjonalny lokalny patch SSB w NVS). Zobacz **[`doc/ATS_MINI.md`](../../doc/ATS_MINI.md)**.
+1. **`[env:ats_mini_esp32s3]` (⭐ cel główny, polecany):** kieszonkowe radio **ATS-Mini V4** (`ESP32-S3-WROOM-1`, `SI4732-A10` po I2C, ekran 8-bit i80 `320×170` z auto-detekcją `ST7789`/`GC9307`, enkoder `IO1/IO2/IO21`, bateria `IO4`, `40 kS/s` DMA na `Pin 19 = IO11 / ADC2_CH0`, wymagany do zegara lokalny patch SSB w NVS). Zobacz **[`doc/ATS_MINI.md`](../../doc/ATS_MINI.md)**.
 2. **`[env:seeed_xiao_esp32s3]` (cel DIY / stacjonarny):** moduł **Seeed Studio XIAO ESP32-S3** (płytki **Rev 2.2 KiCad 10** `HEAD` + `MAIN`: `ADC1_CH0 / GPIO1`, heterodyna LO LEDC, wyjście audio PWM `D2/GPIO3`, sprzętowy 1PPS GPTimer, dedykowany `UART_NUM_1` NMEA, 4 LED). Zobacz **[`doc/START.md`](../../doc/START.md)**.
 
 > **Chcesz po prostu wgrać firmware bez kompilowania?**
@@ -32,7 +32,7 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
 
 - **Moduły specyficzne dla ATS-Mini V4 (`BOARD_ATS_MINI_V4=1`):**
   - `si4732_proto.{h,c}`, `ats_mini_font.{h,c}`, `ats_mini_ui.{h,c}` oraz `ats_mini_render.c` — czysty kod C bez zależności od ESP-IDF (w 100% testowany na hoście w `test_ats_mini.c` z ASan/UBSan, Clang `-Werror` i `cppcheck`): kodowanie komend `SI4732-A10`, parser `AM_RSQ_STATUS`, walidator `CRC-32` patcha SSB, wbudowana polska czcionka UTF-8 we Flash `.rodata` (pełne znaki `ĄĆĘŁŃÓŚŹŻąćęłńóśźż`), maszyna stanów enkodera dla 4 ekranów + dedykowanej **`Zakładki e-CzasPL`** z graficznymi checkboxami (`Serwer HTTP + Wi-Fi`, `DNR`, `Audio USB`, `Głośnik`), krzywa LiPo i renderer paskowy RGB565 `320×170`.
-  - `ats_mini_si4732.{h,c}` — sterownik I2C dla `SI4732-A10` (`0x11` z fallbackiem `0x63`), strojenie 225 kHz AM / 224 kHz USB SSB z BFO oraz bezpieczny zapis/odczyt opcjonalnego lokalnego patcha SSB w NVS (`ssb_patch`, bez żadnych zastrzeżonych binariów w repozytorium).
+  - `ats_mini_si4732.{h,c}` — sterownik I2C dla `SI4732-A10` (`0x11` z fallbackiem `0x63`), strojenie 225 kHz AM / 224 kHz USB SSB z BFO oraz bezpieczny zapis/odczyt wymaganego do zegara lokalnego patcha SSB w NVS (`ssb_patch`, bez żadnych zastrzeżonych binariów w repozytorium).
   - `ats_mini_lcd.{h,c}` — sterownik 8-bit i80 `esp_lcd_panel_io_i80` z automatycznym rozpoznawaniem panelu przez `RDDID (0x04)` (`GC9307`, `ST7789-HG`, `ST7789V`), podświetleniem PWM LEDC (`GPIO38`) i niskim zużyciem RAM dzięki renderowaniu w paskach `320×17` (zero wymagań PSRAM).
   - `ats_mini_board.{h,c}` — inicjalizacja zasilania (`GPIO15`), obsługa enkodera (`IO1/IO2/IO21`), pomiar baterii (`adc_oneshot` na `GPIO4 / ADC1_CH3`), odświeżanie LCD na Core 0 oraz koordynacja `ADC2_CH0` (`GPIO11`) z opcjonalnym Wi-Fi (`WIFI ON` czysto wstrzymuje `ADC2`, a `WIFI OFF` wznawia `40 kS/s` DMA). Czysto-C planista `ats_sync_sched_*` (testowany na hoście i w parytecie C-vs-JS) co godzinę o `xx:57:00` na maks. 180 s wstrzymuje Wi-Fi + HTTP/NTP, wznawia `ADC2 (IO11)` i przywraca Wi-Fi po nowej zweryfikowanej ramce e-CzasPL lub o `xx:00:00`.
 

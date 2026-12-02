@@ -39,10 +39,11 @@ const I18N = {
     flash_title: 'Zegar atomowy e‑CzasPL w 1 klik',
     hero_lead_ats: 'Zamień kieszonkowe radio ATS-Mini V4 w zegar synchronizowany sygnałem 225 kHz z Solca Kujawskiego — Jedynka AM działa od razu.',
     hero_lead_xiao: 'Wgraj firmware na stacjonarny odbiornik XIAO ESP32-S3 z wyjściem 1PPS, NMEA i 4 diodami statusu.',
-    flash_step1_ats: 'Podłącz <strong>ATS-Mini V4</strong> przez USB-C',
+    flash_step1_ats: 'Podłącz <strong>ATS-Mini V4</strong> i wgraj firmware',
     flash_step1_xiao: 'Podłącz <strong>XIAO</strong> przez USB-C',
-    flash_step2: 'Wybierz port <code>USB JTAG/serial</code>',
-    flash_step3_ats: '<strong>Gotowe</strong> — zegar na ekranie LCD',
+    flash_step2_ats: 'Wgraj <strong>Patch SSB</strong> poniżej (wymagany!)',
+    flash_step2_xiao: 'Wybierz port <code>USB JTAG/serial</code>',
+    flash_step3_ats: '<strong>Gotowe</strong> — zegar e-CzasPL działa',
     flash_step3_xiao: '<strong>Gotowe</strong> — otwórz Monitor USB',
     flash_btn: 'Wgraj firmware (1 klik)',
     flash_unsupported: 'Twoja przeglądarka nie obsługuje Web Serial (użyj Chrome, Edge, Opera lub Brave albo skryptu CLI poniżej).',
@@ -110,7 +111,7 @@ const I18N = {
     met_fif: 'IF (cel 988,70 Hz)',
     met_adc: 'ADC RMS (min..max)',
     met_last_frm: 'Ostatnia ramka',
-    tab_ats: '📻 ATS-Mini & Patch SSB',
+    tab_ats: '📻 ATS-Mini V4',
     tab_audio: '🎧 Audio & Odszumianie',
     tab_wifi: '📶 Wi-Fi & Serwer NTP',
     tab_diag: '🛠️ Diagnostyka (LED & Konsola)',
@@ -126,30 +127,33 @@ const I18N = {
     ats_btn_eczas: 'e-CzasPL 224 kHz USB',
     ats_btn_lw: 'Fale długie (LW)',
     ats_btn_spk: 'Głośnik',
-    ats_patch_title: 'Patch SSB SI4732 w 3 krokach (plik lokalny)',
-    ats_patch_hint: 'Połącz ATS-Mini V4 przez USB, aby wgrać patch. Plik jest przetwarzany wyłącznie w Twojej przeglądarce (nic nie jest pobierane ani hostowane).',
+    ats_patch_title: 'Patch SSB SI4732',
+    ats_patch_required_badge: 'Wymagany do zegara',
+    ats_patch_required_desc: '<strong>Bardzo ważne:</strong> bez tego patcha <strong>nie działa funkcja zegara e-CzasPL (225 kHz)</strong> — radio odbiera wtedy tylko zwykłe AM (Jedynka 225 kHz).',
+    ats_patch_dl_btn: '↓ Pobierz patch_full.h',
+    ats_patch_hint: 'Połącz ATS-Mini V4 przez USB, aby wgrać <code>patch_full.h</code>. Plik jest przetwarzany wyłącznie lokalnie w Twojej przeglądarce.',
     ats_patch_upload: 'Wybierz plik (.h / .bin)',
     ats_patch_clear: 'Usuń patch z NVS',
-    ats_patch_optional: 'Jedynka 225 kHz AM działa bez patcha — patch włącza dekoder e-CzasPL (224 kHz USB).',
-    ats_patch_s1_t: 'Zdobądź nieskompresowany plik',
-    ats_patch_s1_d: 'Potrzebny jest <code>patch_init.h</code> lub <code>patch_full.h</code> (tablica <code>ssb_patch_content[]</code>, ~8,7 KB lub ~15,9 KB) albo surowy <code>.bin</code> (bloki 8 B od <code>0x15</code>/<code>0x16</code>) — <strong>NIE</strong> <code>patch_ssb_compressed.h</code>.',
-    ats_patch_s1_src: 'Jeśli masz już źródła SI4735 / ATS-Mini, plik zwykle leży w ich lokalnym folderze <code>patch/</code> lub <code>src/</code>. Otwarte projekty: <a href="https://github.com/pu2clr/SI4735" target="_blank" rel="noopener">github.com/pu2clr/SI4735</a> (na GitHubie naciśnij <kbd>t</kbd>, wpisz <code>patch_init.h</code> i pobierz plik przyciskiem <strong>Raw</strong>) oraz <a href="https://github.com/esp32-si4732/ats-mini" target="_blank" rel="noopener">github.com/esp32-si4732/ats-mini</a>.',
-    ats_patch_s2_t: 'Połącz ATS-Mini i upuść plik',
-    ats_patch_s2_d: 'Podłącz radio przez USB-C (domyślny tryb USB <strong>Monitor</strong>), kliknij „Połącz przez USB” u góry, a potem przeciągnij plik na pole poniżej (lub kliknij, aby wybrać).',
-    ats_patch_s3_t: 'Gotowe — tryb Czas (NMEA)',
-    ats_patch_s3_d: 'Firmware sprawdza CRC, zapisuje patch w NVS, włącza e-CzasPL 225 i <strong>sam przełącza się w Plug &amp; Play Czas (NMEA 0183)</strong>. Web Serial nie jest już potrzebny.',
-    ats_patch_drop: 'Przeciągnij tutaj patch_init.h / patch_full.h / .bin',
-    ats_patch_drop_sub: 'lub kliknij, aby wybrać plik z dysku',
-    ats_patch_drop_off: 'Najpierw kliknij „Połącz przez USB” (tryb USB Monitor)',
-    ats_patch_err_html: 'Wygląda na zapisaną stronę HTML z GitHuba! Kliknij na GitHubie przycisk <strong>Raw</strong> / pobierz surowy plik <code>patch_init.h</code>.',
-    ats_patch_err_compressed: 'Wygląda na wersję skompresowaną (np. <code>patch_ssb_compressed.h</code>) lub zły plik. Użyj nieskompresowanego <code>patch_init.h</code> lub <code>patch_full.h</code> (~8,7 KB lub ~15,9 KB).',
-    ats_patch_err_empty: 'Plik jest pusty — wybierz <code>patch_init.h</code>, <code>patch_full.h</code> lub surowy <code>.bin</code>.',
-    ats_patch_err_too_large: 'Plik jest za duży (ponad 16 KB danych patcha). Użyj <code>patch_init.h</code> lub <code>patch_full.h</code>.',
+    ats_patch_s1_t: 'Pobierz <code>patch_full.h</code>',
+    ats_patch_s1_d: 'Otwórz link i zapisz plik (<code>Ctrl+S</code> jako <code>patch_full.h</code>).',
+    ats_patch_s2_t: 'Połącz radio przez USB',
+    ats_patch_s2_d: 'Po wgraniu firmware kliknij poniżej i wybierz port radia.',
+    ats_patch_s3_t: 'Upuść plik — gotowe',
+    ats_patch_s3_d: 'Przeciągnij <code>patch_full.h</code> poniżej. Radio zapisze patch w pamięci i uruchomi zegar.',
+    ats_patch_drop: 'Przeciągnij tutaj patch_full.h',
+    ats_patch_drop_sub: 'lub kliknij, aby wybrać plik z dysku (.h / .bin)',
+    ats_patch_drop_off: 'Najpierw kliknij „Połącz przez USB” w kroku 2 powyżej.',
+    ats_patch_err_html: 'Wygląda na zapisaną stronę HTML! Pobierz plik bezpośrednio z linku <strong>↓ Pobierz patch_full.h</strong> powyżej (<code>Ctrl+S</code>).',
+    ats_patch_err_compressed: 'Wygląda na wersję skompresowaną lub zły plik. Użyj pliku <code>patch_full.h</code> z linku powyżej.',
+    ats_patch_err_empty: 'Plik jest pusty — wybierz pobrany plik <code>patch_full.h</code> (lub <code>.bin</code>).',
+    ats_patch_err_too_large: 'Plik jest za duży (ponad 16 KB danych patcha). Użyj <code>patch_full.h</code> z linku powyżej.',
     ats_patch_sending: 'Wysyłanie patcha SSB ({len} B, CRC {crc})… {pct}%',
     ats_patch_sent: 'Wysłano patch SSB ({len} B, CRC {crc}) — czekam na potwierdzenie zapisu w NVS…',
     ats_patch_saved: '✅ Patch SSB zapisany w NVS i aktywny (e-CzasPL 225 kHz).',
     ats_patch_auto_time: '✅ Patch SSB zapisany w NVS! ATS-Mini V4 uruchamia się ponownie w trybie Plug &amp; Play <strong>Czas (NMEA 0183)</strong> (USB 303A:4002) — Web Serial nie jest już potrzebny. Tryb USB możesz w każdej chwili zmienić z powrotem na <strong>Monitor</strong>, <strong>Radio</strong> lub <strong>Radio + Czas</strong> w menu LCD ATS-Mini („Tryb USB”) albo komendą <code>USB MODE ...</code>.',
-    ats_patch_err_fw: 'Radio odrzuciło patch ({why}). Sprawdź, czy to nieskompresowany <code>patch_init.h</code> / <code>patch_full.h</code>.',
+    ats_patch_err_fw: 'Radio odrzuciło patch ({why}). Użyj pliku <code>patch_full.h</code> z linku powyżej.',
+    ats_patch_moved_note: 'Patch SSB SI4732 (wymagany do działania zegara e-CzasPL) wgrywasz bezpośrednio w zakładce <strong>⚡ Wgrywanie</strong>.',
+    ats_goto_flash_patch: '⚡ Wgraj Patch SSB →',
     tab_usb: '🔌 Tryb USB (Plug & Play)',
     usb_title: 'Tryb USB (Plug & Play Linux + Windows)',
     usb_eyebrow: 'ESP32-S3 USB-OTG • TinyUSB • bez sterowników',
@@ -169,7 +173,7 @@ const I18N = {
     usb_boot_sent: '⚙️ Radio wchodzi w tryb BOOT (ROM). Otwórz zakładkę „Wgrywanie” i wybierz port „USB JTAG/serial debug unit” (303A:1001).',
     usb_reboot_disconnected: 'Urządzenie USB uruchamia się ponownie (zmiana trybu) — to normalne. Połącz ponownie, gdy pojawi się nowy port.',
     usb_pill_unknown: 'USB: —',
-    show_ats_patch: '📼 Patch SSB w 3 krokach (przeciągnij plik) →',
+    show_ats_patch: '⚠️ Patch SSB — wymagany do zegara ↓',
     flash_boot_note: 'Radio ma już firmware v2.2+? Najpierw wejdź w <strong>Tryb BOOT</strong> (ATS-Mini: MENU PROJEKTU → „Tryb wgrywania (BOOT)”, albo Monitor USB → 🔌 Tryb USB → ⚙️ Tryb BOOT), potem kliknij „Wgraj” i wybierz port <code>USB JTAG/serial debug unit</code>.',
     audio_title: 'Polskie Radio Jedynka AM — odsłuch i odszumianie',
     audio_eyebrow: 'Zegar 225 kHz + Jedynka AM jednocześnie (Rev 2.2)',
@@ -252,10 +256,11 @@ const I18N = {
     flash_title: 'e‑CzasPL atomic clock in 1 click',
     hero_lead_ats: 'Turn the ATS-Mini V4 pocket radio into a clock disciplined by the 225 kHz signal from Solec Kujawski — Jedynka AM works out of the box.',
     hero_lead_xiao: 'Flash the stationary XIAO ESP32-S3 receiver with 1PPS, NMEA output and 4 status LEDs.',
-    flash_step1_ats: 'Plug in <strong>ATS-Mini V4</strong> via USB-C',
+    flash_step1_ats: 'Connect <strong>ATS-Mini V4</strong> &amp; flash firmware',
     flash_step1_xiao: 'Plug in <strong>XIAO</strong> via USB-C',
-    flash_step2: 'Pick the <code>USB JTAG/serial</code> port',
-    flash_step3_ats: '<strong>Done</strong> — clock on the LCD',
+    flash_step2_ats: 'Upload <strong>SSB Patch</strong> below (required!)',
+    flash_step2_xiao: 'Pick the <code>USB JTAG/serial</code> port',
+    flash_step3_ats: '<strong>Done</strong> — e-CzasPL clock works',
     flash_step3_xiao: '<strong>Done</strong> — open USB Monitor',
     flash_btn: 'Flash firmware (1 click)',
     flash_unsupported: 'Your browser does not support Web Serial (use Chrome, Edge, Opera, or Brave, or the CLI scripts below).',
@@ -323,7 +328,7 @@ const I18N = {
     met_fif: 'IF (target 988.70 Hz)',
     met_adc: 'ADC RMS (min..max)',
     met_last_frm: 'Last frame',
-    tab_ats: '📻 ATS-Mini & SSB Patch',
+    tab_ats: '📻 ATS-Mini V4',
     tab_audio: '🎧 Audio & Denoising',
     tab_wifi: '📶 Wi-Fi & NTP Server',
     tab_diag: '🛠️ Diagnostics (LEDs & Console)',
@@ -339,30 +344,33 @@ const I18N = {
     ats_btn_eczas: 'e-CzasPL 224 kHz USB',
     ats_btn_lw: 'Long Wave (LW)',
     ats_btn_spk: 'Speaker',
-    ats_patch_title: 'SI4732 SSB patch in 3 steps (local file)',
-    ats_patch_hint: 'Connect your ATS-Mini V4 over USB to upload the patch. The file is processed only inside your browser (nothing is downloaded or hosted).',
+    ats_patch_title: 'SI4732 SSB Patch',
+    ats_patch_required_badge: 'Required for clock',
+    ats_patch_required_desc: '<strong>Very important:</strong> without this patch, the <strong>e-CzasPL (225 kHz) atomic clock will NOT work</strong> — the radio can only receive regular AM (Jedynka 225 kHz).',
+    ats_patch_dl_btn: '↓ Download patch_full.h',
+    ats_patch_hint: 'Connect your ATS-Mini V4 over USB to upload <code>patch_full.h</code>. The file is processed locally inside your browser.',
     ats_patch_upload: 'Choose file (.h / .bin)',
     ats_patch_clear: 'Clear patch from NVS',
-    ats_patch_optional: 'Jedynka 225 kHz AM works without a patch — the patch enables the e-CzasPL decoder (224 kHz USB).',
-    ats_patch_s1_t: 'Get the uncompressed file',
-    ats_patch_s1_d: 'You need <code>patch_init.h</code> or <code>patch_full.h</code> (array <code>ssb_patch_content[]</code>, ~8.7 KB or ~15.9 KB) or a raw <code>.bin</code> (8-byte blocks starting with <code>0x15</code>/<code>0x16</code>) — <strong>NOT</strong> <code>patch_ssb_compressed.h</code>.',
-    ats_patch_s1_src: 'If you already have SI4735 / ATS-Mini sources, the file usually sits in their local <code>patch/</code> or <code>src/</code> folder. Open-source projects: <a href="https://github.com/pu2clr/SI4735" target="_blank" rel="noopener">github.com/pu2clr/SI4735</a> (on GitHub press <kbd>t</kbd>, type <code>patch_init.h</code> and download it with the <strong>Raw</strong> button) and <a href="https://github.com/esp32-si4732/ats-mini" target="_blank" rel="noopener">github.com/esp32-si4732/ats-mini</a>.',
-    ats_patch_s2_t: 'Connect ATS-Mini and drop the file',
-    ats_patch_s2_d: 'Plug the radio in over USB-C (default USB mode <strong>Monitor</strong>), click “Connect via USB” at the top, then drag the file onto the box below (or click to choose).',
-    ats_patch_s3_t: 'Done — Time (NMEA) mode',
-    ats_patch_s3_d: 'The firmware checks the CRC, stores the patch in NVS, enables e-CzasPL 225 and <strong>switches itself to Plug &amp; Play Time (NMEA 0183)</strong>. Web Serial is no longer needed.',
-    ats_patch_drop: 'Drop patch_init.h / patch_full.h / .bin here',
-    ats_patch_drop_sub: 'or click to choose a file from disk',
-    ats_patch_drop_off: 'Click “Connect via USB” first (USB mode Monitor)',
-    ats_patch_err_html: 'This looks like a saved GitHub HTML page! On GitHub click the <strong>Raw</strong> button / download the raw <code>patch_init.h</code> file.',
-    ats_patch_err_compressed: 'This looks like the compressed version (e.g. <code>patch_ssb_compressed.h</code>) or a wrong file. Use the uncompressed <code>patch_init.h</code> or <code>patch_full.h</code> (~8.7 KB or ~15.9 KB).',
-    ats_patch_err_empty: 'The file is empty — choose <code>patch_init.h</code>, <code>patch_full.h</code> or a raw <code>.bin</code>.',
-    ats_patch_err_too_large: 'The file is too large (more than 16 KB of patch data). Use <code>patch_init.h</code> or <code>patch_full.h</code>.',
+    ats_patch_s1_t: 'Download <code>patch_full.h</code>',
+    ats_patch_s1_d: 'Open the link and save the file (<code>Ctrl+S</code> as <code>patch_full.h</code>).',
+    ats_patch_s2_t: 'Connect radio via USB',
+    ats_patch_s2_d: 'After flashing firmware, click below and select the radio port.',
+    ats_patch_s3_t: 'Drop the file — done',
+    ats_patch_s3_d: 'Drag <code>patch_full.h</code> below. The radio saves it to NVS and starts the clock.',
+    ats_patch_drop: 'Drop patch_full.h here',
+    ats_patch_drop_sub: 'or click to choose a file from disk (.h / .bin)',
+    ats_patch_drop_off: 'Click “Connect USB” in step 2 above first.',
+    ats_patch_err_html: 'This looks like a saved HTML page! Download the file directly from the <strong>↓ Download patch_full.h</strong> link above (<code>Ctrl+S</code>).',
+    ats_patch_err_compressed: 'This looks like a compressed version or wrong file. Use <code>patch_full.h</code> from the link above.',
+    ats_patch_err_empty: 'The file is empty — choose the downloaded <code>patch_full.h</code> file (or raw <code>.bin</code>).',
+    ats_patch_err_too_large: 'The file is too large (more than 16 KB of patch data). Use <code>patch_full.h</code> from the link above.',
     ats_patch_sending: 'Uploading SSB patch ({len} B, CRC {crc})… {pct}%',
     ats_patch_sent: 'SSB patch sent ({len} B, CRC {crc}) — waiting for the NVS save confirmation…',
     ats_patch_saved: '✅ SSB patch saved to NVS and active (e-CzasPL 225 kHz).',
     ats_patch_auto_time: '✅ SSB patch saved to NVS! The ATS-Mini V4 is rebooting into Plug &amp; Play <strong>Time (NMEA 0183)</strong> mode (USB 303A:4002) — Web Serial is no longer needed. You can switch the USB mode back to <strong>Monitor</strong>, <strong>Radio</strong> or <strong>Radio + Time</strong> anytime in the ATS-Mini LCD menu (“Tryb USB”) or with <code>USB MODE ...</code>.',
-    ats_patch_err_fw: 'The radio rejected the patch ({why}). Make sure it is the uncompressed <code>patch_init.h</code> / <code>patch_full.h</code>.',
+    ats_patch_err_fw: 'The radio rejected the patch ({why}). Use <code>patch_full.h</code> from the link above.',
+    ats_patch_moved_note: 'Upload the SI4732 SSB patch (required for the e-CzasPL clock) directly in the <strong>⚡ Flash</strong> tab.',
+    ats_goto_flash_patch: '⚡ Upload SSB Patch →',
     tab_usb: '🔌 USB Mode (Plug & Play)',
     usb_title: 'USB Mode (Plug & Play Linux + Windows)',
     usb_eyebrow: 'ESP32-S3 USB-OTG • TinyUSB • no drivers',
@@ -382,7 +390,7 @@ const I18N = {
     usb_boot_sent: '⚙️ The radio is entering BOOT (ROM) mode. Open the “Flash” tab and pick the “USB JTAG/serial debug unit” port (303A:1001).',
     usb_reboot_disconnected: 'The USB device is rebooting (mode change) — this is expected. Reconnect once the new port appears.',
     usb_pill_unknown: 'USB: —',
-    show_ats_patch: '📼 SSB patch in 3 steps (drop the file) →',
+    show_ats_patch: '⚠️ SSB Patch — required for clock ↓',
     flash_boot_note: 'Radio already runs firmware v2.2+? Enter <strong>BOOT mode</strong> first (ATS-Mini: MENU PROJEKTU → “Tryb wgrywania (BOOT)”, or USB Monitor → 🔌 USB Mode → ⚙️ BOOT mode), then click “Flash” and pick the <code>USB JTAG/serial debug unit</code> port.',
     audio_title: 'Polskie Radio Jedynka AM — Live Audio & Denoising',
     audio_eyebrow: '225 kHz clock + Jedynka AM simultaneously (Rev 2.2)',
@@ -550,6 +558,8 @@ function applyBoardSelection(reloadVersion = true) {
 
   const step1 = $('flash-step1');
   if (step1) step1.innerHTML = t(isAts ? 'flash_step1_ats' : 'flash_step1_xiao');
+  const step2 = $('flash-step2');
+  if (step2) step2.innerHTML = t(isAts ? 'flash_step2_ats' : 'flash_step2_xiao');
   const step3 = $('flash-step3');
   if (step3) step3.innerHTML = t(isAts ? 'flash_step3_ats' : 'flash_step3_xiao');
   const tip = $('flash-boot-tip');
@@ -557,6 +567,8 @@ function applyBoardSelection(reloadVersion = true) {
   const lead = $('hero-lead');
   if (lead) lead.textContent = t(isAts ? 'hero_lead_ats' : 'hero_lead_xiao');
 
+  $('ats-patch-flow')?.classList.toggle('hidden', !isAts);
+  $('ats-patch-shortcut')?.classList.toggle('hidden', !isAts && !state.ats);
   const preview = $('ats-wiring-preview');
   if (preview) preview.classList.toggle('hidden', !isAts);
   const guideBtn = $('btn-ats-guide');
@@ -952,21 +964,38 @@ function handleParsedLine(parsed) {
 
 function updateConnectionUi() {
   const badge = $('conn-badge');
+  const flashBadge = $('flash-conn-badge');
   const btnConnect = $('btn-connect');
+  const btnPatchConnect = $('btn-patch-connect');
   const btnDemo = $('btn-demo');
 
   if (state.serialPort) {
     badge.textContent = t('conn_connected');
     badge.className = 'pill pill-ok';
     btnConnect.textContent = t('mon_disconnect');
+    if (flashBadge) {
+      flashBadge.textContent = t('conn_connected');
+      flashBadge.className = 'pill pill-ok';
+    }
+    if (btnPatchConnect) btnPatchConnect.textContent = t('mon_disconnect');
   } else if (state.demoTimer !== null) {
     badge.textContent = t('conn_demo');
     badge.className = 'pill pill-accent';
     btnConnect.textContent = t('mon_connect');
+    if (flashBadge) {
+      flashBadge.textContent = t('conn_demo');
+      flashBadge.className = 'pill pill-accent';
+    }
+    if (btnPatchConnect) btnPatchConnect.textContent = t('mon_connect');
   } else {
     badge.textContent = t('conn_disconnected');
     badge.className = 'pill pill-muted';
     btnConnect.textContent = t('mon_connect');
+    if (flashBadge) {
+      flashBadge.textContent = t('conn_disconnected');
+      flashBadge.className = 'pill pill-muted';
+    }
+    if (btnPatchConnect) btnPatchConnect.textContent = t('mon_connect');
   }
 
   btnDemo.textContent = state.demoTimer !== null ? t('mon_demo_stop') : t('mon_demo');
@@ -992,6 +1021,8 @@ function updateAtsUi() {
   const a = state.ats;
   const ctrlDisabled = !connected || state.patchUploading;
 
+  $('ats-patch-shortcut')?.classList.toggle('hidden', state.board === 'xiao' && !a);
+
   ['btn-ats-am', 'btn-ats-eczas', 'btn-ats-lw', 'btn-ats-bfo-dn', 'btn-ats-bfo-up',
     'btn-ats-vol-dn', 'btn-ats-vol-up', 'btn-ats-spk', 'btn-patch-pick', 'btn-patch-clear']
     .forEach((id) => {
@@ -1001,15 +1032,15 @@ function updateAtsUi() {
 
   const panelPill = $('ats-panel-pill');
   const battPill = $('ats-batt-pill');
-  const patchPill = $('ats-patch-pill');
+  const patchPills = [$('ats-patch-pill'), $('flash-patch-pill')].filter(Boolean);
 
   if (!a) {
     if (panelPill) panelPill.textContent = 'LCD: —';
     if (battPill) battPill.textContent = 'BAT: —';
-    if (patchPill) {
-      patchPill.textContent = t('ats_patch_none');
-      patchPill.className = 'pill pill-muted';
-    }
+    patchPills.forEach((pill) => {
+      pill.textContent = t('ats_patch_none');
+      pill.className = 'pill pill-muted';
+    });
     return;
   }
 
@@ -1022,10 +1053,10 @@ function updateAtsUi() {
     battPill.textContent = a.vbatMv >= 4300 ? `USB (${vStr} V)` : `BAT: ${a.battPct}% (${vStr} V)`;
     battPill.className = a.battPct > 25 || a.vbatMv >= 4300 ? 'pill pill-ok' : 'pill pill-warn';
   }
-  if (patchPill) {
-    patchPill.textContent = a.patchLoaded ? t('ats_patch_ok') : t('ats_patch_none');
-    patchPill.className = a.patchLoaded ? 'pill pill-ok' : 'pill pill-warn';
-  }
+  patchPills.forEach((pill) => {
+    pill.textContent = a.patchLoaded ? t('ats_patch_ok') : t('ats_patch_none');
+    pill.className = a.patchLoaded ? 'pill pill-ok' : 'pill pill-warn';
+  });
 
   const modeLabel = a.mode === 'eczas' ? 'e-CzasPL USB' : a.mode === 'am' ? 'Jedynka AM' : 'LW';
   if ($('ats-met-mode')) $('ats-met-mode').textContent = `${modeLabel} • ${a.freqKhz} kHz`;
@@ -1763,7 +1794,14 @@ function initEvents() {
     sendSerialCommand(on ? 'SPK ON' : 'SPK OFF');
   });
 
-  // Opcjonalny lokalny uploader patcha SSB
+  // Wymagany lokalny uploader patcha SSB (w zakładce Wgrywanie)
+  $('btn-patch-connect')?.addEventListener('click', () => {
+    if (state.serialPort) {
+      disconnectSerial();
+    } else {
+      connectSerial();
+    }
+  });
   $('btn-patch-pick')?.addEventListener('click', () => {
     const inp = $('inp-ssb-patch');
     if (inp) {
@@ -1783,8 +1821,11 @@ function initEvents() {
   $('btn-usb-boot')?.addEventListener('click', () => sendSerialCommand('BOOTLOADER'));
   document.querySelectorAll('[data-goto-patch]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      setView('monitor');
-      setMonitorTab('ats');
+      if (state.board !== 'ats-mini') {
+        state.board = 'ats-mini';
+        applyBoardSelection(true);
+      }
+      setView('flash');
       $('ats-patch-flow')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   });

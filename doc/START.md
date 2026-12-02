@@ -48,9 +48,9 @@ Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego 
   - `[✓]` **`Głośnik wewnętrzny`** (`IO10`),
   - oraz ustawienia radia: `Tryb pracy` (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), `Głośność`, `Strojenie BFO`, `Częstotliwość LW`, `Jasność ekranu`.
 - **Długie przytrzymanie enkodera (`>= 650 ms`):** przełącza 3 ekrany robocze (**`Zegar Atomowy` → `PR Jedynka 225 kHz` → `Strojenie Anteny`**), a w menu/zakładce natychmiast wraca krok wstecz.
-- **Opcjonalny patch SSB dla trybu e-CzasPL (`224 kHz USB`):**
-  - **Polskie Radio Jedynka 225 kHz AM** działa od razu bez żadnego patcha!
-  - Do trybu SSB (`e-CzasPL 224 kHz USB`) połącz radio w zakładce **[📡 Monitor USB](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/#monitor)** (`Połącz przez USB`) i w podzakładce **📻 ATS-Mini & Patch SSB** przeciągnij swój własny lokalny, nieskompresowany plik **`patch_init.h`** lub **`patch_full.h`** (albo surowy `.bin`; **nie** `patch_ssb_compressed.h`) na pole „Przeciągnij tutaj…” — przeglądarka zapisze go do pamięci **NVS** (`ssb_patch`), a radio samo przełączy się w Plug & Play **`Czas (NMEA)`** (repozytorium celowo nie zawiera ani nie pobiera żadnych zastrzeżonych plików binarnych patcha SSB; plik znajdziesz np. w lokalnych źródłach [PU2CLR SI4735](https://github.com/pu2clr/SI4735) lub [esp32-si4732/ats-mini](https://github.com/esp32-si4732/ats-mini)).
+- **Patch SSB SI4732 (wymagany do działania zegara e-CzasPL `224 kHz USB`):**
+  - Bez tego patcha **nie działa funkcja zegara e-CzasPL** (działa wyłącznie zwykłe radio **Polskie Radio Jedynka 225 kHz AM**).
+  - Pobierz plik **[`patch_full.h`](https://raw.githubusercontent.com/pu2clr/SI4735/700ca41a033bb93f5f9c4cca68d2746d627c8e8a/src/patch_full.h)** (`Ctrl+S`), a następnie w zakładce **[⚡ Wgrywanie](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/#flash)** w sekcji **Patch SSB SI4732** kliknij **„Połącz przez USB”** i przeciągnij pobrany plik na pole upuszczania — przeglądarka zapisze go do pamięci **NVS** (`ssb_patch`), a radio samo uruchomi zegar i przełączy się w Plug & Play **`Czas (NMEA)`**.
 - **Wskazówka o Wi-Fi na ATS-Mini V4:** opcjonalne Wi-Fi + serwer HTTP/NTP są domyślnie **WYŁĄCZONE (`[ ]`)** przy starcie — włączysz je jednym kliknięciem enkodera w **`Zakładce e-CzasPL`** (lub komendą `WIFI ON`). Ze względu na sprzętowe ograniczenie `ADC2` w ESP32-S3, włączenie Wi-Fi bezpiecznie wstrzymuje próbkowanie `IO11`, a wyłączenie natychmiast je wznawia.
 
 ---

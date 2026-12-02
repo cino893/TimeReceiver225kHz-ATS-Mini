@@ -135,9 +135,9 @@
           </div>
 
           <ol class="steps-strip" aria-label="3 kroki">
-            <li><span class="step-n">1</span><span id="flash-step1" data-i18n="flash_step1_ats">Podłącz USB-C</span></li>
-            <li><span class="step-n">2</span><span data-i18n="flash_step2">Wybierz port</span></li>
-            <li><span class="step-n">3</span><span id="flash-step3" data-i18n="flash_step3_ats">Gotowe</span></li>
+            <li><span class="step-n">1</span><span id="flash-step1" data-i18n="flash_step1_ats">Podłącz <strong>ATS-Mini V4</strong> i wgraj firmware</span></li>
+            <li><span class="step-n">2</span><span id="flash-step2" data-i18n="flash_step2_ats">Wgraj <strong>Patch SSB</strong> poniżej (wymagany!)</span></li>
+            <li><span class="step-n">3</span><span id="flash-step3" data-i18n="flash_step3_ats"><strong>Gotowe</strong> — zegar e-CzasPL działa</span></li>
           </ol>
 
           <p class="muted-sm flash-boot-note" data-i18n="flash_boot_note">
@@ -169,7 +169,7 @@
               </ul>
               <div class="showcase-actions">
                 <a class="link-accent" href="./simulator.html" data-i18n="show_ats_sim">Otwórz symulator 320×170 →</a>
-                <button class="link-accent link-btn" type="button" data-goto-patch data-i18n="show_ats_patch">📼 Patch SSB w 3 krokach (przeciągnij plik) →</button>
+                <button class="link-accent link-btn" type="button" data-goto-patch data-i18n="show_ats_patch">⚠️ Patch SSB — wymagany do zegara ↓</button>
                 <button class="wiring-thumb" type="button" data-open-details="ats-wiring-preview">
                   <img
                     src="./assets/ats_mini_v4_wiring_render.png"
@@ -207,6 +207,78 @@
           </div>
         </aside>
       </div>
+
+      <!-- Wymagany krok dla ATS-Mini V4: lokalny uploader patcha SSB SI4732 (100% w przeglądarce — zero binarnych blobów w repo) -->
+      <section id="ats-patch-flow" class="panel patch-flow patch-flow-required" aria-labelledby="ats-patch-title">
+        <div class="patch-flow-head">
+          <div class="patch-flow-title-block">
+            <div class="patch-flow-title-row">
+              <h4 id="ats-patch-title" data-i18n="ats_patch_title">Patch SSB SI4732</h4>
+              <span class="pill pill-warn" data-i18n="ats_patch_required_badge">Wymagany do zegara</span>
+            </div>
+            <p class="patch-required-alert" data-i18n="ats_patch_required_desc">
+              <strong>Bardzo ważne:</strong> bez tego patcha <strong>nie działa funkcja zegara e-CzasPL (225 kHz)</strong> — radio odbiera wtedy tylko zwykłe AM (Jedynka 225 kHz).
+            </p>
+          </div>
+          <div class="panel-pills">
+            <span id="flash-conn-badge" class="pill pill-muted" data-i18n="conn_disconnected">Rozłączono</span>
+            <span id="flash-patch-pill" class="pill pill-muted" data-i18n="ats_patch_none">Patch SSB: brak</span>
+          </div>
+        </div>
+
+        <ol class="patch-steps">
+          <li class="patch-step">
+            <span class="step-n">1</span>
+            <div class="patch-step-body">
+              <strong data-i18n="ats_patch_s1_t">Pobierz <code>patch_full.h</code></strong>
+              <p class="muted-sm" data-i18n="ats_patch_s1_d">Otwórz link i zapisz plik (<code>Ctrl+S</code> jako <code>patch_full.h</code>).</p>
+              <a
+                id="btn-patch-download"
+                class="btn btn-secondary btn-sm patch-step-btn"
+                href="https://raw.githubusercontent.com/pu2clr/SI4735/700ca41a033bb93f5f9c4cca68d2746d627c8e8a/src/patch_full.h"
+                target="_blank"
+                rel="noopener"
+                data-i18n="ats_patch_dl_btn"
+              >↓ Pobierz patch_full.h</a>
+            </div>
+          </li>
+          <li class="patch-step">
+            <span class="step-n">2</span>
+            <div class="patch-step-body">
+              <strong data-i18n="ats_patch_s2_t">Połącz radio przez USB</strong>
+              <p class="muted-sm" data-i18n="ats_patch_s2_d">Po wgraniu firmware kliknij poniżej i wybierz port radia.</p>
+              <button id="btn-patch-connect" class="btn btn-primary btn-sm patch-step-btn" type="button" data-i18n="mon_connect">
+                Połącz przez USB
+              </button>
+            </div>
+          </li>
+          <li class="patch-step">
+            <span class="step-n">3</span>
+            <div class="patch-step-body">
+              <strong data-i18n="ats_patch_s3_t">Upuść plik — gotowe</strong>
+              <p class="muted-sm" data-i18n="ats_patch_s3_d">Przeciągnij <code>patch_full.h</code> poniżej. Radio zapisze patch w pamięci i uruchomi zegar.</p>
+            </div>
+          </li>
+        </ol>
+
+        <div id="patch-dropzone" class="dropzone" role="button" tabindex="0" aria-disabled="true" aria-describedby="ats-patch-status">
+          <span class="dropzone-icon" aria-hidden="true">📼</span>
+          <strong data-i18n="ats_patch_drop">Przeciągnij tutaj patch_full.h</strong>
+          <span class="muted-sm" data-i18n="ats_patch_drop_sub">lub kliknij, aby wybrać plik z dysku (.h / .bin)</span>
+        </div>
+        <input id="inp-ssb-patch" type="file" accept=".h,.bin,.txt" class="hidden" />
+        <p id="ats-patch-status" class="patch-status muted-sm" role="status" aria-live="polite" data-i18n="ats_patch_hint">
+          Połącz ATS-Mini V4 przez USB, aby wgrać patch_full.h. Plik jest przetwarzany wyłącznie lokalnie w Twojej przeglądarce.
+        </p>
+        <div class="ats-patch-actions">
+          <button id="btn-patch-pick" class="btn btn-secondary btn-sm" type="button" disabled data-i18n="ats_patch_upload">
+            Wybierz plik (.h / .bin)
+          </button>
+          <button id="btn-patch-clear" class="btn btn-ghost btn-sm" type="button" disabled data-i18n="ats_patch_clear">
+            Usuń patch z NVS
+          </button>
+        </div>
+      </section>
 
       <!-- Progressive disclosure: szczegóły schowane domyślnie -->
       <div class="disclosure-stack">
@@ -447,7 +519,7 @@
 
       <!-- Podzakładki monitora: tylko jeden panel naraz -->
       <div class="subtabs" role="tablist" aria-label="Panele monitora">
-        <button id="mon-tab-ats" class="subtab active" type="button" role="tab" aria-selected="true" aria-controls="mon-panel-ats" data-mon-tab="ats" data-i18n="tab_ats">📻 ATS-Mini &amp; Patch SSB</button>
+        <button id="mon-tab-ats" class="subtab active" type="button" role="tab" aria-selected="true" aria-controls="mon-panel-ats" data-mon-tab="ats" data-i18n="tab_ats">📻 ATS-Mini V4</button>
         <button id="mon-tab-audio" class="subtab" type="button" role="tab" aria-selected="false" aria-controls="mon-panel-audio" data-mon-tab="audio" tabindex="-1" data-i18n="tab_audio">🎧 Audio &amp; Odszumianie</button>
         <button id="mon-tab-wifi" class="subtab" type="button" role="tab" aria-selected="false" aria-controls="mon-panel-wifi" data-mon-tab="wifi" tabindex="-1" data-i18n="tab_wifi">📶 Wi-Fi &amp; Serwer NTP</button>
         <button id="mon-tab-usb" class="subtab" type="button" role="tab" aria-selected="false" aria-controls="mon-panel-usb" data-mon-tab="usb" tabindex="-1" data-i18n="tab_usb">🔌 Tryb USB (Plug &amp; Play)</button>
@@ -503,54 +575,14 @@
             </div>
           </div>
 
-          <!-- Lokalny uploader patcha SSB w 3 krokach (100% w przeglądarce — zero binarnych blobów w repo) -->
-          <section id="ats-patch-flow" class="patch-flow" aria-labelledby="ats-patch-title">
-            <div class="patch-flow-head">
-              <h4 id="ats-patch-title" data-i18n="ats_patch_title">Patch SSB SI4732 w 3 krokach (plik lokalny)</h4>
-              <span class="muted-sm" data-i18n="ats_patch_optional">Jedynka 225 kHz AM działa bez patcha — patch włącza dekoder e-CzasPL (224 kHz USB).</span>
-            </div>
-            <ol class="patch-steps">
-              <li class="patch-step">
-                <span class="step-n">1</span>
-                <div>
-                  <strong data-i18n="ats_patch_s1_t">Zdobądź nieskompresowany plik</strong>
-                  <p class="muted-sm" data-i18n="ats_patch_s1_d">Potrzebny jest <code>patch_init.h</code> lub <code>patch_full.h</code> (tablica <code>ssb_patch_content[]</code>, ~8,7 KB lub ~15,9 KB) albo surowy <code>.bin</code> — <strong>NIE</strong> <code>patch_ssb_compressed.h</code>.</p>
-                  <p class="muted-sm" data-i18n="ats_patch_s1_src">Jeśli masz już źródła SI4735 / ATS-Mini, plik zwykle leży w ich lokalnym folderze <code>patch/</code> lub <code>src/</code>. Otwarte projekty: <a href="https://github.com/pu2clr/SI4735" target="_blank" rel="noopener">github.com/pu2clr/SI4735</a> (na GitHubie naciśnij <kbd>t</kbd>, wpisz <code>patch_init.h</code> i pobierz plik przyciskiem <strong>Raw</strong>) oraz <a href="https://github.com/esp32-si4732/ats-mini" target="_blank" rel="noopener">github.com/esp32-si4732/ats-mini</a>.</p>
-                </div>
-              </li>
-              <li class="patch-step">
-                <span class="step-n">2</span>
-                <div>
-                  <strong data-i18n="ats_patch_s2_t">Połącz ATS-Mini i upuść plik</strong>
-                  <p class="muted-sm" data-i18n="ats_patch_s2_d">Podłącz radio przez USB-C (domyślny tryb USB <strong>Monitor</strong>), kliknij „Połącz przez USB” u góry, a potem przeciągnij plik na pole poniżej (lub kliknij, aby wybrać).</p>
-                </div>
-              </li>
-              <li class="patch-step">
-                <span class="step-n">3</span>
-                <div>
-                  <strong data-i18n="ats_patch_s3_t">Gotowe — tryb Czas (NMEA)</strong>
-                  <p class="muted-sm" data-i18n="ats_patch_s3_d">Firmware sprawdza CRC, zapisuje patch w NVS, włącza e-CzasPL 225 i <strong>sam przełącza się w Plug &amp; Play Czas (NMEA 0183)</strong>. Web Serial nie jest już potrzebny.</p>
-                </div>
-              </li>
-            </ol>
-            <div id="patch-dropzone" class="dropzone" role="button" tabindex="0" aria-disabled="true" aria-describedby="ats-patch-status">
-              <span class="dropzone-icon" aria-hidden="true">📼</span>
-              <strong data-i18n="ats_patch_drop">Przeciągnij tutaj patch_init.h / patch_full.h / .bin</strong>
-              <span class="muted-sm" data-i18n="ats_patch_drop_sub">lub kliknij, aby wybrać plik z dysku</span>
-            </div>
-            <input id="inp-ssb-patch" type="file" accept=".h,.bin,.txt" class="hidden" />
-            <p id="ats-patch-status" class="patch-status muted-sm" role="status" aria-live="polite" data-i18n="ats_patch_hint">
-              Połącz ATS-Mini V4 przez USB, aby wgrać patch. Plik jest przetwarzany wyłącznie w Twojej przeglądarce.
-            </p>
-            <div class="ats-patch-actions">
-              <button id="btn-patch-pick" class="btn btn-secondary btn-sm" type="button" disabled data-i18n="ats_patch_upload">
-                Wybierz plik (.h / .bin)
-              </button>
-              <button id="btn-patch-clear" class="btn btn-ghost btn-sm" type="button" disabled data-i18n="ats_patch_clear">
-                Usuń patch z NVS
-              </button>
-            </div>
-          </section>
+          <div id="ats-patch-shortcut" class="ats-patch-shortcut">
+            <span class="muted-sm" data-i18n="ats_patch_moved_note">
+              Patch SSB SI4732 (wymagany do działania zegara e-CzasPL) wgrywasz bezpośrednio w zakładce <strong>⚡ Wgrywanie</strong>.
+            </span>
+            <button class="btn btn-secondary btn-sm" type="button" data-goto-patch data-i18n="ats_goto_flash_patch">
+              ⚡ Wgraj Patch SSB →
+            </button>
+          </div>
         </div>
 
         <!-- PANEL: TRYB USB — 4 profile TinyUSB Plug & Play (Linux + Windows) -->

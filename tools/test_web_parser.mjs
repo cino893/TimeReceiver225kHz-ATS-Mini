@@ -417,17 +417,29 @@ test('SSB patch diagnostics: friendly errors for HTML pages, compressed patches 
   assert.equal(diagnoseSsbPatchFile(huge, 'big.bin').code, 'too_large');
 });
 
-test('Web Monitor exposes the USB mode selector, BOOT button and 3-step patch dropzone (PL + EN)', () => {
+test('Web Flasher & Monitor expose the USB mode selector, BOOT button and simplified SSB patch step in Flash tab (PL + EN)', () => {
   const html = fs.readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
   const app = fs.readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
   for (const tok of USB_MODE_TOKENS) assert.ok(html.includes(`data-usb-mode="${tok}"`), tok);
-  for (const id of ['mon-tab-usb', 'mon-panel-usb', 'btn-usb-boot', 'patch-dropzone', 'inp-ssb-patch']) {
+  for (const id of ['mon-tab-usb', 'mon-panel-usb', 'btn-usb-boot', 'ats-patch-flow', 'btn-patch-download', 'btn-patch-connect', 'patch-dropzone', 'inp-ssb-patch']) {
     assert.ok(html.includes(`id="${id}"`), id);
   }
-  for (const needle of ['patch_init.h', 'patch_full.h', 'patch_ssb_compressed.h', 'https://github.com/pu2clr/SI4735', 'https://github.com/esp32-si4732/ats-mini']) {
-    assert.ok(html.includes(needle), needle);
-  }
-  for (const key of ['tab_usb', 'usb_title', 'ats_patch_err_html', 'ats_patch_err_compressed', 'ats_patch_auto_time']) {
+  const flashIdx = html.indexOf('id="view-flash"');
+  const patchIdx = html.indexOf('id="ats-patch-flow"');
+  const monitorIdx = html.indexOf('id="view-monitor"');
+  assert.ok(flashIdx >= 0 && patchIdx > flashIdx && patchIdx < monitorIdx, 'SSB patch section lives inside #view-flash');
+  const rawPatchUrl = 'https://raw.githubusercontent.com/pu2clr/SI4735/700ca41a033bb93f5f9c4cca68d2746d627c8e8a/src/patch_full.h';
+  assert.ok(html.includes(rawPatchUrl), 'direct raw patch_full.h download link');
+  for (const key of [
+    'tab_usb',
+    'usb_title',
+    'ats_patch_required_badge',
+    'ats_patch_required_desc',
+    'ats_patch_dl_btn',
+    'ats_patch_err_html',
+    'ats_patch_err_compressed',
+    'ats_patch_auto_time',
+  ]) {
     assert.ok((app.match(new RegExp(`\\b${key}:`, 'g')) || []).length >= 2, `${key} in PL and EN`);
   }
   assert.ok(!/fetch\([^)]*patch/i.test(app), 'never downloads a patch blob');
