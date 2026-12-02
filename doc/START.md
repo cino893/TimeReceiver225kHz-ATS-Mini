@@ -50,7 +50,7 @@ Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego 
 - **Długie przytrzymanie enkodera (`>= 650 ms`):** przełącza 3 ekrany robocze (**`Zegar Atomowy` → `PR Jedynka 225 kHz` → `Strojenie Anteny`**), a w menu/zakładce natychmiast wraca krok wstecz.
 - **Opcjonalny patch SSB dla trybu e-CzasPL (`224 kHz USB`):**
   - **Polskie Radio Jedynka 225 kHz AM** działa od razu bez żadnego patcha!
-  - Do trybu SSB (`e-CzasPL 224 kHz USB`) połącz radio w **[Web Monitorze](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/)** (`Połącz przez USB (115200)`) i w karcie **ATS-Mini V4** wskaż swój własny lokalny plik `patch_init.h` lub `.bin` — przeglądarka zapisze go lokalnie do pamięci **NVS** (`ssb_patch`) w radiu (repozytorium celowo nie zawiera żadnych zastrzeżonych plików binarnych patcha SSB).
+  - Do trybu SSB (`e-CzasPL 224 kHz USB`) połącz radio w zakładce **[📡 Monitor USB](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/#monitor)** (`Połącz przez USB`) i w podzakładce **📻 ATS-Mini & Patch SSB** wskaż swój własny lokalny plik `patch_init.h` lub `.bin` — przeglądarka zapisze go lokalnie do pamięci **NVS** (`ssb_patch`) w radiu (repozytorium celowo nie zawiera żadnych zastrzeżonych plików binarnych patcha SSB).
 - **Wskazówka o Wi-Fi na ATS-Mini V4:** opcjonalne Wi-Fi + serwer HTTP/NTP są domyślnie **WYŁĄCZONE (`[ ]`)** przy starcie — włączysz je jednym kliknięciem enkodera w **`Zakładce e-CzasPL`** (lub komendą `WIFI ON`). Ze względu na sprzętowe ograniczenie `ADC2` w ESP32-S3, włączenie Wi-Fi bezpiecznie wstrzymuje próbkowanie `IO11`, a wyłączenie natychmiast je wznawia.
 
 ---
@@ -241,9 +241,9 @@ Zgodnie z zasadą projektu **„dostępność ważniejsza od egzotycznych parame
 
 ### Jak sprawdzić, czy samo XIAO działa, zanim jeszcze przyjdą płytki PCB?
 1. Podłącz **goły moduł Seeed Studio XIAO ESP32-S3** kablem USB-C do komputera.
-2. Wgraj firmware na **[stronie Web Flashera](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/)** i kliknij **„Połącz z XIAO (115200)”**.
-3. W oknie terminala u dołu strony po ~2 sekundach zobaczysz poprawne komunikaty startowe (`eczas: LO conf=...`, `ADC1 ch0 GPIO1 40 kHz frame 400`, `EVT,adc fs 40000.x Hz`) oraz cykliczne linie `STS,...` co 1 sekundę.
-4. Możesz też kliknąć przycisk **„Tryb Demo (symulacja)”**, żeby zobaczyć, jak wygląda żywy zegar atomowy i wskaźnik strojenia anteny podczas odbioru.
+2. Wgraj firmware na **[stronie Web Flashera](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/)** przełącz się na zakładkę **📡 Monitor USB** i kliknij **„Połącz przez USB”**.
+3. W podzakładce **🛠️ Diagnostyka (LED & Konsola)** po ~2 sekundach zobaczysz poprawne komunikaty startowe (`eczas: LO conf=...`, `ADC1 ch0 GPIO1 40 kHz frame 400`, `EVT,adc fs 40000.x Hz`) oraz cykliczne linie `STS,...` co 1 sekundę.
+4. Możesz też kliknąć przycisk **„Tryb Demo”**, żeby zobaczyć, jak wygląda żywy zegar atomowy i wskaźnik strojenia anteny podczas odbioru.
 
 ---
 

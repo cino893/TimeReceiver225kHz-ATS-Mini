@@ -3,11 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#070b14" />
   <title>e-CzasPL 225 kHz — Wgrywanie firmware i monitor zegara (ATS-Mini V4 &amp; XIAO ESP32-S3)</title>
   <meta
     name="description"
     content="Wgraj firmware odbiornika czasu atomowego e-CzasPL 225 kHz na kieszonkowe radio ATS-Mini V4 (główna metoda) lub Seeed Studio XIAO ESP32-S3 jednym kliknięciem w przeglądarce."
   />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%23070b14%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%276%27 fill=%27%2338bdf8%27/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
   <script
     type="module"
@@ -17,31 +19,48 @@
 <body>
   <header class="topbar">
     <div class="container topbar-inner">
-      <div class="brand">
-        <div class="brand-dot" aria-hidden="true"></div>
-        <div>
-          <h1 class="brand-title">e-CzasPL 225 kHz</h1>
-          <p class="brand-sub" data-i18n="brand_sub">
-            Odbiornik czasu atomowego (Solec Kujawski) • ATS-Mini V4 (polecana) &amp; XIAO ESP32-S3
-          </p>
-        </div>
-      </div>
+      <a class="brand" href="./index.html" aria-label="e-CzasPL 225 kHz — strona główna">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <h1 class="brand-title">e-CzasPL <span class="brand-freq">225 kHz</span></h1>
+        <span id="fw-version-pill" class="pill pill-version" title="Wersja firmware (manifest ESP Web Tools)">—</span>
+      </a>
 
-      <div class="topbar-actions">
-        <span id="fw-version-pill" class="pill pill-muted">firmware: —</span>
+      <nav class="nav-tabs" role="tablist" aria-label="Widok / View">
+        <button
+          id="nav-tab-flash"
+          class="nav-tab active"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          aria-controls="view-flash"
+          data-nav-view="flash"
+          data-i18n="nav_flash"
+        >⚡ Wgrywanie</button>
+        <button
+          id="nav-tab-monitor"
+          class="nav-tab"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="view-monitor"
+          data-nav-view="monitor"
+          tabindex="-1"
+        ><span id="nav-live-dot" class="live-dot" aria-hidden="true"></span><span data-i18n="nav_monitor">📡 Monitor USB</span></button>
         <a
           id="nav-simulator"
-          class="btn btn-outline btn-sm btn-accent-outline"
+          class="nav-tab nav-tab-accent"
           href="./simulator.html"
           data-i18n="nav_simulator"
         >🖥️ Symulator</a>
+      </nav>
+
+      <div class="topbar-actions">
         <a
           class="btn btn-ghost btn-sm"
-          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/doc/START.md"
+          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini"
           target="_blank"
           rel="noopener"
-          data-i18n="nav_quickstart"
-        >Start w 10 min</a>
+        >GitHub</a>
         <a
           class="btn btn-ghost btn-sm"
           href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest"
@@ -49,13 +68,7 @@
           rel="noopener"
           data-i18n="nav_releases"
         >Wydania</a>
-        <a
-          class="btn btn-ghost btn-sm"
-          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini"
-          target="_blank"
-          rel="noopener"
-        >GitHub</a>
-        <button id="lang-toggle" class="btn btn-outline btn-sm" type="button" aria-label="Zmień język / Switch language">
+        <button id="lang-toggle" class="btn btn-outline btn-sm lang-btn" type="button" aria-label="Zmień język / Switch language">
           PL / EN
         </button>
       </div>
@@ -63,160 +76,305 @@
   </header>
 
   <main class="container main-stack">
-    <!-- SEKCJA 1: 1-CLICK WEB FLASHER -->
-    <section class="card hero-card" aria-labelledby="flasher-heading">
-      <div class="section-head">
-        <div>
-          <span class="eyebrow" data-i18n="flash_eyebrow">Krok 1 • Bez instalacji narzędzi</span>
-          <h2 id="flasher-heading" data-i18n="flash_title">Wgraj firmware na ATS-Mini V4 lub XIAO ESP32-S3 (1 klik)</h2>
-        </div>
-        <span class="chip chip-accent">ESP32-S3 • offset 0x0</span>
-      </div>
-
-      <!-- WYBÓR PŁYTKI (DOMYŚLNIE: ATS-MINI V4) -->
-      <div class="board-selector" role="radiogroup" aria-label="Wybór płytki / odbiornika">
-        <button id="btn-board-ats" class="board-option active" type="button" data-board="ats-mini" aria-pressed="true">
-          <div class="board-opt-top">
-            <strong>ATS-Mini V4 (ESP32-S3 + SI4732)</strong>
-            <span class="pill pill-ok" data-i18n="board_recommended">Polecana (główna)</span>
+    <!-- ============================ WIDOK 1: WGRYWANIE ============================ -->
+    <section id="view-flash" class="view" role="tabpanel" aria-labelledby="nav-tab-flash">
+      <div class="hero">
+        <div class="hero-main">
+          <!-- Wybór płytki (domyślnie: ATS-Mini V4) -->
+          <div class="board-selector" role="group" aria-label="Wybór płytki / odbiornika">
+            <button id="btn-board-ats" class="board-option active" type="button" data-board="ats-mini" aria-pressed="true">
+              <span class="board-opt-top">
+                <strong>ATS-Mini V4</strong>
+                <span class="pill pill-ok" data-i18n="board_recommended">Polecana</span>
+              </span>
+              <span class="board-opt-sub" data-i18n="board_ats_desc">Gotowe radio + 1 kabelek</span>
+            </button>
+            <button id="btn-board-xiao" class="board-option" type="button" data-board="xiao" aria-pressed="false">
+              <span class="board-opt-top">
+                <strong>XIAO ESP32-S3</strong>
+                <span class="pill pill-muted" data-i18n="board_diy">DIY</span>
+              </span>
+              <span class="board-opt-sub" data-i18n="board_xiao_desc">Własna płytka Rev 2.2</span>
+            </button>
           </div>
-          <span class="muted-sm" data-i18n="board_ats_desc">
-            Gotowe kieszonkowe radio + 1 kabelek do Pin 19 (IO11) • ekran LCD 320×170, enkoder, bateria, Jedynka AM + e-CzasPL
-          </span>
-        </button>
-        <button id="btn-board-xiao" class="board-option" type="button" data-board="xiao" aria-pressed="false">
-          <div class="board-opt-top">
-            <strong>Seeed Studio XIAO ESP32-S3 (PCB Rev 2.2)</strong>
-            <span class="pill pill-muted" data-i18n="board_diy">Własna płytka DIY</span>
-          </div>
-          <span class="muted-sm" data-i18n="board_xiao_desc">
-            Dedykowany odbiornik HEAD + MAIN (JLCPCB PCBA) • sprzętowy 1PPS, NMEA UART, 4 LED, wyjście audio J6
-          </span>
-        </button>
-      </div>
 
-      <ol class="quick-steps">
-        <li id="flash-step1" data-i18n="flash_step1_ats">Podłącz <strong>ATS-Mini V4</strong> kablem USB-C (z transmisją danych) do komputera i przełącz wyłącznik zasilania w pozycję ON.</li>
-        <li data-i18n="flash_step2">Kliknij <strong>„Wgraj firmware”</strong> i wybierz port <code>USB JTAG/serial debug unit</code>.</li>
-        <li id="flash-step3" data-i18n="flash_step3_ats">Po wgraniu zobaczysz zegar/radio na ekranie LCD <strong>ATS-Mini V4</strong> — możesz też kliknąć <strong>„Połącz przez USB”</strong> niżej, aby oglądać sygnał i opcjonalnie wgrać lokalny patch SSB.</li>
-      </ol>
-
-      <div class="flash-controls">
-        <esp-web-install-button id="esp-install-btn" manifest="./manifest-ats-mini.json">
-          <button slot="activate" class="btn btn-primary btn-lg" type="button" data-i18n="flash_btn">
-            Wgraj firmware (1 klik)
-          </button>
-          <span slot="unsupported" class="notice notice-warn" data-i18n="flash_unsupported">
-            Twoja przeglądarka nie obsługuje Web Serial (użyj Chrome, Edge, Opera lub Brave albo skryptu CLI poniżej).
-          </span>
-          <span slot="not-allowed" class="notice notice-warn" data-i18n="flash_not_allowed">
-            Wgrywanie przez przeglądarkę wymaga połączenia HTTPS (lub localhost).
-          </span>
-        </esp-web-install-button>
-
-        <a
-          id="btn-dl-bin"
-          class="btn btn-secondary"
-          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest/download/eczas-ats-mini-v4-merged.bin"
-          target="_blank"
-          rel="noopener"
-          data-i18n="flash_dl_bin"
-        >Pobierz .bin (GitHub Releases)</a>
-
-        <a
-          id="btn-ats-guide"
-          class="btn btn-outline"
-          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/doc/ATS_MINI.md"
-          target="_blank"
-          rel="noopener"
-          data-i18n="flash_ats_guide"
-        >Przewodnik modyfikacji ATS-Mini V4</a>
-
-        <a
-          id="btn-simulator"
-          class="btn btn-outline btn-accent-outline"
-          href="./simulator.html"
-          data-i18n="flash_simulator"
-        >🖥️ Symulator ekranu</a>
-      </div>
-
-      <!-- SZYBKI PODGLĄD SCHEMATU LUTOWANIA ATS-MINI V4 (widoczny domyślnie) -->
-      <div id="ats-wiring-preview" class="ats-preview-box">
-        <div class="ats-preview-text">
-          <strong data-i18n="ats_prev_title">Modyfikacja sprzętowa ATS-Mini V4 (1 kabelek do Pin 19 = IO11 / ADC2_CH0)</strong>
-          <p class="muted-sm" data-i18n="ats_prev_desc">
-            Polskie Radio Jedynka 225 kHz AM działa od razu bez lutowania. Aby odbierać czas atomowy e-CzasPL w ESP32-S3, podłącz audio z gniazda 3,5 mm (Wariant A — duże pady) lub z <strong>SI4732 Pin 1 (LOUT)</strong> przez 1 kΩ (Wariant B — 1 kabelek) do <strong>Pin 19 = IO11</strong> (5. pad od lewej na dolnej krawędzi ESP32-S3-WROOM-1). Kliknij rysunek, aby otworzyć w pełnej rozdzielczości HD.
+          <span class="eyebrow" data-i18n="flash_eyebrow">Bez instalacji • Chrome / Edge</span>
+          <h2 id="flasher-heading" class="hero-title" data-i18n="flash_title">Zegar atomowy e‑CzasPL w 1 klik</h2>
+          <p id="hero-lead" class="hero-lead" data-i18n="hero_lead_ats">
+            Zamień kieszonkowe radio ATS-Mini V4 w zegar synchronizowany sygnałem 225 kHz z Solca Kujawskiego.
           </p>
-          <div class="ats-preview-links">
-            <a class="btn btn-ghost btn-sm" href="./assets/ats_mini_v4_wiring_render.png" target="_blank" rel="noopener" data-i18n="ats_open_hd">Otwórz schemat HD (PNG)</a>
-            <a class="btn btn-ghost btn-sm" href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf" target="_blank" rel="noopener" data-i18n="ats_open_pdf">Schemat KiCad 10 (PDF, 0/0 ERC)</a>
+
+          <div class="flash-controls">
+            <esp-web-install-button id="esp-install-btn" manifest="./manifest-ats-mini.json">
+              <button slot="activate" class="btn btn-primary btn-lg" type="button" data-i18n="flash_btn">
+                Wgraj firmware (1 klik)
+              </button>
+              <span slot="unsupported" class="notice notice-warn" data-i18n="flash_unsupported">
+                Twoja przeglądarka nie obsługuje Web Serial (użyj Chrome, Edge, Opera lub Brave albo skryptu CLI poniżej).
+              </span>
+              <span slot="not-allowed" class="notice notice-warn" data-i18n="flash_not_allowed">
+                Wgrywanie przez przeglądarkę wymaga połączenia HTTPS (lub localhost).
+              </span>
+            </esp-web-install-button>
+
+            <a
+              id="btn-simulator"
+              class="btn btn-secondary btn-lg"
+              href="./simulator.html"
+              data-i18n="flash_simulator"
+            >🖥️ Symulator ekranu</a>
+
+            <a
+              id="btn-dl-bin"
+              class="link-subtle"
+              href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest/download/eczas-ats-mini-v4-merged.bin"
+              target="_blank"
+              rel="noopener"
+              data-i18n="flash_dl_bin"
+            >↓ Pobierz .bin</a>
+          </div>
+
+          <ol class="steps-strip" aria-label="3 kroki">
+            <li><span class="step-n">1</span><span id="flash-step1" data-i18n="flash_step1_ats">Podłącz USB-C</span></li>
+            <li><span class="step-n">2</span><span data-i18n="flash_step2">Wybierz port</span></li>
+            <li><span class="step-n">3</span><span id="flash-step3" data-i18n="flash_step3_ats">Gotowe</span></li>
+          </ol>
+
+          <div id="no-webserial-box" class="notice notice-info hidden" role="status">
+            <strong data-i18n="fallback_title">Brak obsługi Web Serial w tej przeglądarce (np. Firefox / Safari)</strong>
+            <span data-i18n="fallback_desc">Otwórz stronę w Chrome/Edge lub użyj polecenia CLI poniżej.</span>
           </div>
         </div>
-        <a class="ats-preview-thumb" href="./assets/ats_mini_v4_wiring_render.png" target="_blank" rel="noopener" title="Otwórz pełny schemat lutowania ATS-Mini V4 (2400x1500)">
-          <img
-            src="./assets/ats_mini_v4_wiring_render.png"
-            data-fallback="https://raw.githubusercontent.com/cino893/TimeReceiver225kHz-ATS-Mini/main/ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png"
-            alt="Schemat podłączenia modyfikacji e-CzasPL na płycie ATS-Mini V4 (Pin 19 IO11)"
-          />
-        </a>
+
+        <!-- Karta wizualna zależna od wybranej płytki -->
+        <aside class="showcase" aria-label="Podgląd wybranej płytki">
+          <div id="showcase-ats" class="showcase-card">
+            <a class="lcd-frame" href="./simulator.html" aria-label="Otwórz symulator ekranu ATS-Mini V4">
+              <canvas id="lcd-preview" class="lcd-canvas" width="320" height="170" aria-hidden="true"></canvas>
+              <span class="lcd-fallback" aria-hidden="true">
+                <span class="lcd-fb-time">12:34:56</span>
+                <span class="lcd-fb-sub">ZEGAR ATOMOWY • e-CzasPL</span>
+              </span>
+            </a>
+            <div class="showcase-meta">
+              <span class="showcase-caption" data-i18n="show_ats_caption">Prawdziwy interfejs firmware — renderowany na żywo</span>
+              <ul class="feature-pills">
+                <li data-i18n="show_ats_f1">Ekran 320×170 PL</li>
+                <li data-i18n="show_ats_f2">Jedynka AM + e-CzasPL</li>
+                <li data-i18n="show_ats_f3">Auto-synchr. :57</li>
+              </ul>
+              <div class="showcase-actions">
+                <a class="link-accent" href="./simulator.html" data-i18n="show_ats_sim">Otwórz symulator 320×170 →</a>
+                <button class="wiring-thumb" type="button" data-open-details="ats-wiring-preview">
+                  <img
+                    src="./assets/ats_mini_v4_wiring_render.png"
+                    data-fallback="https://raw.githubusercontent.com/cino893/TimeReceiver225kHz-ATS-Mini/main/ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png"
+                    alt=""
+                    loading="lazy"
+                  />
+                  <span data-i18n="show_ats_wiring">Schemat lutowania</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="showcase-xiao" class="showcase-card hidden">
+            <figure class="board-shot">
+              <img
+                src="./img/eczas_main_top.png"
+                data-fallback="https://raw.githubusercontent.com/cino893/TimeReceiver225kHz-ATS-Mini/main/ESP32/hardware/main/eczas_main_top.png"
+                alt="Płytka główna MAIN 94x56 mm z XIAO ESP32-S3 (widok od góry)"
+                loading="lazy"
+              />
+            </figure>
+            <div class="showcase-meta">
+              <span class="showcase-caption" data-i18n="show_xiao_caption">Stacjonarny odbiornik HEAD + MAIN (Rev 2.2)</span>
+              <ul class="feature-pills">
+                <li data-i18n="show_xiao_f1">1PPS + NMEA UART</li>
+                <li data-i18n="show_xiao_f2">4 diody LED</li>
+                <li>JLCPCB PCBA Rev 2.2</li>
+                <li>J6 AUDIO_OUT</li>
+              </ul>
+              <div class="showcase-actions">
+                <button class="link-accent link-btn" type="button" data-open-details="xiao-hw-details" data-i18n="show_xiao_docs">Montaż i pliki produkcyjne ↓</button>
+              </div>
+            </div>
+          </div>
+        </aside>
       </div>
 
-      <div id="no-webserial-box" class="notice notice-info hidden" role="status">
-        <strong data-i18n="fallback_title">Brak obsługi Web Serial w tej przeglądarce (np. Firefox / Safari)</strong>
-        <p data-i18n="fallback_desc">
-          Otwórz tę stronę w Chrome/Edge lub wgraj ten sam plik jednym poleceniem z terminala:
-        </p>
-        <div class="cli-grid">
-          <div class="cli-box">
-            <span class="cli-label">Windows (PowerShell)</span>
-            <code id="cli-ps-cmd">.\tools\flash.ps1</code>
+      <!-- Progressive disclosure: szczegóły schowane domyślnie -->
+      <div class="disclosure-stack">
+        <details id="ats-wiring-preview" class="disclosure">
+          <summary>
+            <span class="disc-icon" aria-hidden="true">🔧</span>
+            <span class="disc-title" data-i18n="ats_prev_title">Modyfikacja sprzętowa ATS-Mini V4 (1 kabelek do Pin 19 = IO11)</span>
+            <span class="disc-tag" data-i18n="disc_tag_15min">~15 min</span>
+          </summary>
+          <div class="disclosure-body ats-preview-box">
+            <div class="ats-preview-text">
+              <p data-i18n="ats_prev_desc">
+                Polskie Radio Jedynka 225 kHz AM działa od razu bez lutowania. Aby dekodować e-CzasPL, podłącz audio z gniazda 3,5 mm (Wariant A) lub z <strong>SI4732 Pin 1 (LOUT)</strong> przez 1 kΩ (Wariant B) do <strong>Pin 19 = IO11</strong>.
+              </p>
+              <div class="ats-preview-links">
+                <a
+                  id="btn-ats-guide"
+                  class="btn btn-secondary btn-sm"
+                  href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/doc/ATS_MINI.md"
+                  target="_blank"
+                  rel="noopener"
+                  data-i18n="flash_ats_guide"
+                >Przewodnik krok po kroku</a>
+                <a class="btn btn-ghost btn-sm" href="./assets/ats_mini_v4_wiring_render.png" target="_blank" rel="noopener" data-i18n="ats_open_hd">Otwórz schemat HD (PNG)</a>
+                <a class="btn btn-ghost btn-sm" href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf" target="_blank" rel="noopener" data-i18n="ats_open_pdf">Schemat KiCad 10 (PDF)</a>
+              </div>
+            </div>
+            <a class="ats-preview-thumb" href="./assets/ats_mini_v4_wiring_render.png" target="_blank" rel="noopener" title="Otwórz pełny schemat lutowania ATS-Mini V4 (2400×1500)">
+              <img
+                src="./assets/ats_mini_v4_wiring_render.png"
+                data-fallback="https://raw.githubusercontent.com/cino893/TimeReceiver225kHz-ATS-Mini/main/ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png"
+                alt="Schemat podłączenia modyfikacji e-CzasPL na płycie ATS-Mini V4 (Pin 19 IO11)"
+                loading="lazy"
+              />
+            </a>
           </div>
-          <div class="cli-box">
-            <span class="cli-label">Linux / macOS (Bash)</span>
-            <code id="cli-sh-cmd">./tools/flash.sh</code>
-          </div>
-        </div>
-      </div>
+        </details>
 
-      <p id="flash-boot-tip" class="hint-line" data-i18n="flash_boot_tip_ats">
-        Wskazówka (ATS-Mini V4): gdyby port nie reagował, przytrzymaj wciśnięte pokrętło enkodera (lub przycisk BOOT / GPIO0) przy włączaniu zasilania lub podłączaniu USB-C.
-      </p>
+        <details id="xiao-hw-details" class="disclosure hidden">
+          <summary>
+            <span class="disc-icon" aria-hidden="true">🧩</span>
+            <span class="disc-title" data-i18n="hw_diy_title">Montaż odbiornika XIAO ESP32-S3 (HEAD + MAIN, 4 kroki)</span>
+            <span class="disc-tag">Rev 2.2</span>
+          </summary>
+          <div class="disclosure-body">
+            <ol class="steps-grid">
+              <li class="step-card">
+                <span class="step-n">1</span>
+                <div>
+                  <h3 data-i18n="step1_t">Cewka L1</h3>
+                  <p data-i18n="step1_d">Przylutuj antenę ferrytową (~1,5 mH) do padów <code>L1</code> na płytce <code>HEAD</code>.</p>
+                </div>
+              </li>
+              <li class="step-card">
+                <span class="step-n">2</span>
+                <div>
+                  <h3 data-i18n="step2_t">Kabel HEAD↔MAIN</h3>
+                  <p data-i18n="step2_d">Połącz <code>J1</code> ↔ <code>J2</code> kablem 3-żyłowym w ekranie (0,5–2 m).</p>
+                </div>
+              </li>
+              <li class="step-card">
+                <span class="step-n">3</span>
+                <div>
+                  <h3 data-i18n="step3_t">XIAO ESP32-S3</h3>
+                  <p data-i18n="step3_d">Wepnij moduł w listwy <code>U5</code> na płytce <code>MAIN</code>, USB-C do krawędzi.</p>
+                </div>
+              </li>
+              <li class="step-card">
+                <span class="step-n">4</span>
+                <div>
+                  <h3 data-i18n="step4_t">USB-C + 1 klik</h3>
+                  <p data-i18n="step4_d">Wgraj firmware i obróć pręt ferrytowy na najlepszy CNR.</p>
+                </div>
+              </li>
+            </ol>
+
+            <div class="boards-grid">
+              <figure class="board-card">
+                <img
+                  src="./img/eczas_head_top.png"
+                  data-fallback="https://raw.githubusercontent.com/cino893/TimeReceiver225kHz-ATS-Mini/main/ESP32/hardware/head/eczas_head_top.png"
+                  alt="Płytka antenowa HEAD 45x28 mm (widok od góry)"
+                  loading="lazy"
+                />
+                <figcaption>
+                  <strong>HEAD (45 × 28 mm)</strong> — <span data-i18n="head_cap">Antena ferrytowa L1 + wtórnik JFET (9 SMD JLCPCB)</span>
+                </figcaption>
+              </figure>
+              <figure class="board-card">
+                <img
+                  src="./img/eczas_main_top.png"
+                  data-fallback="https://raw.githubusercontent.com/cino893/TimeReceiver225kHz-ATS-Mini/main/ESP32/hardware/main/eczas_main_top.png"
+                  alt="Płytka główna MAIN 94x56 mm (widok od góry)"
+                  loading="lazy"
+                />
+                <figcaption>
+                  <strong>MAIN (94 × 56 mm)</strong> — <span data-i18n="main_cap">Odbiornik RF/IF + wyjście audio J6 + 4 LED + XIAO ESP32-S3 (50 SMD JLCPCB)</span>
+                </figcaption>
+              </figure>
+            </div>
+
+            <div class="download-bar">
+              <a
+                class="btn btn-secondary btn-sm"
+                href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest/download/eczas-head-jlcpcb-pcba.zip"
+                target="_blank"
+                rel="noopener"
+                data-i18n="dl_head_zip"
+              >Pakiet HEAD (JLCPCB PCBA)</a>
+              <a
+                class="btn btn-secondary btn-sm"
+                href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest/download/eczas-main-jlcpcb-pcba.zip"
+                target="_blank"
+                rel="noopener"
+                data-i18n="dl_main_zip"
+              >Pakiet MAIN (JLCPCB PCBA)</a>
+              <a
+                class="btn btn-ghost btn-sm"
+                href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/ESP32/hardware/README.md"
+                target="_blank"
+                rel="noopener"
+                data-i18n="hw_docs_link"
+              >Instrukcja JLCPCB i BOM</a>
+            </div>
+          </div>
+        </details>
+
+        <details id="cli-details" class="disclosure">
+          <summary>
+            <span class="disc-icon" aria-hidden="true">⌨️</span>
+            <span class="disc-title" data-i18n="cli_title">Instrukcja bootloadera (BOOT) i wgrywanie z terminala (CLI)</span>
+          </summary>
+          <div class="disclosure-body">
+            <p id="flash-boot-tip" class="hint-line" data-i18n="flash_boot_tip_ats">
+              Wskazówka (ATS-Mini V4): gdyby port nie reagował, przytrzymaj wciśnięte pokrętło enkodera (lub przycisk BOOT / GPIO0) przy włączaniu zasilania lub podłączaniu USB-C.
+            </p>
+            <p class="hint-line" data-i18n="cli_desc">Ten sam obraz <code>.bin</code> wgrasz jednym poleceniem z katalogu repozytorium:</p>
+            <div class="cli-grid">
+              <div class="cli-box">
+                <span class="cli-label">Windows (PowerShell)</span>
+                <code id="cli-ps-cmd">.\tools\flash.ps1</code>
+              </div>
+              <div class="cli-box">
+                <span class="cli-label">Linux / macOS (Bash)</span>
+                <code id="cli-sh-cmd">./tools/flash.sh</code>
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
     </section>
 
-    <!-- SYMULATOR EKRANU ATS-MINI V4 -->
-    <section class="card sim-cta" aria-labelledby="sim-cta-heading">
-      <div>
-        <span class="eyebrow" data-i18n="sim_cta_eyebrow">Nowość • bez sprzętu</span>
-        <h2 id="sim-cta-heading" data-i18n="sim_cta_title">🖥️ Wypróbuj interaktywny symulator ekranu ATS-Mini V4</h2>
-        <p class="muted-sm" data-i18n="sim_cta_desc">
-          Kręć enkoderem myszką, klikaj menu i zakładkę e-CzasPL, testuj scenariusze (SYNCHR., Jedynka AM, okno xx:57, brak patcha SSB, Wi-Fi). Ekran 320×170 jest renderowany piksel w piksel tym samym kodem co firmware.
-        </p>
-      </div>
-      <a class="btn btn-primary btn-lg" href="./simulator.html" data-i18n="sim_cta_btn">Otwórz symulator →</a>
-    </section>
-
-    <!-- SEKCJA 2: LIVE WEB SERIAL MONITOR & ZEGAR -->
-    <section class="card" aria-labelledby="monitor-heading">
-      <div class="section-head">
-        <div>
-          <span class="eyebrow" data-i18n="mon_eyebrow">Krok 2 • Podgląd na żywo przez USB-C (115200 baud)</span>
-          <h2 id="monitor-heading" data-i18n="mon_title">Monitor na żywo i zegar e-Czas 225 kHz</h2>
+    <!-- ============================ WIDOK 2: MONITOR USB ============================ -->
+    <section id="view-monitor" class="view" role="tabpanel" aria-labelledby="nav-tab-monitor" hidden>
+      <div class="mon-toolbar">
+        <div class="mon-title">
+          <h2 id="monitor-heading" data-i18n="mon_title">Monitor na żywo</h2>
+          <span class="muted-sm" data-i18n="mon_eyebrow">USB-C • 115200 baud • Web Serial</span>
         </div>
-
         <div class="monitor-actions">
-          <button id="btn-connect" class="btn btn-primary" type="button" data-i18n="mon_connect">
-            Połącz przez USB (115200)
-          </button>
-          <button id="btn-demo" class="btn btn-outline" type="button" data-i18n="mon_demo">
-            Tryb Demo (symulacja)
-          </button>
           <span id="conn-badge" class="pill pill-muted" data-i18n="conn_disconnected">Rozłączono</span>
+          <button id="btn-demo" class="btn btn-outline" type="button" data-i18n="mon_demo">
+            Tryb Demo
+          </button>
+          <button id="btn-connect" class="btn btn-primary" type="button" data-i18n="mon_connect">
+            Połącz przez USB
+          </button>
         </div>
       </div>
 
-      <!-- Zegar + 4 sprzętowe diody LED -->
+      <!-- Rdzeń: zegar + sygnał (zawsze widoczne) -->
       <div class="dashboard-grid">
-        <div class="subcard clock-card">
+        <div class="panel clock-card">
           <div class="clock-header">
             <span class="label" data-i18n="clock_local_label">Czas lokalny (Polska)</span>
             <span id="tz-badge" class="pill pill-muted">—</span>
@@ -224,17 +382,340 @@
           <div id="clock-local" class="clock-digits">--:--:--</div>
           <div id="clock-date" class="clock-date" data-i18n="clock_waiting">Oczekiwanie na sygnał 225 kHz…</div>
           <div class="clock-meta">
-            <span><strong data-i18n="clock_utc">UTC:</strong> <code id="clock-utc">--:--:--</code></span>
-            <span><strong data-i18n="clock_age">Wiek ramki:</strong> <code id="clock-age">—</code></span>
+            <span><span data-i18n="clock_utc">UTC:</span> <code id="clock-utc">--:--:--</code></span>
+            <span><span data-i18n="clock_age">Wiek ramki:</span> <code id="clock-age">—</code></span>
             <span id="clock-flags" class="pill pill-accent hidden"></span>
+          </div>
+
+          <div class="minute-block">
+            <div class="minute-head">
+              <span class="metric-label" data-i18n="prog_title">Minuta • ramka co 3 s</span>
+              <span id="minute-sec-label" class="mono-xs">-- / 60 s</span>
+            </div>
+            <div class="minute-track">
+              <div id="minute-bar" class="minute-fill" style="width: 0%;"></div>
+              <div id="minute-slots" class="minute-slots" aria-hidden="true"></div>
+            </div>
           </div>
         </div>
 
-        <div class="subcard leds-card">
+        <div class="panel signal-card">
           <div class="clock-header">
-            <span class="label" data-i18n="leds_title">Diody statusowe (płytka MAIN)</span>
-            <span id="frame-counter" class="muted-sm">OK: 0 • RS: 0 • Błędy: 0</span>
+            <span class="label" data-i18n="sig_title">Sygnał 225 kHz (CNR)</span>
+            <span id="cnr-quality" class="pill pill-muted" data-i18n="sig_none">Brak danych</span>
           </div>
+          <div class="cnr-readout">
+            <span id="cnr-value" class="cnr-big">--.- dB</span>
+          </div>
+          <div class="meter-track" aria-label="Poziom CNR w dB">
+            <div id="cnr-bar" class="meter-fill" style="width: 0%;"></div>
+          </div>
+          <div class="meter-scale">
+            <span>0</span>
+            <span>10</span>
+            <span>18</span>
+            <span>26</span>
+            <span>40 dB</span>
+          </div>
+
+          <div class="telemetry-grid telemetry-2x2">
+            <div class="metric-tile">
+              <span class="metric-label" data-i18n="met_phase">Szum fazy RMS</span>
+              <strong id="met-phase">— °</strong>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-label" data-i18n="met_fif">IF (cel 988,70 Hz)</span>
+              <strong id="met-fif">— Hz</strong>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-label" data-i18n="met_adc">ADC RMS (min..max)</span>
+              <strong id="met-adc">—</strong>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-label" data-i18n="met_last_frm">Ostatnia ramka</span>
+              <strong id="met-last-frm">—</strong>
+            </div>
+          </div>
+          <p class="hint-line" data-i18n="sig_hint">Obracaj pręt ferrytowy prostopadle do kierunku na Solec Kujawski, aby zmaksymalizować CNR.</p>
+        </div>
+      </div>
+
+      <!-- Podzakładki monitora: tylko jeden panel naraz -->
+      <div class="subtabs" role="tablist" aria-label="Panele monitora">
+        <button id="mon-tab-ats" class="subtab active" type="button" role="tab" aria-selected="true" aria-controls="mon-panel-ats" data-mon-tab="ats" data-i18n="tab_ats">📻 ATS-Mini &amp; Patch SSB</button>
+        <button id="mon-tab-audio" class="subtab" type="button" role="tab" aria-selected="false" aria-controls="mon-panel-audio" data-mon-tab="audio" tabindex="-1" data-i18n="tab_audio">🎧 Audio &amp; Odszumianie</button>
+        <button id="mon-tab-wifi" class="subtab" type="button" role="tab" aria-selected="false" aria-controls="mon-panel-wifi" data-mon-tab="wifi" tabindex="-1" data-i18n="tab_wifi">📶 Wi-Fi &amp; Serwer NTP</button>
+        <button id="mon-tab-diag" class="subtab" type="button" role="tab" aria-selected="false" aria-controls="mon-panel-diag" data-mon-tab="diag" tabindex="-1" data-i18n="tab_diag">🛠️ Diagnostyka (LED &amp; Konsola)</button>
+      </div>
+
+      <div class="subtab-panels">
+        <!-- PANEL: ATS-MINI V4 — SI4732, BATERIA, PATCH SSB -->
+        <div id="mon-panel-ats" class="panel subpanel ats-card" role="tabpanel" aria-labelledby="mon-tab-ats">
+          <div class="panel-head">
+            <div>
+              <h3 id="ats-heading" data-i18n="ats_card_title">Radio ATS-Mini V4 (SI4732)</h3>
+              <span class="muted-sm" data-i18n="ats_card_eyebrow">SI4732-A10 • LCD 320×170 • ADC2 IO11</span>
+            </div>
+            <div class="panel-pills">
+              <span id="ats-panel-pill" class="pill pill-muted">LCD: —</span>
+              <span id="ats-batt-pill" class="pill pill-muted">BAT: —</span>
+              <span id="ats-patch-pill" class="pill pill-muted" data-i18n="ats_patch_none">Patch SSB: brak</span>
+            </div>
+          </div>
+
+          <div class="telemetry-grid">
+            <div class="metric-tile">
+              <span class="metric-label" data-i18n="ats_met_mode">Tryb / Częstotliwość</span>
+              <strong id="ats-met-mode">—</strong>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-label" data-i18n="ats_met_rf">SI4732 RSSI / SNR</span>
+              <strong id="ats-met-rf">— dBµV / — dB</strong>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-label" data-i18n="ats_met_bfo">BFO / Głośność / Głośnik</span>
+              <strong id="ats-met-bfo">—</strong>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-label" data-i18n="ats_met_adc">Audio na IO11 (Pin 19)</span>
+              <strong id="ats-met-adc">— %</strong>
+            </div>
+          </div>
+
+          <div class="ctrl-row">
+            <div class="mode-segmented" role="group" aria-label="Tryb radia ATS-Mini V4">
+              <button id="btn-ats-am" class="mode-btn" type="button" disabled data-i18n="ats_btn_am">Jedynka 225 kHz AM</button>
+              <button id="btn-ats-eczas" class="mode-btn" type="button" disabled data-i18n="ats_btn_eczas">e-CzasPL 224 kHz USB</button>
+              <button id="btn-ats-lw" class="mode-btn" type="button" disabled data-i18n="ats_btn_lw">Fale długie (LW)</button>
+            </div>
+            <div class="mode-segmented" role="group" aria-label="BFO i głośność ATS-Mini V4">
+              <button id="btn-ats-bfo-dn" class="mode-btn" type="button" disabled>BFO −10</button>
+              <button id="btn-ats-bfo-up" class="mode-btn" type="button" disabled>BFO +10</button>
+              <button id="btn-ats-vol-dn" class="mode-btn" type="button" disabled>VOL −</button>
+              <button id="btn-ats-vol-up" class="mode-btn" type="button" disabled>VOL +</button>
+              <button id="btn-ats-spk" class="mode-btn" type="button" disabled data-i18n="ats_btn_spk">Głośnik</button>
+            </div>
+          </div>
+
+          <!-- Opcjonalny lokalny uploader patcha SSB (100% po stronie przeglądarki — zero binarnych blobów w repo) -->
+          <details class="disclosure disclosure-inline">
+            <summary>
+              <span class="disc-title" data-i18n="ats_patch_title">Opcjonalny patch SSB SI4732 (z własnego pliku lokalnego)</span>
+            </summary>
+            <div class="disclosure-body ats-patch-row">
+              <span id="ats-patch-status" class="muted-sm ats-patch-info" data-i18n="ats_patch_hint">
+                Jedynka AM działa bez patcha. Tryb 224 kHz USB (dekoder e-CzasPL) wymaga Twojego lokalnego pliku <code>patch_init.h</code> lub <code>.bin</code> — trafia przez Web Serial prosto do NVS radia.
+              </span>
+              <div class="ats-patch-actions">
+                <input id="inp-ssb-patch" type="file" accept=".h,.bin,.txt" class="hidden" />
+                <button id="btn-patch-pick" class="btn btn-secondary btn-sm" type="button" disabled data-i18n="ats_patch_upload">
+                  Wgraj lokalny patch SSB (.h / .bin)
+                </button>
+                <button id="btn-patch-clear" class="btn btn-ghost btn-sm" type="button" disabled data-i18n="ats_patch_clear">
+                  Usuń patch z NVS
+                </button>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- PANEL: AUDIO — JEDYNKA AM, ODSŁUCH I ODSZUMIANIE -->
+        <div id="mon-panel-audio" class="panel subpanel audio-card" role="tabpanel" aria-labelledby="mon-tab-audio" hidden>
+          <div class="panel-head">
+            <div>
+              <h3 id="audio-heading" data-i18n="audio_title">Polskie Radio Jedynka AM — odsłuch i odszumianie</h3>
+              <span class="muted-sm" data-i18n="audio_eyebrow">Zegar 225 kHz + Jedynka AM jednocześnie</span>
+            </div>
+            <div class="panel-pills">
+              <span id="rx-lo-pill" class="pill pill-muted">LO: 225,99 kHz</span>
+              <span id="audio-chain-pill" class="pill pill-muted" data-i18n="chain_bypass">Tor: Surowy (bypass)</span>
+              <button id="btn-audio-demo" class="btn btn-secondary btn-sm" type="button" data-i18n="audio_demo_start">
+                ▶ Testuj odsłuch (Demo)
+              </button>
+            </div>
+          </div>
+
+          <div class="mode-row">
+            <div class="mode-text">
+              <strong data-i18n="rx_mode_label">Tryb odbioru</strong>
+              <span id="rx-ctrl-hint" class="muted-sm" data-i18n="rx_ctrl_disconnected">
+                Połącz przez USB-C, aby przełączać tryb odbioru i wyjścia audio.
+              </span>
+            </div>
+            <div class="mode-segmented" role="group" aria-label="Tryb odbioru">
+              <button id="btn-mode-time" class="mode-btn active" type="button" disabled data-i18n="mode_time">
+                Zegar 225 kHz (wąskie IF)
+              </button>
+              <button id="btn-mode-radio" class="mode-btn" type="button" disabled data-i18n="mode_radio">
+                Zegar + Jedynka AM (szerokie IF)
+              </button>
+            </div>
+          </div>
+
+          <div class="toggle-columns">
+            <div class="toggle-group">
+              <span class="group-label" data-i18n="grp_device">Na urządzeniu (ESP32-S3)</span>
+              <div class="toggle-list">
+                <label class="toggle-row" for="sw-audio-usb">
+                  <span class="toggle-text">
+                    <strong data-i18n="sw_usb_label">Odsłuch przez USB</strong>
+                    <span class="muted-sm" data-i18n="sw_usb_sub">8 kHz G.711 µ-law → Web Audio. Domyślnie WYŁ.</span>
+                  </span>
+                  <span class="switch-wrap">
+                    <span id="sw-usb-state" class="switch-state" data-i18n="state_off">WYŁ</span>
+                    <input id="sw-audio-usb" type="checkbox" class="switch-input" disabled />
+                    <span class="switch-slider" aria-hidden="true"></span>
+                  </span>
+                </label>
+
+                <label class="toggle-row" for="sw-audio-pin">
+                  <span class="toggle-text">
+                    <strong data-i18n="sw_pin_label">Wyjście audio J6 (D2 / GPIO3)</strong>
+                    <span class="muted-sm" data-i18n="sw_pin_sub">Analogowe PWM + filtr RC na płytce MAIN.</span>
+                  </span>
+                  <span class="switch-wrap">
+                    <span id="sw-pin-state" class="switch-state" data-i18n="state_on">WŁ</span>
+                    <input id="sw-audio-pin" type="checkbox" class="switch-input" checked disabled />
+                    <span class="switch-slider" aria-hidden="true"></span>
+                  </span>
+                </label>
+
+                <label class="toggle-row" for="sw-esp-dnr">
+                  <span class="toggle-text">
+                    <strong data-i18n="sw_esp_dnr_label">ESP32 Noise Blanker (DNR)</strong>
+                    <span class="muted-sm" data-i18n="sw_esp_dnr_sub">Tłumi trzaski impulsowe na kanale AM.</span>
+                  </span>
+                  <span class="switch-wrap">
+                    <span id="sw-esp-dnr-state" class="switch-state" data-i18n="state_off">WYŁ</span>
+                    <input id="sw-esp-dnr" type="checkbox" class="switch-input" disabled />
+                    <span class="switch-slider" aria-hidden="true"></span>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div class="toggle-group">
+              <span class="group-label" data-i18n="grp_browser">W przeglądarce (0% obciążenia ESP32)</span>
+              <div class="toggle-list">
+                <label class="toggle-row" for="sw-dsp-dnr">
+                  <span class="toggle-text">
+                    <strong data-i18n="sw_dsp_label">Odszumianie DSP (DNR)</strong>
+                    <span class="muted-sm" data-i18n="sw_dsp_sub">Pasmo mowy 300–3100 Hz + Auto-Notch.</span>
+                  </span>
+                  <span class="switch-wrap">
+                    <span id="sw-dsp-state" class="switch-state" data-i18n="state_off">WYŁ</span>
+                    <input id="sw-dsp-dnr" type="checkbox" class="switch-input" />
+                    <span class="switch-slider" aria-hidden="true"></span>
+                  </span>
+                </label>
+
+                <label class="toggle-row" for="sw-ai-speech">
+                  <span class="toggle-text">
+                    <strong data-i18n="sw_ai_label">Odszumianie AI mowy</strong>
+                    <span class="muted-sm" data-i18n="sw_ai_sub">Eksperymentalna bramka mowy w Web Audio.</span>
+                  </span>
+                  <span class="switch-wrap">
+                    <span id="sw-ai-state" class="switch-state" data-i18n="state_off">WYŁ</span>
+                    <input id="sw-ai-speech" type="checkbox" class="switch-input" />
+                    <span class="switch-slider" aria-hidden="true"></span>
+                  </span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <details class="disclosure disclosure-inline">
+            <summary><span class="disc-title" data-i18n="details_tech">Szczegóły techniczne</span></summary>
+            <div class="disclosure-body">
+              <p class="audio-note" data-i18n="audio_honest_note">
+                W trybie szerokopasmowym DSP rozdziela kanał zegara i obwiednię AM 8 kHz.
+              </p>
+            </div>
+          </details>
+        </div>
+
+        <!-- PANEL: WI-FI, WEB RADIO (/radio.wav) I NTP STRATUM 1 (OPCJONALNY — DOMYŚLNIE WYŁ) -->
+        <div id="mon-panel-wifi" class="panel subpanel wifi-card" role="tabpanel" aria-labelledby="mon-tab-wifi" hidden>
+          <div class="panel-head">
+            <div>
+              <h3 id="wifi-heading" data-i18n="wifi_title">Serwer Wi-Fi, Web Radio i NTP</h3>
+              <span class="muted-sm" data-i18n="wifi_eyebrow">Opcjonalny • domyślnie WYŁ • HTTP + /radio.wav + NTP UDP:123</span>
+            </div>
+            <div class="panel-pills">
+              <span id="wifi-state-badge" class="pill pill-muted" data-i18n="wifi_st_off">WYŁ</span>
+              <span id="wifi-rssi-pill" class="pill pill-muted">RSSI: —</span>
+              <span id="wifi-tx-pill" class="pill pill-accent">TX: 11 dBm</span>
+            </div>
+          </div>
+
+          <div class="toggle-list">
+            <label class="toggle-row" for="sw-wifi-on">
+              <span class="toggle-text">
+                <strong data-i18n="wifi_sw_label">Włącz serwer Wi-Fi</strong>
+                <span class="muted-sm" data-i18n="wifi_sw_sub">Bez zapisanej sieci startuje własny AP: <code>eczas-ats-mini-serwer</code> (XIAO: <code>eCzas-225kHz</code>).</span>
+              </span>
+              <span class="switch-wrap">
+                <span id="sw-wifi-state" class="switch-state" data-i18n="state_off">WYŁ</span>
+                <input id="sw-wifi-on" type="checkbox" class="switch-input" disabled />
+                <span class="switch-slider" aria-hidden="true"></span>
+              </span>
+            </label>
+          </div>
+
+          <p class="info-line" data-i18n="wifi_sync_info">
+            ⏱️ ATS-Mini V4 co godzinę o <strong>xx:57</strong> wstrzymuje Wi-Fi na nasłuch e-CzasPL i wznawia je po ramce CRC OK.
+          </p>
+
+          <div id="wifi-links-box" class="wifi-links-grid hidden">
+            <div class="wifi-link-tile">
+              <span class="metric-label" data-i18n="wifi_link_dash">Panel WWW (zegar i status)</span>
+              <a id="wifi-link-root" href="#" target="_blank" rel="noopener">http://0.0.0.0/</a>
+            </div>
+            <div class="wifi-link-tile">
+              <span class="metric-label" data-i18n="wifi_link_radio">Strumień audio (telefon / VLC)</span>
+              <a id="wifi-link-wav" href="#" target="_blank" rel="noopener">http://0.0.0.0/radio.wav</a>
+            </div>
+            <div class="wifi-link-tile">
+              <span class="metric-label" data-i18n="wifi_link_ntp">Serwer czasu NTP Stratum 1</span>
+              <strong id="wifi-ntp-addr"><code>0.0.0.0:123</code></strong>
+            </div>
+          </div>
+
+          <details class="disclosure disclosure-inline">
+            <summary><span class="disc-title" data-i18n="wifi_creds_title">Zapisz własną sieć Wi-Fi (SSID i hasło)</span></summary>
+            <div class="disclosure-body">
+              <div class="wifi-form-row">
+                <div class="wifi-field">
+                  <label for="inp-wifi-ssid" data-i18n="wifi_ssid_label">Nazwa sieci Wi-Fi (SSID)</label>
+                  <input id="inp-wifi-ssid" class="wifi-input" type="text" maxlength="32" placeholder="MojaSiecWiFi" disabled />
+                </div>
+                <div class="wifi-field">
+                  <label for="inp-wifi-pass" data-i18n="wifi_pass_label">Hasło (puste = sieć otwarta)</label>
+                  <input id="inp-wifi-pass" class="wifi-input" type="password" maxlength="63" placeholder="••••••••" disabled />
+                </div>
+                <button id="btn-wifi-save" class="btn btn-secondary" type="button" disabled data-i18n="wifi_save_btn">
+                  Zapisz sieć i połącz
+                </button>
+              </div>
+              <p class="audio-note" data-i18n="wifi_honest_note">
+                Cisza RF przede wszystkim: Wi-Fi jest domyślnie WYŁ przy każdym starcie i pracuje z mocą 11 dBm.
+              </p>
+            </div>
+          </details>
+        </div>
+
+        <!-- PANEL: DIAGNOSTYKA — 4 DIODY, LICZNIKI RAMEK, KONSOLA -->
+        <div id="mon-panel-diag" class="panel subpanel" role="tabpanel" aria-labelledby="mon-tab-diag" hidden>
+          <div class="panel-head">
+            <div>
+              <h3 data-i18n="leds_title">Diody statusowe</h3>
+              <span class="muted-sm" data-i18n="leds_sub">D1–D4 płytki MAIN (sterowane telemetrią)</span>
+            </div>
+            <div class="panel-pills">
+              <span id="frame-counter" class="pill pill-muted">OK: 0 • RS: 0 • Błędy: 0</span>
+            </div>
+          </div>
+
           <div class="led-grid">
             <div class="led-item" id="led-frm" title="D1 (GPIO2) — odebrana ramka czasu (500 ms)">
               <span class="led-bulb led-red"></span>
@@ -265,487 +746,40 @@
               </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      <!-- Wskaźnik sygnału (strojenie anteny) + telemetria -->
-      <div class="subcard signal-card">
-        <div class="signal-head">
-          <div>
-            <span class="label" data-i18n="sig_title">Jakość sygnału 225 kHz (strojenie pręta ferrytowego)</span>
-            <p class="muted-sm" data-i18n="sig_hint">
-              Obracaj antenę ferrytową na biurku (prostopadle do kierunku na Solec Kujawski), aby uzyskać maksymalny CNR i jak najmniejszy szum fazy.
-            </p>
-          </div>
-          <div class="cnr-readout">
-            <span id="cnr-value" class="cnr-big">--.- dB</span>
-            <span id="cnr-quality" class="pill pill-muted" data-i18n="sig_none">Brak danych</span>
-          </div>
-        </div>
-
-        <div class="meter-track" aria-label="Poziom CNR w dB">
-          <div id="cnr-bar" class="meter-fill" style="width: 0%;"></div>
-        </div>
-        <div class="meter-scale">
-          <span>0 dB</span>
-          <span>10 dB</span>
-          <span>18 dB</span>
-          <span>26 dB</span>
-          <span>40 dB</span>
-        </div>
-
-        <div class="telemetry-grid">
-          <div class="metric-tile">
-            <span class="metric-label" data-i18n="met_phase">Szum fazy RMS</span>
-            <strong id="met-phase">— °</strong>
-          </div>
-          <div class="metric-tile">
-            <span class="metric-label" data-i18n="met_fif">Częstotliwość IF (cel 988,70 Hz)</span>
-            <strong id="met-fif">— Hz</strong>
-          </div>
-          <div class="metric-tile">
-            <span class="metric-label" data-i18n="met_adc">Poziom ADC (RMS / zakres)</span>
-            <strong id="met-adc">—</strong>
-          </div>
-          <div class="metric-tile">
-            <span class="metric-label" data-i18n="met_last_frm">Ostatnia ramka (status / RS / D)</span>
-            <strong id="met-last-frm">—</strong>
-          </div>
-        </div>
-      </div>
-
-      <!-- Pasek postępu minuty 0..59 s (ramki co 3 s) -->
-      <div class="subcard frame-progress-card">
-        <div class="clock-header">
-          <span class="label" data-i18n="prog_title">Postęp minuty i ramek e-CzasPL (0–59 s, ramka co 3 s)</span>
-          <span id="minute-sec-label" class="muted-sm">-- / 60 s</span>
-        </div>
-        <div class="minute-track">
-          <div id="minute-bar" class="minute-fill" style="width: 0%;"></div>
-          <div id="minute-slots" class="minute-slots" aria-hidden="true"></div>
-        </div>
-      </div>
-
-      <!-- KARTA: ATS-MINI V4 — RADIO SI4732, BATERIA I OPCJONALNY LOKALNY PATCH SSB -->
-      <div class="subcard ats-card" aria-labelledby="ats-heading">
-        <div class="audio-head">
-          <div>
-            <span class="eyebrow" data-i18n="ats_card_eyebrow">ATS-Mini V4 • SI4732-A10 (I2C) + Ekran 320×170 (ST7789/GC9307) + ADC2 IO11</span>
-            <h3 id="ats-heading" data-i18n="ats_card_title">
-              Sterowanie ATS-Mini V4, bateria i opcjonalny patch SSB (NVS)
-            </h3>
-          </div>
-          <div class="audio-head-actions">
-            <span id="ats-panel-pill" class="pill pill-muted">LCD: —</span>
-            <span id="ats-batt-pill" class="pill pill-muted">BAT: —</span>
-            <span id="ats-patch-pill" class="pill pill-muted" data-i18n="ats_patch_none">Patch SSB: brak</span>
-          </div>
-        </div>
-
-        <div class="telemetry-grid">
-          <div class="metric-tile">
-            <span class="metric-label" data-i18n="ats_met_mode">Tryb / Częstotliwość</span>
-            <strong id="ats-met-mode">—</strong>
-          </div>
-          <div class="metric-tile">
-            <span class="metric-label" data-i18n="ats_met_rf">SI4732 RSSI / SNR</span>
-            <strong id="ats-met-rf">— dBµV / — dB</strong>
-          </div>
-          <div class="metric-tile">
-            <span class="metric-label" data-i18n="ats_met_bfo">BFO / Głośność / Głośnik</span>
-            <strong id="ats-met-bfo">—</strong>
-          </div>
-          <div class="metric-tile">
-            <span class="metric-label" data-i18n="ats_met_adc">Poziom audio na IO11 (Pin 19)</span>
-            <strong id="ats-met-adc">— %</strong>
-          </div>
-        </div>
-
-        <div class="radio-ctrl-box">
-          <div class="ats-btn-row">
-            <div class="mode-segmented" role="group" aria-label="Tryb radia ATS-Mini V4">
-              <button id="btn-ats-am" class="mode-btn" type="button" disabled data-i18n="ats_btn_am">Jedynka 225 kHz AM</button>
-              <button id="btn-ats-eczas" class="mode-btn" type="button" disabled data-i18n="ats_btn_eczas">e-CzasPL 224 kHz USB</button>
-              <button id="btn-ats-lw" class="mode-btn" type="button" disabled data-i18n="ats_btn_lw">Fale długie (LW)</button>
+          <div class="terminal-card">
+            <div class="terminal-bar">
+              <div class="terminal-filters" role="group" aria-label="Filtr logów">
+                <button class="chip-btn active" data-log-filter="all" type="button" data-i18n="log_all">Wszystkie</button>
+                <button class="chip-btn" data-log-filter="frm_evt" type="button">FRM / EVT</button>
+                <button class="chip-btn" data-log-filter="sts" type="button">STS</button>
+              </div>
+              <div class="terminal-tools">
+                <label class="check-inline">
+                  <input id="chk-autoscroll" type="checkbox" checked />
+                  <span data-i18n="log_autoscroll">Autoprzewijanie</span>
+                </label>
+                <button id="btn-log-pause" class="btn btn-ghost btn-sm" type="button" data-i18n="log_pause">Pauza</button>
+                <button id="btn-log-copy" class="btn btn-ghost btn-sm" type="button" data-i18n="log_copy">Kopiuj</button>
+                <button id="btn-log-clear" class="btn btn-ghost btn-sm" type="button" data-i18n="log_clear">Wyczyść</button>
+              </div>
             </div>
-            <div class="mode-segmented" role="group" aria-label="BFO i głośność ATS-Mini V4">
-              <button id="btn-ats-bfo-dn" class="mode-btn" type="button" disabled>BFO −10 Hz</button>
-              <button id="btn-ats-bfo-up" class="mode-btn" type="button" disabled>BFO +10 Hz</button>
-              <button id="btn-ats-vol-dn" class="mode-btn" type="button" disabled>VOL −</button>
-              <button id="btn-ats-vol-up" class="mode-btn" type="button" disabled>VOL +</button>
-              <button id="btn-ats-spk" class="mode-btn" type="button" disabled data-i18n="ats_btn_spk">Głośnik</button>
-            </div>
-          </div>
-
-          <!-- Opcjonalny lokalny uploader patcha SSB (100% po stronie przeglądarki — zero binarnych blobów w repo) -->
-          <div class="ats-patch-row">
-            <div class="ats-patch-info">
-              <strong data-i18n="ats_patch_title">Opcjonalny patch SSB SI4732 (wyłącznie z własnego pliku lokalnego)</strong>
-              <span id="ats-patch-status" class="muted-sm" data-i18n="ats_patch_hint">
-                Polskie Radio Jedynka 225 kHz AM działa bez patcha. Aby włączyć tryb 224 kHz USB SSB (dekoder e-CzasPL), wskaż swój lokalny plik <code>patch_init.h</code> lub <code>.bin</code> — zostanie wysłany bezpośrednio do pamięci NVS Twojego ATS-Mini V4 przez Web Serial (żaden plik zastrzeżony nie jest hostowany w tym repozytorium).
-              </span>
-            </div>
-            <div class="ats-patch-actions">
-              <input id="inp-ssb-patch" type="file" accept=".h,.bin,.txt" class="hidden" />
-              <button id="btn-patch-pick" class="btn btn-secondary btn-sm" type="button" disabled data-i18n="ats_patch_upload">
-                Wgraj lokalny patch SSB (.h / .bin)
-              </button>
-              <button id="btn-patch-clear" class="btn btn-ghost btn-sm" type="button" disabled data-i18n="ats_patch_clear">
-                Usuń patch z NVS
-              </button>
-            </div>
+            <pre id="serial-log" class="terminal-output" aria-live="off"></pre>
+            <form id="serial-cmd-form" class="terminal-input" autocomplete="off">
+              <span class="prompt" aria-hidden="true">&gt;</span>
+              <input
+                id="inp-serial-cmd"
+                type="text"
+                maxlength="200"
+                spellcheck="false"
+                placeholder="STATUS, ATS, WIFI ON…"
+                aria-label="Komenda Serial / Serial command"
+                disabled
+              />
+              <button id="btn-serial-send" class="btn btn-secondary btn-sm" type="submit" disabled data-i18n="cmd_send">Wyślij</button>
+            </form>
           </div>
         </div>
-      </div>
-
-      <!-- KARTA: POLSKIE RADIO JEDYNKA AM + ODSŁUCH I ODSZUMIANIE AUDIO (REV 2.2) -->
-      <div class="subcard audio-card" aria-labelledby="audio-heading">
-        <div class="audio-head">
-          <div>
-            <span class="eyebrow" data-i18n="audio_eyebrow">Rev 2.2 • Jednoczesny odbiór Zegara 225 kHz + Polskiego Radia Jedynka AM</span>
-            <h3 id="audio-heading" data-i18n="audio_title">
-              Polskie Radio Jedynka AM (225 kHz) — odsłuch i odszumianie
-            </h3>
-          </div>
-          <div class="audio-head-actions">
-            <span id="rx-lo-pill" class="pill pill-muted">LO: 225,99 kHz</span>
-            <span id="audio-chain-pill" class="pill pill-muted" data-i18n="chain_bypass">Tor: Surowy (bypass)</span>
-            <button id="btn-audio-demo" class="btn btn-secondary btn-sm" type="button" data-i18n="audio_demo_start">
-              Testuj odsłuch (Demo szumu 225 kHz)
-            </button>
-          </div>
-        </div>
-
-        <!-- Sterowanie odbiornikiem XIAO ESP32-S3 przez USB-Serial -->
-        <div class="radio-ctrl-box">
-          <div class="mode-row">
-            <div class="mode-text">
-              <strong data-i18n="rx_mode_label">Tryb odbioru (ESP32-S3)</strong>
-              <span id="rx-ctrl-hint" class="muted-sm" data-i18n="rx_ctrl_disconnected">
-                Połącz przez USB-C, aby przełączać tryb odbioru i wyjścia audio na płytce XIAO ESP32-S3.
-              </span>
-            </div>
-            <div class="mode-segmented" role="group" aria-label="Tryb odbioru">
-              <button id="btn-mode-time" class="mode-btn active" type="button" disabled data-i18n="mode_time">
-                Zegar 225 kHz (wąskie IF)
-              </button>
-              <button id="btn-mode-radio" class="mode-btn" type="button" disabled data-i18n="mode_radio">
-                Zegar + Polskie Radio Jedynka AM (szerokie IF)
-              </button>
-            </div>
-          </div>
-
-          <div class="toggle-list toggle-list-compact">
-            <label class="toggle-row" for="sw-audio-usb">
-              <span class="toggle-text">
-                <strong data-i18n="sw_usb_label">Odsłuch na żywo przez USB (8 kHz G.711 µ-law → Web Audio)</strong>
-                <span class="muted-sm" data-i18n="sw_usb_sub">
-                  Domyślnie WYŁ. Włączenie uruchamia strumień audio przez USB-C i przepuszcza go przez poniższe filtry Web Audio.
-                </span>
-              </span>
-              <span class="switch-wrap">
-                <span id="sw-usb-state" class="switch-state" data-i18n="state_off">WYŁ</span>
-                <input id="sw-audio-usb" type="checkbox" class="switch-input" disabled />
-                <span class="switch-slider" aria-hidden="true"></span>
-              </span>
-            </label>
-
-            <label class="toggle-row" for="sw-audio-pin">
-              <span class="toggle-text">
-                <strong data-i18n="sw_pin_label">Wyjście audio na pin D2 (GPIO3 / złącze J6 AUDIO_OUT)</strong>
-                <span class="muted-sm" data-i18n="sw_pin_sub">
-                  Sprzętowy sygnał analogowy (312,5 kHz PWM + filtr RC R34/C31/C32) na płytce MAIN Rev 2.2.
-                </span>
-              </span>
-              <span class="switch-wrap">
-                <span id="sw-pin-state" class="switch-state" data-i18n="state_on">WŁ</span>
-                <input id="sw-audio-pin" type="checkbox" class="switch-input" checked disabled />
-                <span class="switch-slider" aria-hidden="true"></span>
-              </span>
-            </label>
-
-            <label class="toggle-row" for="sw-esp-dnr">
-              <span class="toggle-text">
-                <strong data-i18n="sw_esp_dnr_label">ESP32 Noise Blanker (DNR — tłumienie trzasków impulsowych)</strong>
-                <span class="muted-sm" data-i18n="sw_esp_dnr_sub">
-                  Domyślnie WYŁ. Lekki filtr impulsowy w DSP ESP32-S3 na kanale AM 8 kHz (bez wpływu na kanał zegara).
-                </span>
-              </span>
-              <span class="switch-wrap">
-                <span id="sw-esp-dnr-state" class="switch-state" data-i18n="state_off">WYŁ</span>
-                <input id="sw-esp-dnr" type="checkbox" class="switch-input" disabled />
-                <span class="switch-slider" aria-hidden="true"></span>
-              </span>
-            </label>
-          </div>
-        </div>
-
-        <div class="toggle-list">
-          <label class="toggle-row" for="sw-dsp-dnr">
-            <span class="toggle-text">
-              <strong data-i18n="sw_dsp_label">Odszumianie DSP (DNR: filtr pasmowy mowy + Auto-Notch + redukcja szumu)</strong>
-              <span class="muted-sm" data-i18n="sw_dsp_sub">
-                Filtr 300–3100 Hz, automatyczne wycinanie brumu 100 Hz, gwizdu 989 Hz i pisku przetwornicy 4,2 kHz.
-              </span>
-            </span>
-            <span class="switch-wrap">
-              <span id="sw-dsp-state" class="switch-state" data-i18n="state_off">WYŁ</span>
-              <input id="sw-dsp-dnr" type="checkbox" class="switch-input" />
-              <span class="switch-slider" aria-hidden="true"></span>
-            </span>
-          </label>
-
-          <label class="toggle-row" for="sw-ai-speech">
-            <span class="toggle-text">
-              <strong data-i18n="sw_ai_label">Odszumianie AI mowy (eksperymentalne, po stronie przeglądarki — 0% obciążenia ESP32)</strong>
-              <span class="muted-sm" data-i18n="sw_ai_sub">
-                Widmowa bramka aktywności mowy i tłumienie szumu tła między sylabami w Web Audio API.
-              </span>
-            </span>
-            <span class="switch-wrap">
-              <span id="sw-ai-state" class="switch-state" data-i18n="state_off">WYŁ</span>
-              <input id="sw-ai-speech" type="checkbox" class="switch-input" />
-              <span class="switch-slider" aria-hidden="true"></span>
-            </span>
-          </label>
-        </div>
-
-        <p class="audio-note" data-i18n="audio_honest_note">
-          <strong>Rev 2.2 na żywo:</strong> Jednoczesny odbiór <strong>Polskiego Radia Program I (Jedynka, AM na 225 kHz)</strong> i <strong>zegara atomowego e-CzasPL (PM na 225 kHz)</strong> działa już na pojedynczym XIAO ESP32-S3! W trybie szerokopasmowym (LO = 215,05 kHz, IF = 9,95 kHz) DSP rozdziela kanał zegara (DDC → 988,7 Hz) oraz obwiednię AM 8 kHz (ortogonalną do modulacji fazy ±1 rad) na sprzętowe wyjście <code>J6 AUDIO_OUT (D2/GPIO3)</code> i opcjonalny strumień USB. Oba filtry Web Audio (DSP DNR i AI mowy) działają w 100% lokalnie w przeglądarce (domyślnie WYŁ, 0% obciążenia ESP32).
-        </p>
-      </div>
-
-      <!-- KARTA: SERWER WI-FI, WEB RADIO (/radio.wav) I NTP STRATUM 1 (OPCJONALNY — DOMYŚLNIE WYŁ) -->
-      <div class="subcard wifi-card" aria-labelledby="wifi-heading">
-        <div class="audio-head">
-          <div>
-            <span class="eyebrow" data-i18n="wifi_eyebrow">Rdzeń 0 • Lokalny panel WWW, strumień /radio.wav i serwer NTP Stratum 1 (UDP:123)</span>
-            <h3 id="wifi-heading" data-i18n="wifi_title">
-              Serwer Wi-Fi, Web Radio i NTP (opcjonalny — domyślnie WYŁ)
-            </h3>
-          </div>
-          <div class="audio-head-actions">
-            <span id="wifi-state-badge" class="pill pill-muted" data-i18n="wifi_st_off">WYŁ</span>
-            <span id="wifi-rssi-pill" class="pill pill-muted">RSSI: —</span>
-            <span id="wifi-tx-pill" class="pill pill-accent">TX: 11 dBm</span>
-          </div>
-        </div>
-
-        <div class="radio-ctrl-box">
-          <div class="toggle-list toggle-list-compact" style="margin-top: 0;">
-            <label class="toggle-row" for="sw-wifi-on">
-              <span class="toggle-text">
-                <strong data-i18n="wifi_sw_label">Włącz serwer Wi-Fi (HTTP + /radio.wav + NTP UDP:123)</strong>
-                <span class="muted-sm" data-i18n="wifi_sw_sub">
-                  Domyślnie WYŁ przy starcie dla ciszy RF na 225 kHz. Gdy brak zapisanej sieci, odbiornik uruchamia własny punkt dostępowy (ATS-Mini V4: <code>eczas-ats-mini-serwer</code>, XIAO: <code>eCzas-225kHz</code>).
-                </span>
-              </span>
-              <span class="switch-wrap">
-                <span id="sw-wifi-state" class="switch-state" data-i18n="state_off">WYŁ</span>
-                <input id="sw-wifi-on" type="checkbox" class="switch-input" disabled />
-                <span class="switch-slider" aria-hidden="true"></span>
-              </span>
-            </label>
-          </div>
-
-          <div class="wifi-form-row">
-            <div class="wifi-field">
-              <label for="inp-wifi-ssid" data-i18n="wifi_ssid_label">Nazwa sieci Wi-Fi (SSID)</label>
-              <input id="inp-wifi-ssid" class="wifi-input" type="text" maxlength="32" placeholder="MojaSiecWiFi" disabled />
-            </div>
-            <div class="wifi-field">
-              <label for="inp-wifi-pass" data-i18n="wifi_pass_label">Hasło Wi-Fi (puste = sieć otwarta)</label>
-              <input id="inp-wifi-pass" class="wifi-input" type="password" maxlength="63" placeholder="••••••••" disabled />
-            </div>
-            <button id="btn-wifi-save" class="btn btn-secondary" type="button" disabled data-i18n="wifi_save_btn">
-              Zapisz sieć i połącz
-            </button>
-          </div>
-
-          <div id="wifi-links-box" class="wifi-links-grid hidden">
-            <div class="wifi-link-tile">
-              <span class="metric-label" data-i18n="wifi_link_dash">Panel WWW (zegar i status)</span>
-              <a id="wifi-link-root" href="#" target="_blank" rel="noopener">http://0.0.0.0/</a>
-            </div>
-            <div class="wifi-link-tile">
-              <span class="metric-label" data-i18n="wifi_link_radio">Strumień audio (telefon / VLC)</span>
-              <a id="wifi-link-wav" href="#" target="_blank" rel="noopener">http://0.0.0.0/radio.wav</a>
-            </div>
-            <div class="wifi-link-tile">
-              <span class="metric-label" data-i18n="wifi_link_ntp">Serwer czasu NTP Stratum 1</span>
-              <strong id="wifi-ntp-addr"><code>0.0.0.0:123</code></strong>
-            </div>
-          </div>
-        </div>
-
-        <p class="audio-note" data-i18n="wifi_honest_note">
-          <strong>Cisza RF przede wszystkim:</strong> Moduł Wi-Fi jest <strong>domyślnie WYŁĄCZONY przy każdym starcie</strong>, a po włączeniu pracuje z obniżoną mocą nadajnika <strong>11 dBm</strong> na rdzeniu Core 0 (bez konfliktu z <code>ADC1_CH0 / GPIO1</code>). Dla najwyższego CNR na falach długich 225 kHz trzymaj płytkę antenową <code>HEAD</code> w odległości <strong>1–2 m</strong> od płytki <code>MAIN</code> z XIAO ESP32-S3.
-        </p>
-      </div>
-
-      <!-- Surowy terminal logów -->
-      <div class="subcard terminal-card">
-        <div class="terminal-bar">
-          <div class="terminal-filters" role="group" aria-label="Filtr logów">
-            <button class="chip-btn active" data-log-filter="all" type="button" data-i18n="log_all">Wszystkie</button>
-            <button class="chip-btn" data-log-filter="frm_evt" type="button">FRM / EVT</button>
-            <button class="chip-btn" data-log-filter="sts" type="button">STS</button>
-          </div>
-          <div class="terminal-tools">
-            <label class="check-inline">
-              <input id="chk-autoscroll" type="checkbox" checked />
-              <span data-i18n="log_autoscroll">Autoprzewijanie</span>
-            </label>
-            <button id="btn-log-pause" class="btn btn-ghost btn-sm" type="button" data-i18n="log_pause">Pauza</button>
-            <button id="btn-log-copy" class="btn btn-ghost btn-sm" type="button" data-i18n="log_copy">Kopiuj</button>
-            <button id="btn-log-clear" class="btn btn-ghost btn-sm" type="button" data-i18n="log_clear">Wyczyść</button>
-          </div>
-        </div>
-        <pre id="serial-log" class="terminal-output" aria-live="off"></pre>
-      </div>
-    </section>
-
-    <!-- SEKCJA 3: SPRZĘT — GŁÓWNA METODA ATS-MINI V4 + ALTERNATYWA DIY XIAO REV 2.2 -->
-    <section class="card" aria-labelledby="hw-heading">
-      <div class="section-head">
-        <div>
-          <span class="eyebrow" data-i18n="hw_eyebrow">Sprzęt • 2 drogi: gotowe ATS-Mini V4 (polecana) lub własna płytka DIY Rev 2.2</span>
-          <h2 id="hw-heading" data-i18n="hw_title">Jak zbudować odbiornik — wybierz swoją ścieżkę</h2>
-        </div>
-        <a
-          class="btn btn-outline btn-sm"
-          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/doc/ATS_MINI.md"
-          target="_blank"
-          rel="noopener"
-          data-i18n="hw_ats_link"
-        >Przewodnik ATS-Mini V4 (Polecana)</a>
-      </div>
-
-      <div class="subcard ats-hw-feature">
-        <div class="clock-header">
-          <span class="label" data-i18n="hw_ats_badge">Ścieżka 1 (Polecana, główna) — ATS-Mini V4 + 1 kabelek</span>
-          <span class="pill pill-ok" data-i18n="hw_ats_time">~15 minut • bez zamawiania PCB</span>
-        </div>
-        <p class="muted-sm" data-i18n="hw_ats_intro">
-          Kup gotowe kieszonkowe radio <strong>ATS-Mini V4</strong> (ESP32-S3 + SI4732-A10 + kolorowy ekran LCD 320×170 + enkoder + akumulator). Wgraj firmware 1 kliknięciem u góry strony — <strong>Polskie Radio Jedynka 225 kHz AM</strong> działa od razu, a po dolutowaniu <strong>1 przewodu do Pin 19 (IO11)</strong> radio staje się pełnym zegarem atomowym <strong>e-CzasPL 225 kHz</strong>!
-        </p>
-        <div class="download-bar" style="margin-top: 12px;">
-          <a
-            class="btn btn-primary"
-            href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/doc/ATS_MINI.md"
-            target="_blank"
-            rel="noopener"
-            data-i18n="hw_ats_guide_btn"
-          >Instrukcja krok po kroku (ATS-Mini V4)</a>
-          <a
-            class="btn btn-secondary"
-            href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest/download/eczas-ats-mini-v4-merged.bin"
-            target="_blank"
-            rel="noopener"
-            data-i18n="dl_ats_fw_bin"
-          >Pobierz firmware ATS-Mini V4 (.bin)</a>
-          <a
-            class="btn btn-outline"
-            href="./assets/ats_mini_v4_wiring_render.png"
-            target="_blank"
-            rel="noopener"
-            data-i18n="ats_open_hd"
-          >Otwórz schemat HD (PNG)</a>
-        </div>
-      </div>
-
-      <div class="section-head" style="margin-top: 22px;">
-        <div>
-          <span class="eyebrow" data-i18n="hw_diy_eyebrow">Ścieżka 2 (DIY / Stacjonarna) • Płytki Rev 2.2 JLCPCB PCBA + Seeed Studio XIAO ESP32-S3</span>
-          <h3 style="margin: 2px 0 0;" data-i18n="hw_diy_title">Własny odbiornik z wyjściem 1PPS i NMEA (4 kroki montażu)</h3>
-        </div>
-        <a
-          class="btn btn-outline btn-sm"
-          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/ESP32/hardware/README.md"
-          target="_blank"
-          rel="noopener"
-          data-i18n="hw_docs_link"
-        >Pełna instrukcja JLCPCB i BOM</a>
-      </div>
-
-      <div class="steps-grid">
-        <article class="step-card">
-          <span class="step-num">1</span>
-          <h3 data-i18n="step1_t">Cewka L1</h3>
-          <p data-i18n="step1_d">
-            Przylutuj 2 wyprowadzenia anteny ferrytowej (~1,5 mH z modułu DCF77) do padów <code>L1</code> na płytce <code>HEAD</code>. Trymer <code>CT1</code> nie jest wymagany (DNP).
-          </p>
-        </article>
-        <article class="step-card">
-          <span class="step-num">2</span>
-          <h3 data-i18n="step2_t">Kabelek 3-pin HEAD↔MAIN</h3>
-          <p data-i18n="step2_d">
-            Połącz złącza <code>J1</code> ↔ <code>J2</code> kablem 3-żyłowym w ekranie (0,5–2 m: <code>+5V_HEAD</code>, sygnał, <code>GND</code>), aby odsunąć antenę od zakłóceń komputera.
-          </p>
-        </article>
-        <article class="step-card">
-          <span class="step-num">3</span>
-          <h3 data-i18n="step3_t">XIAO ESP32-S3</h3>
-          <p data-i18n="step3_d">
-            Wlutuj 2 listwy żeńskie 1×7 w miejsce <code>U5</code> na płytce <code>MAIN</code> i wepnij moduł <strong>Seeed Studio XIAO ESP32-S3</strong> portem USB-C w stronę górnej krawędzi.
-          </p>
-        </article>
-        <article class="step-card">
-          <span class="step-num">4</span>
-          <h3 data-i18n="step4_t">USB-C + 1 klik</h3>
-          <p data-i18n="step4_d">
-            Podłącz przewód USB-C do komputera, kliknij <strong>„Wgraj firmware (1 klik)”</strong> u góry strony i obróć pręt ferrytowy na najlepszy CNR.
-          </p>
-        </article>
-      </div>
-
-      <div class="boards-grid">
-        <figure class="board-card">
-          <img
-            src="./img/eczas_head_top.png"
-            data-fallback="https://raw.githubusercontent.com/cino893/TimeReceiver225kHz-ATS-Mini/main/ESP32/hardware/head/eczas_head_top.png"
-            alt="Płytka antenowa HEAD 45x28 mm (widok od góry)"
-            loading="lazy"
-          />
-          <figcaption>
-            <strong>HEAD (45 × 28 mm)</strong> — <span data-i18n="head_cap">Antena ferrytowa L1 + wtórnik JFET (9 SMD JLCPCB)</span>
-          </figcaption>
-        </figure>
-        <figure class="board-card">
-          <img
-            src="./img/eczas_main_top.png"
-            data-fallback="https://raw.githubusercontent.com/cino893/TimeReceiver225kHz-ATS-Mini/main/ESP32/hardware/main/eczas_main_top.png"
-            alt="Płytka główna MAIN 94x56 mm (widok od góry)"
-            loading="lazy"
-          />
-          <figcaption>
-            <strong>MAIN (94 × 56 mm)</strong> — <span data-i18n="main_cap">Odbiornik RF/IF 15,6 kHz + wyjście audio J6 + 4 LED + XIAO ESP32-S3 (50 SMD JLCPCB)</span>
-          </figcaption>
-        </figure>
-      </div>
-
-      <div class="download-bar">
-        <a
-          class="btn btn-primary"
-          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest/download/eczas-head-jlcpcb-pcba.zip"
-          target="_blank"
-          rel="noopener"
-          data-i18n="dl_head_zip"
-        >Pobierz pakiet HEAD (JLCPCB PCBA)</a>
-        <a
-          class="btn btn-primary"
-          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest/download/eczas-main-jlcpcb-pcba.zip"
-          target="_blank"
-          rel="noopener"
-          data-i18n="dl_main_zip"
-        >Pobierz pakiet MAIN (JLCPCB PCBA)</a>
-        <a
-          class="btn btn-secondary"
-          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest/download/eczas-xiao-esp32s3-merged.bin"
-          target="_blank"
-          rel="noopener"
-          data-i18n="dl_fw_bin"
-        >Pobierz firmware (.bin)</a>
       </div>
     </section>
   </main>
@@ -753,11 +787,31 @@
   <footer class="footer">
     <div class="container footer-inner">
       <span data-i18n="footer_left">Odbiornik czasu e-CzasPL 225 kHz (PCSK-225, GUM / Solec Kujawski) • Open Source</span>
-      <a
-        href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini"
-        target="_blank"
-        rel="noopener"
-      >github.com/cino893/TimeReceiver225kHz-ATS-Mini</a>
+      <nav class="footer-links" aria-label="Dokumentacja">
+        <a
+          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/doc/START.md"
+          target="_blank"
+          rel="noopener"
+          data-i18n="nav_quickstart"
+        >Start w 10 min</a>
+        <a
+          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/doc/ATS_MINI.md"
+          target="_blank"
+          rel="noopener"
+          data-i18n="hw_ats_link"
+        >Przewodnik ATS-Mini V4</a>
+        <a
+          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/ESP32/hardware/README.md"
+          target="_blank"
+          rel="noopener"
+          data-i18n="footer_hw"
+        >Sprzęt DIY</a>
+        <a
+          href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini"
+          target="_blank"
+          rel="noopener"
+        >GitHub</a>
+      </nav>
     </div>
   </footer>
 
