@@ -444,3 +444,21 @@ test('Web Flasher & Monitor expose the USB mode selector, BOOT button and simpli
   }
   assert.ok(!/fetch\([^)]*patch/i.test(app), 'never downloads a patch blob');
 });
+
+test('every data-i18n / data-i18n-attr key in index.html exists in both PL and EN', () => {
+  const html = fs.readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
+  const start = app.indexOf('const I18N = {');
+  const end = app.indexOf('\n};', start) + 3;
+  const I18N = new Function(app.slice(start, end).replace('const I18N =', 'return '))();
+  const keys = [
+    ...[...html.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]),
+    ...[...html.matchAll(/data-i18n-attr="([^"]+)"/g)].flatMap((m) => m[1].split(';').map((p) => p.split(':')[1].trim())),
+  ];
+  assert.ok(keys.length > 100);
+  for (const key of keys) {
+    assert.ok(key in I18N.pl, `${key} missing in I18N.pl`);
+    assert.ok(key in I18N.en, `${key} missing in I18N.en`);
+  }
+  assert.deepEqual(Object.keys(I18N.en).sort(), Object.keys(I18N.pl).sort(), 'PL/EN key parity');
+});

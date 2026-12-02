@@ -130,7 +130,7 @@ const I18N = {
     ats_patch_title: 'Patch SSB SI4732',
     ats_patch_required_badge: 'Wymagany do zegara',
     ats_patch_required_desc: '<strong>Bardzo ważne:</strong> bez tego patcha <strong>nie działa funkcja zegara e-CzasPL (225 kHz)</strong> — radio odbiera wtedy tylko zwykłe AM (Jedynka 225 kHz).',
-    ats_patch_dl_btn: '↓ Pobierz patch_full.h',
+    ats_patch_dl_btn: 'Pobierz patch_full.h',
     ats_patch_hint: 'Połącz ATS-Mini V4 przez USB, aby wgrać <code>patch_full.h</code>. Plik jest przetwarzany wyłącznie lokalnie w Twojej przeglądarce.',
     ats_patch_upload: 'Wybierz plik (.h / .bin)',
     ats_patch_clear: 'Usuń patch z NVS',
@@ -143,7 +143,7 @@ const I18N = {
     ats_patch_drop: 'Przeciągnij tutaj patch_full.h',
     ats_patch_drop_sub: 'lub kliknij, aby wybrać plik z dysku (.h / .bin)',
     ats_patch_drop_off: 'Najpierw kliknij „Połącz przez USB” w kroku 2 powyżej.',
-    ats_patch_err_html: 'Wygląda na zapisaną stronę HTML! Pobierz plik bezpośrednio z linku <strong>↓ Pobierz patch_full.h</strong> powyżej (<code>Ctrl+S</code>).',
+    ats_patch_err_html: 'Wygląda na zapisaną stronę HTML! Pobierz plik bezpośrednio z linku <strong>Pobierz patch_full.h</strong> powyżej (<code>Ctrl+S</code>).',
     ats_patch_err_compressed: 'Wygląda na wersję skompresowaną lub zły plik. Użyj pliku <code>patch_full.h</code> z linku powyżej.',
     ats_patch_err_empty: 'Plik jest pusty — wybierz pobrany plik <code>patch_full.h</code> (lub <code>.bin</code>).',
     ats_patch_err_too_large: 'Plik jest za duży (ponad 16 KB danych patcha). Użyj <code>patch_full.h</code> z linku powyżej.',
@@ -241,6 +241,28 @@ const I18N = {
     tz_winter: 'CET (zimowy UTC+1)',
     tz_summer: 'CEST (letni UTC+2)',
     clip_warn: 'PRZESTEROWANIE!',
+    a_home: 'e-CzasPL 225 kHz — strona główna',
+    a_fw_version: 'Wersja firmware (manifest ESP Web Tools)',
+    a_board_select: 'Wybór płytki / odbiornika',
+    a_steps: '3 kroki',
+    a_board_preview: 'Podgląd wybranej płytki',
+    a_open_sim: 'Otwórz symulator ekranu ATS-Mini V4',
+    a_img_main_xiao: 'Płytka główna MAIN 94x56 mm z XIAO ESP32-S3 (widok od góry)',
+    a_open_wiring: 'Otwórz pełny schemat lutowania ATS-Mini V4 (2400×1500)',
+    a_img_wiring: 'Schemat podłączenia modyfikacji e-CzasPL na płycie ATS-Mini V4 (Pin 19 IO11)',
+    a_img_head: 'Płytka antenowa HEAD 45x28 mm (widok od góry)',
+    a_img_main: 'Płytka główna MAIN 94x56 mm (widok od góry)',
+    a_cnr_meter: 'Poziom CNR w dB',
+    a_mon_panels: 'Panele monitora',
+    a_ats_mode: 'Tryb radia ATS-Mini V4',
+    a_ats_bfo_vol: 'BFO i głośność ATS-Mini V4',
+    a_rx_mode: 'Tryb odbioru',
+    a_led_d1: 'D1 (GPIO2) — odebrana ramka czasu (500 ms)',
+    a_led_d2: 'D2 (GPIO4) — wykryta nośna 225 kHz',
+    a_led_d3: 'D3 (GPIO5) — synchronizacja czasu (FIX)',
+    a_led_d4: 'D4 (GPIO6) — impuls sekundowy 1PPS (100 ms)',
+    a_log_filter: 'Filtr logów',
+    a_docs: 'Dokumentacja',
   },
   en: {
     nav_flash: '⚡ Flash',
@@ -347,7 +369,7 @@ const I18N = {
     ats_patch_title: 'SI4732 SSB Patch',
     ats_patch_required_badge: 'Required for clock',
     ats_patch_required_desc: '<strong>Very important:</strong> without this patch, the <strong>e-CzasPL (225 kHz) atomic clock will NOT work</strong> — the radio can only receive regular AM (Jedynka 225 kHz).',
-    ats_patch_dl_btn: '↓ Download patch_full.h',
+    ats_patch_dl_btn: 'Download patch_full.h',
     ats_patch_hint: 'Connect your ATS-Mini V4 over USB to upload <code>patch_full.h</code>. The file is processed locally inside your browser.',
     ats_patch_upload: 'Choose file (.h / .bin)',
     ats_patch_clear: 'Clear patch from NVS',
@@ -360,7 +382,7 @@ const I18N = {
     ats_patch_drop: 'Drop patch_full.h here',
     ats_patch_drop_sub: 'or click to choose a file from disk (.h / .bin)',
     ats_patch_drop_off: 'Click “Connect USB” in step 2 above first.',
-    ats_patch_err_html: 'This looks like a saved HTML page! Download the file directly from the <strong>↓ Download patch_full.h</strong> link above (<code>Ctrl+S</code>).',
+    ats_patch_err_html: 'This looks like a saved HTML page! Download the file directly from the <strong>Download patch_full.h</strong> link above (<code>Ctrl+S</code>).',
     ats_patch_err_compressed: 'This looks like a compressed version or wrong file. Use <code>patch_full.h</code> from the link above.',
     ats_patch_err_empty: 'The file is empty — choose the downloaded <code>patch_full.h</code> file (or raw <code>.bin</code>).',
     ats_patch_err_too_large: 'The file is too large (more than 16 KB of patch data). Use <code>patch_full.h</code> from the link above.',
@@ -458,6 +480,28 @@ const I18N = {
     tz_winter: 'CET (winter UTC+1)',
     tz_summer: 'CEST (summer UTC+2)',
     clip_warn: 'CLIPPING!',
+    a_home: 'e-CzasPL 225 kHz — home page',
+    a_fw_version: 'Firmware version (ESP Web Tools manifest)',
+    a_board_select: 'Board / receiver selection',
+    a_steps: '3 steps',
+    a_board_preview: 'Selected board preview',
+    a_open_sim: 'Open the ATS-Mini V4 screen simulator',
+    a_img_main_xiao: 'MAIN board 94x56 mm with XIAO ESP32-S3 (top view)',
+    a_open_wiring: 'Open the full ATS-Mini V4 soldering diagram (2400×1500)',
+    a_img_wiring: 'e-CzasPL mod wiring diagram on the ATS-Mini V4 board (Pin 19 IO11)',
+    a_img_head: 'HEAD antenna board 45x28 mm (top view)',
+    a_img_main: 'MAIN board 94x56 mm (top view)',
+    a_cnr_meter: 'CNR level in dB',
+    a_mon_panels: 'Monitor panels',
+    a_ats_mode: 'ATS-Mini V4 radio mode',
+    a_ats_bfo_vol: 'ATS-Mini V4 BFO and volume',
+    a_rx_mode: 'Receive mode',
+    a_led_d1: 'D1 (GPIO2) — time frame received (500 ms)',
+    a_led_d2: 'D2 (GPIO4) — 225 kHz carrier detected',
+    a_led_d3: 'D3 (GPIO5) — time sync (FIX)',
+    a_led_d4: 'D4 (GPIO6) — 1PPS second pulse (100 ms)',
+    a_log_filter: 'Log filter',
+    a_docs: 'Documentation',
   },
 };
 
@@ -521,6 +565,13 @@ function applyTranslations() {
     } else {
       el.textContent = val;
     }
+  });
+  // data-i18n-attr="title:key;aria-label:key2" — translates tooltips / aria-labels / alt texts
+  document.querySelectorAll('[data-i18n-attr]').forEach((el) => {
+    el.getAttribute('data-i18n-attr').split(';').forEach((pair) => {
+      const [attr, key] = pair.split(':').map((s) => s.trim());
+      if (attr && key) el.setAttribute(attr, t(key));
+    });
   });
   applyBoardSelection(false);
   updateConnectionUi();
