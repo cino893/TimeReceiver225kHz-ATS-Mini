@@ -149,12 +149,12 @@ jobs:
 
               ### ⭐ Główna, najprostsza metoda (polecana): ATS-Mini V4 — 1 kliknięcie w przeglądarce!
               Otwórz stronę projektu w Chrome lub Edge (**ATS-Mini V4 jest wybrana domyślnie!**):
-              **https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/**
+              **https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/**
 
               1. Podłącz gotowe radio **ATS-Mini V4** kablem USB-C i włącz zasilanie.
               2. Kliknij **„Wgraj firmware (1 klik)”** i wybierz port `USB JTAG/serial debug unit`.
               3. **Polskie Radio Jedynka 225 kHz AM** i fale długie LW działają od razu z ekranem `320×170` (auto-detekcja `ST7789`/`GC9307`) i enkoderem!
-              4. Dolutuj **1 prosty przewód do Pin 19 (`IO11 / ADC2_CH0`)** zgodnie z załączonym schematem **`ats_mini_v4_wiring_render.png`** i **`ats_mini_eczas_mod.pdf`** (0/0 ERC KiCad 10) oraz przewodnikiem [`doc/ATS_MINI.md`](https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/doc/ATS_MINI.md), aby uruchomić kieszonkowy zegar atomowy **e-CzasPL 225 kHz** (z opcjonalnym lokalnym wgraniem własnego patcha SSB do NVS w Web Monitorze — zero zastrzeżonych binariów w repozytorium).
+              4. Dolutuj **1 prosty przewód do Pin 19 (`IO11 / ADC2_CH0`)** zgodnie z załączonym schematem **`ats_mini_v4_wiring_render.png`** i **`ats_mini_eczas_mod.pdf`** (0/0 ERC KiCad 10) oraz przewodnikiem [`doc/ATS_MINI.md`](https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/blob/main/doc/ATS_MINI.md), aby uruchomić kieszonkowy zegar atomowy **e-CzasPL 225 kHz** (z opcjonalnym lokalnym wgraniem własnego patcha SSB do NVS w Web Monitorze — zero zastrzeżonych binariów w repozytorium).
 
               ### Ścieżka 2 (DIY / stacjonarna): Seeed Studio XIAO ESP32-S3 + płytki Rev 2.2 (`HEAD` + `MAIN`)
               - Jednoczesny odbiór zegara **e-CzasPL 225 kHz** (1PPS + NMEA `$GPRMC`) i **Polskiego Radia Jedynka AM** (`J6 AUDIO_OUT` + opcjonalne USB audio),
@@ -181,7 +181,7 @@ jobs:
 
               ### English summary
               1-click browser flashing & live Web Serial monitor for **e-CzasPL 225 kHz** (primary: **ATS-Mini V4** with 1-wire `Pin 19 / IO11` mod, auto-detected `ST7789`/`GC9307` LCD, Polskie Radio Jedynka AM out-of-the-box, optional client-side NVS SSB patch loader; secondary DIY: **Seeed Studio XIAO ESP32-S3** Rev 2.2 PCB with 1PPS, NMEA, AM audio & opt-in Core 0 Wi-Fi / `/radio.wav` / Stratum-1 NTP):
-              **https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/**
+              **https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/**
 
               All hardware schematics, renders, and packages passed `ESP32/hardware/verify_hardware.py` before publishing.
           """)

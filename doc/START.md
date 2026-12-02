@@ -27,7 +27,7 @@ Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego 
 ### Krok 2 — Wgraj firmware 1 kliknięciem (ATS-Mini V4 wybrana domyślnie!)
 
 #### Przez przeglądarkę (Chrome / Edge / Opera / Brave)
-1. Otwórz: **<https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>**
+1. Otwórz: **<https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/>**
 2. Karta **ATS-Mini V4 (ESP32-S3 + SI4732)** jest już **zaznaczona domyślnie** — od razu pod nią masz podgląd schematu lutowania.
 3. Podłącz **ATS-Mini V4** kablem USB-C i włącz zasilanie radia.
 4. Kliknij **„Wgraj firmware (1 klik)”**, wybierz port `USB JTAG/serial debug unit` i poczekaj ~20 s.
@@ -50,7 +50,7 @@ Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego 
 - **Długie przytrzymanie enkodera (`>= 650 ms`):** przełącza 3 ekrany robocze (**`Zegar Atomowy` → `PR Jedynka 225 kHz` → `Strojenie Anteny`**), a w menu/zakładce natychmiast wraca krok wstecz.
 - **Patch SSB SI4732 (wymagany do działania zegara e-CzasPL `224 kHz USB`):**
   - Bez tego patcha **nie działa funkcja zegara e-CzasPL** (działa wyłącznie zwykłe radio **Polskie Radio Jedynka 225 kHz AM**).
-  - Pobierz plik **[`patch_full.h`](https://raw.githubusercontent.com/pu2clr/SI4735/700ca41a033bb93f5f9c4cca68d2746d627c8e8a/src/patch_full.h)** (`Ctrl+S`), a następnie w zakładce **[⚡ Wgrywanie](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/#flash)** w sekcji **Patch SSB SI4732** kliknij **„Połącz przez USB”** i przeciągnij pobrany plik na pole upuszczania — przeglądarka zapisze go do pamięci **NVS** (`ssb_patch`), a radio samo uruchomi zegar i przełączy się w Plug & Play **`Czas (NMEA)`**.
+  - Pobierz plik **[`patch_full.h`](https://raw.githubusercontent.com/pu2clr/SI4735/700ca41a033bb93f5f9c4cca68d2746d627c8e8a/src/patch_full.h)** (`Ctrl+S`), a następnie w zakładce **[⚡ Wgrywanie](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/#flash)** w sekcji **Patch SSB SI4732** kliknij **„Połącz przez USB”** i przeciągnij pobrany plik na pole upuszczania — przeglądarka zapisze go do pamięci **NVS** (`ssb_patch`), a radio samo uruchomi zegar i przełączy się w Plug & Play **`Czas (NMEA)`**.
 - **Wskazówka o Wi-Fi na ATS-Mini V4:** opcjonalne Wi-Fi + serwer HTTP/NTP są domyślnie **WYŁĄCZONE (`[ ]`)** przy starcie — włączysz je jednym kliknięciem enkodera w **`Zakładce e-CzasPL`** (lub komendą `WIFI ON`). Ze względu na sprzętowe ograniczenie `ADC2` w ESP32-S3, włączenie Wi-Fi bezpiecznie wstrzymuje próbkowanie `IO11`, a wyłączenie natychmiast je wznawia.
 
 ---
@@ -72,9 +72,9 @@ Poniższy poradnik krok po kroku opisuje budowę dedykowanego stacjonarnego **od
 
 ### B. Gotowe, zmontowane płytki `HEAD` i `MAIN` z JLCPCB (PCBA — 3 kliknięcia, zero lutowania SMD!)
 
-Pobierz dwa gotowe archiwa z zakładki **[GitHub Releases](https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest)**:
-- **[`eczas-head-jlcpcb-pcba.zip`](https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest/download/eczas-head-jlcpcb-pcba.zip)** — płytka antenowa `HEAD` (45 × 28 mm, 9 elementów SMD),
-- **[`eczas-main-jlcpcb-pcba.zip`](https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest/download/eczas-main-jlcpcb-pcba.zip)** — płytka główna `MAIN` (94 × 56 mm, 50 elementów SMD — w tym szerokopasmowy filtr 15,6 kHz i wyjście audio `J6`).
+Pobierz dwa gotowe archiwa z zakładki **[GitHub Releases](https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/releases/latest)**:
+- **[`eczas-head-jlcpcb-pcba.zip`](https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/releases/latest/download/eczas-head-jlcpcb-pcba.zip)** — płytka antenowa `HEAD` (45 × 28 mm, 9 elementów SMD),
+- **[`eczas-main-jlcpcb-pcba.zip`](https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/releases/latest/download/eczas-main-jlcpcb-pcba.zip)** — płytka główna `MAIN` (94 × 56 mm, 50 elementów SMD — w tym szerokopasmowy filtr 15,6 kHz i wyjście audio `J6`).
 
 Rozpakuj oba pliki ZIP. W każdym środku znajdziesz **3 pliki do wgrania na [jlcpcb.com](https://jlcpcb.com/)** (plus schemat PDF do podglądu):
 
@@ -139,7 +139,7 @@ Nie musisz instalować Arduino IDE, PlatformIO ani Pythona.
 
 ### Metoda zalecana: Web Flasher w przeglądarce (Chrome / Edge / Opera / Brave)
 
-1. Otwórz stronę: **<https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>**
+1. Otwórz stronę: **<https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/>**
 2. Podłącz **Seeed Studio XIAO ESP32-S3** kablem USB-C do komputera.
 3. Kliknij duży przycisk **„Wgraj firmware (1 klik)”**.
 4. W oknie przeglądarki wybierz port **`USB JTAG/serial debug unit`** (Windows: `COMx`, Linux: `/dev/ttyACMx`, macOS: `/dev/cu.usbmodem...`).
@@ -168,7 +168,7 @@ Jeśli wolisz konsolę, repozytorium ma gotowe skrypty, które same pobierają n
 
 Nadajnik Polskiego Radia Jedynka (**225 kHz**, sygnał czasu **e-CzasPL / PCSK-225**) nadaje z **Solca Kujawskiego** (koło Bydgoszczy) i pokrywa całą Polskę oraz sąsiednie kraje.
 
-1. Na stronie **[Web Flashera](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/)** przewiń do sekcji **„Monitor na żywo i zegar e-Czas 225 kHz”** i kliknij **„Połącz z XIAO (115200)”** (wybierz ten sam port USB).
+1. Na stronie **[Web Flashera](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/)** przewiń do sekcji **„Monitor na żywo i zegar e-Czas 225 kHz”** i kliknij **„Połącz z XIAO (115200)”** (wybierz ten sam port USB).
 2. **Odsuń płytkę `HEAD`** (dzięki kabelkowi 0,5–2 m) z dala od komputera, monitora, zasilaczy laptopowych, ładowarek USB i lamp LED — to główne źródła zakłóceń na falach długich. Najlepiej postawić ją na parapecie lub na końcu biurka.
 3. **Obracaj powoli pręt ferrytowy na płasko.** Antena ferrytowa odbiera najsilniej, gdy **oś pręta jest prostopadła** do kierunku na **Solec Kujawski** (czyli pręt ustawiony „bokiem” do Solca Kujawskiego, a nie końcem w jego stronę).
 4. **Obserwuj pasek `CNR (dB)` w monitorze na żywo:**
@@ -241,7 +241,7 @@ Zgodnie z zasadą projektu **„dostępność ważniejsza od egzotycznych parame
 
 ### Jak sprawdzić, czy samo XIAO działa, zanim jeszcze przyjdą płytki PCB?
 1. Podłącz **goły moduł Seeed Studio XIAO ESP32-S3** kablem USB-C do komputera.
-2. Wgraj firmware na **[stronie Web Flashera](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/)** przełącz się na zakładkę **📡 Monitor USB** i kliknij **„Połącz przez USB”**.
+2. Wgraj firmware na **[stronie Web Flashera](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/)** przełącz się na zakładkę **📡 Monitor USB** i kliknij **„Połącz przez USB”**.
 3. W podzakładce **🛠️ Diagnostyka (LED & Konsola)** po ~2 sekundach zobaczysz poprawne komunikaty startowe (`eczas: LO conf=...`, `ADC1 ch0 GPIO1 40 kHz frame 400`, `EVT,adc fs 40000.x Hz`) oraz cykliczne linie `STS,...` co 1 sekundę.
 4. Możesz też kliknąć przycisk **„Tryb Demo”**, żeby zobaczyć, jak wygląda żywy zegar atomowy i wskaźnik strojenia anteny podczas odbioru.
 

@@ -10,8 +10,8 @@
 ![Schemat podłączenia modyfikacji e-CzasPL na ATS-Mini V4 (Pin 19 = IO11)](../ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png)
 
 - **Pełny schemat KiCad 10 (0 błędów, 0 ostrzeżeń ERC):** [`ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf`](../ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf) · [`ats_mini_eczas_mod.svg`](../ESP32/hardware/ats_mini/ats_mini_eczas_mod.svg)
-- **Web Flasher 1 kliknięciem (ATS-Mini V4 wybrana domyślnie):** **<https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>**
-- **🖥️ Symulator ekranu LCD + enkodera (wypróbuj menu i zakładkę e-CzasPL w przeglądarce):** <https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/simulator.html>
+- **Web Flasher 1 kliknięciem (ATS-Mini V4 wybrana domyślnie):** **<https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/>**
+- **🖥️ Symulator ekranu LCD + enkodera (wypróbuj menu i zakładkę e-CzasPL w przeglądarce):** <https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/simulator.html>
 
 ---
 
@@ -31,7 +31,7 @@
 Możesz wgrać firmware jeszcze zanim otworzysz obudowę radia!
 
 ### Metoda zalecana (przeglądarka Chrome / Edge / Opera / Brave)
-1. Otwórz: **<https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>**
+1. Otwórz: **<https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/>**
 2. Upewnij się, że w kroku 1 wybrana jest karta **ATS-Mini V4 (ESP32-S3 + SI4732)** *(jest zaznaczona domyślnie!)*.
 3. Podłącz **ATS-Mini V4** kablem USB-C (z transmisją danych) i włącz zasilanie radia.
 4. Kliknij **„Wgraj firmware (1 klik)”** i wybierz port `USB JTAG/serial debug unit`.
@@ -185,10 +185,10 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
 > **Bardzo ważne:** bez wgranego patcha SSB **nie działa funkcja zegara atomowego e-CzasPL (`224 kHz USB`)** — bez patcha układ `SI4732-A10` odbiera wyłącznie zwykłe AM (**Polskie Radio Jedynka 225 kHz AM**).
 > **To repozytorium celowo NIE zawiera żadnych zastrzeżonych plików binarnych patcha SSB.**
 
-Patch wgrywasz z **własnego lokalnego pliku**, w 100% po stronie przeglądarki, bezpośrednio w zakładce **[⚡ Wgrywanie](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/#flash)**:
+Patch wgrywasz z **własnego lokalnego pliku**, w 100% po stronie przeglądarki, bezpośrednio w zakładce **[⚡ Wgrywanie](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/#flash)**:
 
 1. **Pobierz `patch_full.h`** — otwórz bezpośredni link **[`patch_full.h` (PU2CLR SI4735)](https://raw.githubusercontent.com/pu2clr/SI4735/700ca41a033bb93f5f9c4cca68d2746d627c8e8a/src/patch_full.h)** i zapisz plik na dysku (`Ctrl+S` jako `patch_full.h`). Firmware akceptuje również nieskompresowany `patch_init.h` lub surowy `.bin` (nie używaj `patch_ssb_compressed.h`).
-2. **Połącz radio przez USB i upuść plik** — w zakładce **[⚡ Wgrywanie](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/#flash)** w sekcji **Patch SSB SI4732** kliknij **„Połącz przez USB”** (po wgraniu firmware radio startuje w trybie USB **`Monitor`**), a następnie przeciągnij zapisany `patch_full.h` na pole upuszczania (lub kliknij, aby wybrać plik). Poprawny patch (`CRC-32`) trafia przez USB (`PATCH BEGIN / DATA / END`) do pamięci `nvs` (`ssb_patch`).
+2. **Połącz radio przez USB i upuść plik** — w zakładce **[⚡ Wgrywanie](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/#flash)** w sekcji **Patch SSB SI4732** kliknij **„Połącz przez USB”** (po wgraniu firmware radio startuje w trybie USB **`Monitor`**), a następnie przeciągnij zapisany `patch_full.h` na pole upuszczania (lub kliknij, aby wybrać plik). Poprawny patch (`CRC-32`) trafia przez USB (`PATCH BEGIN / DATA / END`) do pamięci `nvs` (`ssb_patch`).
 3. **Gotowe — Plug & Play `Czas (NMEA)`** — po poprawnej weryfikacji firmware odpowiada `PATCH ok saved_and_active`, ustawia tryb `e-CzasPL 225` (zapis w NVS) i — **jeśli radio było w trybie USB `Monitor`** — wysyła `USB MODE TIME (auto after patch; rebooting)`, po ok. 0,4 s restartuje USB i zgłasza się jako **„e-CzasPL 225kHz Czas NMEA”** (`303A:4002`). Web Serial nie jest już potrzebny. Tryb możesz w każdej chwili przełączyć z powrotem (`Monitor`, `Radio`, `Radio+Czas`) w menu LCD (`Tryb USB`) lub komendą `USB MODE ...`.
 
 Usunięcie patcha: przycisk **„Usuń patch z NVS”** lub komenda `PATCH CLEAR` (w trybie `Monitor`).

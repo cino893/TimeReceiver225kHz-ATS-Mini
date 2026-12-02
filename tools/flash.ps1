@@ -53,8 +53,8 @@ if ($Board -eq "xiao") {
     $BootHint = "Przytrzymaj wciśnięte pokrętło enkodera (lub przycisk BOOT / GPIO0) przy włączaniu zasilania / podłączaniu USB-C."
 }
 
-$ReleaseUrl = "https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest/download/$BinName"
-$WebFlasherUrl = "https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/"
+$ReleaseUrl = "https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/releases/latest/download/$BinName"
+$WebFlasherUrl = "https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/"
 
 function Find-Esptool {
     $direct = Get-Command esptool, esptool.py -ErrorAction SilentlyContinue | Select-Object -First 1

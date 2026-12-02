@@ -1,8 +1,8 @@
 # Odbiornik czasu atomowego e-CzasPL (225 kHz) — ATS-Mini V4 & XIAO ESP32-S3
 
-[![CI](https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/actions/workflows/ci.yml/badge.svg)](https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/actions/workflows/ci.yml)
-[![Web Flasher](https://img.shields.io/badge/Web%20Flasher-Wgraj%201%20klikiem-2563eb?logo=espressif&logoColor=white)](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/)
-[![Latest Release](https://img.shields.io/github/v/release/cino893/TimeReceiver225kHz-ATS-Mini?label=Wydanie&color=16a34a)](https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest)
+[![CI](https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/actions/workflows/ci.yml/badge.svg)](https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/actions/workflows/ci.yml)
+[![Web Flasher](https://img.shields.io/badge/Web%20Flasher-Wgraj%201%20klikiem-2563eb?logo=espressif&logoColor=white)](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/)
+[![Latest Release](https://img.shields.io/github/v/release/cino893/odbiornik-czasu-polskiego-225khz-ats-mini?label=Wydanie&color=16a34a)](https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/releases/latest)
 
 > [!CAUTION]
 > **Projekt jeszcze nietestowany na fizycznym sprzęcie ATS-Mini V4!** Firmware, schematy i symulator przeszły wszystkie testy automatyczne (CI), ale czekam jeszcze na paczuszkę z Chin (**planowana dostawa: 15 grudnia (ETA)**). Do czasu pierwszych testów na żywym radiu traktuj konfigurację ATS-Mini V4 jako wersję przedtestową!
@@ -17,8 +17,8 @@ Otwarty odbiornik i dekoder DSP **czasu atomowego e-CzasPL (PM, PCSK-225)** oraz
 ## ⭐ Główna metoda (polecana): ATS-Mini V4 + 1 kabelek
 
 - **Wgraj firmware 1 kliknięciem (ATS-Mini V4 wybrana domyślnie!):**
-  **<https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>** *(Chrome / Edge / Opera / Brave — zero instalacji!)*
-- **🖥️ Interaktywny symulator ekranu i enkodera ATS-Mini V4 (piksel w piksel z firmware, bez sprzętu):** <https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/simulator.html>
+  **<https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/>** *(Chrome / Edge / Opera / Brave — zero instalacji!)*
+- **🖥️ Interaktywny symulator ekranu i enkodera ATS-Mini V4 (piksel w piksel z firmware, bez sprzętu):** <https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/simulator.html>
 - **Pełny przewodnik modyfikacji krok po kroku (Wariant A z gniazda 3,5 mm vs Wariant B 1 kabelek z SI4732 Pin 1, antena SMA 225 kHz, obsługa enkodera, lokalny patch SSB):**
   👉 **[`doc/ATS_MINI.md`](doc/ATS_MINI.md)** · **[Schemat KiCad 10 PDF (0/0 ERC)](ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf)**
 - **Wgrywanie z terminala (domyślnie ATS-Mini V4):** `.\tools\flash.ps1` (Windows) lub `./tools/flash.sh` (Linux/macOS)
@@ -49,7 +49,7 @@ Od `v2.2.0` oba firmware (ATS-Mini V4 **i** XIAO ESP32-S3) korzystają z **USB-O
 | **Radio + Czas** (`RADIO_TIME`) | `303A:4004` | **Composite z IAD**: UAC1 (interfejsy 0+1) + CDC NMEA (2+3) | `snd-usb-audio` + `cdc_acm` | `usbccgp` → `usbaudio.sys` + `usbser.sys` |
 
 - **Audio UAC1:** wewnętrzne 8 kS/s → czysty upsampler ×2 (interpolacja liniowa) → 16 kS/s, bezalokacyjny bufor lock-free między DSP a przerwaniem ISO IN TinyUSB. ATS-Mini V4 w `Jedynka AM` / `LW` podaje AM z `IO11`; w `e-CzasPL 225` (224 kHz USB) audio przechodzi przez filtr **notch 988,7 Hz** (usuwa gwizd nośnej), a demodulator fazy zawsze dostaje surowe próbki. XIAO w trybach z audio uruchamia szerokie IF (Jedynka AM). Opcjonalny DNR działa w obu przypadkach.
-- **Zmiana trybu:** menu LCD ATS-Mini (**`Tryb USB`** w `MENU PROJEKTU` lub w `Zakładce e-CzasPL`: klik → obrót → klik), zakładka **🔌 Tryb USB** w [Web Monitorze](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/#monitor) albo komenda `USB MODE MONITOR|TIME|RADIO|RADIO_TIME` (`USB STATUS` pokazuje bieżący profil). W trybach `Czas` i `Radio + Czas` port NMEA nadal przyjmuje komendy — odpowiada tylko na nie, bez zaśmiecania strumienia NMEA.
+- **Zmiana trybu:** menu LCD ATS-Mini (**`Tryb USB`** w `MENU PROJEKTU` lub w `Zakładce e-CzasPL`: klik → obrót → klik), zakładka **🔌 Tryb USB** w [Web Monitorze](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/#monitor) albo komenda `USB MODE MONITOR|TIME|RADIO|RADIO_TIME` (`USB STATUS` pokazuje bieżący profil). W trybach `Czas` i `Radio + Czas` port NMEA nadal przyjmuje komendy — odpowiada tylko na nie, bez zaśmiecania strumienia NMEA.
 - **Szybki start — Linux (`gpsd` + `chrony`):**
   ```sh
   # Czas (NMEA) lub Radio+Czas: port /dev/ttyACM0; ModemManager nie powinien go sondować
@@ -70,7 +70,7 @@ Od `v2.2.0` oba firmware (ATS-Mini V4 **i** XIAO ESP32-S3) korzystają z **USB-O
 Jeśli potrzebujesz sprzętowego wyjścia **1PPS (100 ms)**, portu **NMEA `$GPRMC`**, jednoczesnego odbioru **Zegara 225 kHz + Polskiego Radia Jedynka AM** oraz **serwera Wi-Fi / `/radio.wav` / NTP Stratum 1** działającego równolegle z `ADC1` bez przerywania odbioru:
 
 - **Pobierz gotowe paczki JLCPCB PCBA i oba obrazy firmware `.bin` (GitHub Releases):**
-  **<https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest>**
+  **<https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/releases/latest>**
 - **Poradnik DIY „Start w 10 minut” (zakupy, JLCPCB, antena bez nawijania, strojenie, FAQ):**
   👉 **[`doc/START.md`](doc/START.md)**
 - **Wgrywanie z terminala dla XIAO:** `.\tools\flash.ps1 -Board xiao` (Windows) lub `./tools/flash.sh --board xiao` (Linux/macOS)
@@ -160,8 +160,8 @@ Open-source **e-CzasPL 225 kHz** (PCSK-225, Solec Kujawski, Poland) long-wave at
 1. **Primary / Recommended: Off-the-shelf [ATS-Mini V4](doc/ATS_MINI.md)** (`ESP32-S3-WROOM-1` + `SI4732-A10` + 320×170 auto-detected `ST7789`/`GC9307` parallel LCD + rotary encoder + battery) — plays **Polskie Radio Jedynka 225 kHz AM** out-of-the-box with zero soldering, and becomes a standalone **e-CzasPL 225 kHz** atomic clock with a verified 1-wire audio mod to **Pin 19 = `IO11` (`ADC2_CH0`)** and the required client-side local SI4732 SSB patch (`patch_full.h` uploaded to NVS in the **⚡ Flash** tab; KiCad 10 `0/0 ERC` + HD wiring render; zero proprietary binary blobs committed).
 2. **Secondary / DIY Stationary: Custom Rev 2.2 Two-Board PCB (`HEAD` + `MAIN`, JLCPCB PCBA)** on **Seeed Studio XIAO ESP32-S3** with hardware **1PPS**, **NMEA `$GPRMC`**, simultaneous clock + AM audio (`J6 AUDIO_OUT`), and opt-in Core 0 Wi-Fi / `/radio.wav` / Stratum-1 NTP server (OFF by default, 11 dBm).
 
-- **1-Click Browser Web Flasher & Live Monitor (ATS-Mini V4 default, PL/EN):** <https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>
-- **Prebuilt Firmware & Hardware Packages:** <https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest>
+- **1-Click Browser Web Flasher & Live Monitor (ATS-Mini V4 default, PL/EN):** <https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/>
+- **Prebuilt Firmware & Hardware Packages:** <https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/releases/latest>
 - **4 driverless TinyUSB Plug & Play USB modes (v2.2.0, both boards):** `Monitor` CDC-ACM `303A:4001` (default), `Time (NMEA)` CDC-ACM `303A:4002` (pure `$GPZDA` + `$GPRMC`, gpsd/chrony/Meinberg NTP), `Radio` UAC1 16 kHz mono microphone `303A:4003`, and `Radio + Time` IAD composite `303A:4004`. Switch with the ATS-Mini LCD menu, the Web Monitor or `USB MODE ...`; return to flashing with `BOOTLOADER`, a 1200-baud touch, the ATS-Mini `Tryb wgrywania (BOOT)` menu item or the BOOT button. After a verified SSB patch upload (your own local uncompressed `patch_init.h` / `patch_full.h`, never `patch_ssb_compressed.h`) Monitor switches itself to `Time (NMEA)`. **Not yet tested on real ATS-Mini V4 hardware (unit arriving 15 December).**
 - **ATS-Mini V4 Guide (Polish):** [`doc/ATS_MINI.md`](doc/ATS_MINI.md) · **DIY XIAO Guide (Polish):** [`doc/START.md`](doc/START.md) · **Technical DSP Docs (English):** [`ESP32/README.md`](ESP32/README.md)
 
