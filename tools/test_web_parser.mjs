@@ -311,6 +311,12 @@ test('site defaults to ATS-Mini V4 manifest and keeps XIAO manifest intact', () 
   const html = fs.readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
   assert.ok(html.includes('manifest="./manifest-ats-mini.json"'));
 
+  // Simulator must be reachable above the fold: topbar + flash controls
+  const topbar = html.slice(html.indexOf('class="topbar-actions"'), html.indexOf('</header>'));
+  assert.match(topbar, /href="\.\/simulator\.html"[^>]*data-i18n="nav_simulator"/);
+  const flashCtl = html.slice(html.indexOf('class="flash-controls"'), html.indexOf('id="ats-wiring-preview"'));
+  assert.match(flashCtl, /href="\.\/simulator\.html"[^>]*data-i18n="flash_simulator"/);
+
   const atsManifest = JSON.parse(fs.readFileSync(new URL('../site/manifest-ats-mini.json', import.meta.url), 'utf8'));
   assert.equal(atsManifest.builds[0].chipFamily, 'ESP32-S3');
   assert.equal(atsManifest.builds[0].parts[0].path, './firmware/eczas-ats-mini-v4-merged.bin');
