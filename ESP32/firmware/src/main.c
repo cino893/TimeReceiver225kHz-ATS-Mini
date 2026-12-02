@@ -1,6 +1,8 @@
 #include "am_radio_dsp.h"
 #include "hal_esp32.h"
 #include "net_proto.h"
+#include "usb_device.h"
+#include "usb_mode_proto.h"
 #include "wifi_server.h"
 #ifdef BOARD_ATS_MINI_V4
 #include "ats_mini_board.h"
@@ -10,6 +12,7 @@
 #include "eczas/demod.h"
 #include "eczas_app/app.h"
 
+#include "driver/gpio.h"
 #include "esp_log.h"
 #include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
@@ -48,6 +51,9 @@ static int64_t passed;
 #else
 #define ECZAS_BOOT_AUDIO_PIN 0
 #endif
+
+/* Reply flush + LCD notice before a USB mode reboot re-enumerates the device. */
+#define ECZAS_USB_REBOOT_DELAY_MS 300u
 
 static int g_cfg_mode = ECZAS_BOOT_RX_MODE;
 static int g_cfg_audio_pin = ECZAS_BOOT_AUDIO_PIN;
@@ -258,9 +264,10 @@ static void emit_cfg_line(void)
     char line[128];
 
     snprintf(line, sizeof line,
-             "CFG mode=%s audio_pin=%d audio_usb=%d dnr=%d lo_hz=%lu\n",
+             "CFG mode=%s audio_pin=%d audio_usb=%d dnr=%d lo_hz=%lu usb_mode=%s\n",
              mode == ECZAS_RX_MODE_WIDEBAND_RADIO ? "radio" : "time",
-             pin ? 1 : 0, usb ? 1 : 0, dnr ? 1 : 0, (unsigned long)lo_hz);
+             pin ? 1 : 0, usb ? 1 : 0, dnr ? 1 : 0, (unsigned long)lo_hz,
+             usb_mode_token(usb_dev_mode()));
     (void)eczas_hal_diag_write_line(line);
 }
 
@@ -289,6 +296,7 @@ static void sync_wifi_time_snapshot(int force)
     upd.audio_pin = __atomic_load_n(&g_cfg_audio_pin, __ATOMIC_ACQUIRE) ? 1 : 0;
     upd.audio_usb = __atomic_load_n(&g_cfg_audio_usb, __ATOMIC_ACQUIRE) ? 1 : 0;
     upd.dnr = __atomic_load_n(&g_cfg_dnr, __ATOMIC_ACQUIRE) ? 1 : 0;
+    upd.usb_mode = (int)usb_dev_mode();
     wifi_server_update_time(&upd);
 #ifdef BOARD_ATS_MINI_V4
     {
@@ -431,13 +439,141 @@ static void poll_ats_board_requests(void)
         __atomic_store_n(&g_cfg_dnr, req.dnr_on ? 1 : 0, __ATOMIC_RELEASE);
         emit_cfg_line();
     }
-    if (req.has_usb_audio_req) {
-        __atomic_store_n(&g_cfg_audio_usb, req.usb_audio_on ? 1 : 0, __ATOMIC_RELEASE);
-        emit_cfg_line();
-    }
     ats_mini_emit_telemetry();
 }
 #endif
+
+/* USB MODE / USB STATUS / BOOTLOADER. Replies are explicit command answers, so
+ * they also reach the NMEA port (as non-'$' lines) without polluting it. */
+static int handle_usb_cmd(const char *raw)
+{
+    eczas_usb_mode_t m = USB_MODE_DEFAULT;
+    char line[200];
+    size_t n;
+
+    switch (usb_mode_parse_cmd(raw, &m)) {
+    case USB_CMD_STATUS:
+        n = usb_mode_format_status(line, sizeof line - 1u, usb_dev_mode());
+        line[n] = '\n';
+        line[n + 1u] = '\0';
+        (void)eczas_hal_diag_write_line(line);
+        return 1;
+    case USB_CMD_BAD_MODE:
+        (void)eczas_hal_diag_write_line("ERR USB MODE expects MONITOR|TIME|RADIO|RADIO_TIME\n");
+        return 1;
+    case USB_CMD_BOOTLOADER:
+        (void)eczas_hal_diag_write_line(
+            "USB BOOTLOADER (rebooting into ROM USB download mode, USB JTAG/serial 303A:1001)\n");
+        usb_dev_request_bootloader(ECZAS_USB_REBOOT_DELAY_MS);
+        return 1;
+    case USB_CMD_SET_MODE:
+        if (m == usb_dev_mode()) {
+            snprintf(line, sizeof line, "USB MODE %s (already active)\n", usb_mode_info(m)->cmd_name);
+        } else if (usb_dev_request_mode(m, ECZAS_USB_REBOOT_DELAY_MS) == 0) {
+            snprintf(line, sizeof line, "USB MODE %s (rebooting; new USB PID 0x%04X %s)\n",
+                     usb_mode_info(m)->cmd_name, (unsigned)usb_mode_pid(m), usb_mode_info(m)->profile);
+        } else {
+            snprintf(line, sizeof line, "ERR USB MODE %s nvs_write\n", usb_mode_info(m)->cmd_name);
+        }
+        (void)eczas_hal_diag_write_line(line);
+        return 1;
+    case USB_CMD_NONE:
+    default:
+        return 0;
+    }
+}
+
+static void dispatch_cmd(const char *raw)
+{
+    net_wifi_cmd_t wcmd;
+    am_radio_cmd_kind_t cmd;
+
+    if (handle_usb_cmd(raw))
+        return;
+#ifdef BOARD_ATS_MINI_V4
+    if (ats_mini_handle_cmd(raw))
+        return;
+#endif
+    if (net_proto_parse_wifi_cmd(raw, &wcmd) != NET_WIFI_CMD_NONE) {
+        switch (wcmd.kind) {
+        case NET_WIFI_CMD_ON:
+#ifdef BOARD_ATS_MINI_V4
+            ats_wifi_apply(1, NULL, NULL);
+            return;
+#else
+            (void)wifi_server_start();
+            sync_wifi_time_snapshot(1);
+            break;
+#endif
+        case NET_WIFI_CMD_OFF:
+#ifdef BOARD_ATS_MINI_V4
+            ats_wifi_apply(0, NULL, NULL);
+            return;
+#else
+            wifi_server_stop();
+            break;
+#endif
+        case NET_WIFI_CMD_SET:
+#ifdef BOARD_ATS_MINI_V4
+            ats_wifi_apply(1, wcmd.ssid, wcmd.pass);
+            return;
+#else
+            (void)wifi_server_set_credentials(wcmd.ssid, wcmd.pass);
+            sync_wifi_time_snapshot(1);
+            break;
+#endif
+        case NET_WIFI_CMD_STATUS:
+            break;
+        default:
+            break;
+        }
+        wifi_server_emit_status();
+        return;
+    }
+    cmd = am_radio_parse_cmd(raw);
+    if (cmd == AM_CMD_NONE)
+        return;
+    switch (cmd) {
+    case AM_CMD_MODE_TIME:
+        __atomic_store_n(&g_cfg_mode, ECZAS_RX_MODE_NARROWBAND, __ATOMIC_RELEASE);
+        (void)eczas_hal_set_rx_mode(ECZAS_RX_MODE_NARROWBAND);
+        break;
+    case AM_CMD_MODE_RADIO:
+#ifdef BOARD_ATS_MINI_V4
+        /* H1: ATS-Mini uses SI4732 hardware AM/SSB modes; keep demod in narrowband mode */
+        (void)eczas_hal_diag_write_line(
+            "INF ATS-Mini uses SI4732 AM/SSB modes; MODE RADIO ignored\n");
+#else
+        __atomic_store_n(&g_cfg_mode, ECZAS_RX_MODE_WIDEBAND_RADIO, __ATOMIC_RELEASE);
+        (void)eczas_hal_set_rx_mode(ECZAS_RX_MODE_WIDEBAND_RADIO);
+#endif
+        break;
+    case AM_CMD_AUDIO_PIN_ON:
+        __atomic_store_n(&g_cfg_audio_pin, 1, __ATOMIC_RELEASE);
+        break;
+    case AM_CMD_AUDIO_PIN_OFF:
+        __atomic_store_n(&g_cfg_audio_pin, 0, __ATOMIC_RELEASE);
+        break;
+    case AM_CMD_AUDIO_USB_ON:
+        __atomic_store_n(&g_cfg_audio_usb, 1, __ATOMIC_RELEASE);
+        break;
+    case AM_CMD_AUDIO_USB_OFF:
+        __atomic_store_n(&g_cfg_audio_usb, 0, __ATOMIC_RELEASE);
+        break;
+    case AM_CMD_DNR_ON:
+        __atomic_store_n(&g_cfg_dnr, 1, __ATOMIC_RELEASE);
+        break;
+    case AM_CMD_DNR_OFF:
+        __atomic_store_n(&g_cfg_dnr, 0, __ATOMIC_RELEASE);
+        break;
+    case AM_CMD_STATUS:
+        wifi_server_emit_status();
+        break;
+    default:
+        break;
+    }
+    emit_cfg_line();
+}
 
 static void poll_usb_commands(void)
 {
@@ -445,96 +581,37 @@ static void poll_usb_commands(void)
     int n;
 
     for (n = 0; n < 4; n++) {
-        net_wifi_cmd_t wcmd;
-        am_radio_cmd_kind_t cmd;
-
         if (!eczas_hal_usb_read_cmd(raw, sizeof raw))
             break;
-#ifdef BOARD_ATS_MINI_V4
-        if (ats_mini_handle_cmd(raw))
-            continue;
-#endif
-        if (net_proto_parse_wifi_cmd(raw, &wcmd) != NET_WIFI_CMD_NONE) {
-            switch (wcmd.kind) {
-            case NET_WIFI_CMD_ON:
-#ifdef BOARD_ATS_MINI_V4
-                ats_wifi_apply(1, NULL, NULL);
-                continue;
-#else
-                (void)wifi_server_start();
-                sync_wifi_time_snapshot(1);
-                break;
-#endif
-            case NET_WIFI_CMD_OFF:
-#ifdef BOARD_ATS_MINI_V4
-                ats_wifi_apply(0, NULL, NULL);
-                continue;
-#else
-                wifi_server_stop();
-                break;
-#endif
-            case NET_WIFI_CMD_SET:
-#ifdef BOARD_ATS_MINI_V4
-                ats_wifi_apply(1, wcmd.ssid, wcmd.pass);
-                continue;
-#else
-                (void)wifi_server_set_credentials(wcmd.ssid, wcmd.pass);
-                sync_wifi_time_snapshot(1);
-                break;
-#endif
-            case NET_WIFI_CMD_STATUS:
-                break;
-            default:
-                break;
-            }
-            wifi_server_emit_status();
-            continue;
-        }
-        cmd = am_radio_parse_cmd(raw);
-        if (cmd == AM_CMD_NONE)
-            continue;
-        switch (cmd) {
-        case AM_CMD_MODE_TIME:
-            __atomic_store_n(&g_cfg_mode, ECZAS_RX_MODE_NARROWBAND, __ATOMIC_RELEASE);
-            (void)eczas_hal_set_rx_mode(ECZAS_RX_MODE_NARROWBAND);
-            break;
-        case AM_CMD_MODE_RADIO:
-#ifdef BOARD_ATS_MINI_V4
-            /* H1: ATS-Mini uses SI4732 hardware AM/SSB modes; keep demod in narrowband mode */
-            (void)eczas_hal_diag_write_line(
-                "INF ATS-Mini uses SI4732 AM/SSB modes; MODE RADIO ignored\n");
-#else
-            __atomic_store_n(&g_cfg_mode, ECZAS_RX_MODE_WIDEBAND_RADIO, __ATOMIC_RELEASE);
-            (void)eczas_hal_set_rx_mode(ECZAS_RX_MODE_WIDEBAND_RADIO);
-#endif
-            break;
-        case AM_CMD_AUDIO_PIN_ON:
-            __atomic_store_n(&g_cfg_audio_pin, 1, __ATOMIC_RELEASE);
-            break;
-        case AM_CMD_AUDIO_PIN_OFF:
-            __atomic_store_n(&g_cfg_audio_pin, 0, __ATOMIC_RELEASE);
-            break;
-        case AM_CMD_AUDIO_USB_ON:
-            __atomic_store_n(&g_cfg_audio_usb, 1, __ATOMIC_RELEASE);
-            break;
-        case AM_CMD_AUDIO_USB_OFF:
-            __atomic_store_n(&g_cfg_audio_usb, 0, __ATOMIC_RELEASE);
-            break;
-        case AM_CMD_DNR_ON:
-            __atomic_store_n(&g_cfg_dnr, 1, __ATOMIC_RELEASE);
-            break;
-        case AM_CMD_DNR_OFF:
-            __atomic_store_n(&g_cfg_dnr, 0, __ATOMIC_RELEASE);
-            break;
-        case AM_CMD_STATUS:
-            wifi_server_emit_status();
-            break;
-        default:
-            break;
-        }
-        emit_cfg_line();
+        eczas_hal_diag_reply_begin();
+        dispatch_cmd(raw);
+        eczas_hal_diag_reply_end();
     }
 }
+
+#ifndef BOARD_ATS_MINI_V4
+/* XIAO has no LCD: holding BOOT (GPIO0) for 3 s while running returns any USB
+ * mode to Monitor (holding it at power-on enters the ROM bootloader). */
+static void poll_xiao_boot_button(void)
+{
+    static int64_t down_since;
+    int64_t now = eczas_hal_read_us();
+
+    if (gpio_get_level(GPIO_NUM_0) != 0) {
+        down_since = 0;
+        return;
+    }
+    if (down_since == 0) {
+        down_since = now;
+        return;
+    }
+    if (now - down_since < 3000000LL || usb_dev_pending_reboot() != USB_DEV_REBOOT_NONE)
+        return;
+    if (usb_dev_mode() != USB_MODE_MONITOR)
+        (void)usb_dev_request_mode(USB_MODE_MONITOR, 100u);
+    down_since = now;
+}
+#endif
 
 static void flush_usb_audio_packet(void)
 {
@@ -568,6 +645,7 @@ static void drain_adc(void)
         int dnr;
         int audio_pin;
         int audio_usb;
+        int uac;
 
         if (n <= 0)
             continue;
@@ -593,6 +671,7 @@ static void drain_adc(void)
         dnr = __atomic_load_n(&g_cfg_dnr, __ATOMIC_ACQUIRE);
         audio_pin = __atomic_load_n(&g_cfg_audio_pin, __ATOMIC_ACQUIRE);
         audio_usb = __atomic_load_n(&g_cfg_audio_usb, __ATOMIC_ACQUIRE);
+        uac = usb_dev_uac_streaming() ? 1 : 0;
 
         if (g_am_dsp.mode != (eczas_rx_mode_t)mode) {
             am_radio_dsp_set_mode(&g_am_dsp, (eczas_rx_mode_t)mode);
@@ -615,6 +694,9 @@ static void drain_adc(void)
                                             &time_s, &audio_s, &audio_ready);
                 buf[i] = time_s;
                 if (audio_ready) {
+                    /* XIAO: demodulated Polskie Radio Jedynka AM (+ optional DNR) -> UAC1 */
+                    if (uac)
+                        usb_dev_uac_push_8k(audio_s);
                     wifi_server_push_audio_pcm(audio_s);
                     if (audio_pin)
                         eczas_hal_audio_pwm_set(1, audio_s);
@@ -629,17 +711,32 @@ static void drain_adc(void)
             }
         }
 #ifdef BOARD_ATS_MINI_V4
-        else if (audio_usb) {
-            /* C1: ATS-Mini ADC2 runs natively at 8 kS/s — 1:1 audio without 5:1 decimation! */
+        else if (audio_usb || uac) {
+            /* C1: ATS-Mini ADC2 runs natively at 8 kS/s — 1:1 audio without 5:1 decimation!
+             * buf[] itself stays untouched: the e-CzasPL phase demodulator always gets
+             * the raw IO11 samples; only the UAC1 copy is notch-filtered. */
             static ats_audio_decim_t s_ats_dec;
+            static usb_notch_t s_notch;
             static int s_ats_dec_init;
-            if (!s_ats_dec_init) { ats_audio_decim_init(&s_ats_dec); s_ats_dec_init = 1; }
+            bool ssb = ats_mini_get_radio_mode() == ATS_MODE_ECZAS_SSB;
+            if (!s_ats_dec_init) {
+                ats_audio_decim_init(&s_ats_dec);
+                usb_notch_init(&s_notch, (float)ECZAS_ADC_FS_HZ, ECZAS_NOTCH_HZ, ECZAS_NOTCH_Q);
+                s_ats_dec_init = 1;
+            }
             for (int i = 0; i < n; i++) {
                 int16_t pcm = ats_audio_process_8k_sample(&s_ats_dec, buf[i], dnr != 0);
-                wifi_server_push_audio_pcm(pcm);
-                g_ulaw_pkt[g_ulaw_len++] = am_ulaw_encode(pcm);
-                if (g_ulaw_len >= AM_RADIO_PACKET_SAMPLES) flush_usb_audio_packet();
+                if (uac) {
+                    /* e-CzasPL 224 kHz USB: remove the 988.7 Hz carrier whistle for listening */
+                    usb_dev_uac_push_8k(ssb ? usb_notch_process(&s_notch, pcm) : pcm);
+                }
+                if (audio_usb) {
+                    wifi_server_push_audio_pcm(pcm);
+                    g_ulaw_pkt[g_ulaw_len++] = am_ulaw_encode(pcm);
+                    if (g_ulaw_len >= AM_RADIO_PACKET_SAMPLES) flush_usb_audio_packet();
+                }
             }
+            if (!audio_usb) g_ulaw_len = 0u;
         } else { g_ulaw_len = 0u; }
 #endif
 
@@ -720,6 +817,8 @@ static void app_task(void *arg)
 #ifdef BOARD_ATS_MINI_V4
         poll_ats_board_requests();
         ats_sync_poll();
+#else
+        poll_xiao_boot_button();
 #endif
         sync_wifi_time_snapshot(0);
         report_evq_drops();
@@ -796,16 +895,41 @@ static int evq_init(void)
 void app_main(void)
 {
     int demod_ok;
+    eczas_usb_mode_t usb_mode;
 
     if (eczas_hal_bringup() != 0) {
         ESP_LOGE(TAG, "timebase failed");
         return;
     }
+    /* NVS-persisted Plug-and-Play USB mode (fresh flash: Monitor). */
+    usb_mode = usb_dev_load_mode();
+#ifdef BOARD_ATS_MINI_V4
+    /* Encoder button held at power-on: always come back as Monitor. */
+    if (usb_mode != USB_MODE_MONITOR && ats_mini_boot_button_held()) {
+        usb_mode = USB_MODE_MONITOR;
+        (void)usb_dev_save_mode(usb_mode);
+    }
+#else
+    {
+        gpio_config_t io;
+
+        memset(&io, 0, sizeof io);
+        io.pin_bit_mask = 1ULL << GPIO_NUM_0;
+        io.mode = GPIO_MODE_INPUT;
+        io.pull_up_en = GPIO_PULLUP_ENABLE;
+        (void)gpio_config(&io);
+    }
+    /* Radio (UAC1) on XIAO needs the wideband LO for the Jedynka AM audio. */
+    if (usb_mode_info(usb_mode)->has_uac)
+        g_cfg_mode = ECZAS_RX_MODE_WIDEBAND_RADIO;
+#endif
+    if (usb_dev_start(usb_mode) != 0)
+        ESP_LOGE(TAG, "TinyUSB start failed");
 #ifdef BOARD_ATS_MINI_V4
     ats_mini_board_start();
 #endif
-    am_radio_dsp_init(&g_am_dsp, (eczas_rx_mode_t)ECZAS_BOOT_RX_MODE);
-    (void)eczas_hal_set_rx_mode((eczas_rx_mode_t)ECZAS_BOOT_RX_MODE);
+    am_radio_dsp_init(&g_am_dsp, (eczas_rx_mode_t)g_cfg_mode);
+    (void)eczas_hal_set_rx_mode((eczas_rx_mode_t)g_cfg_mode);
     if (evq_init() != 0) {
         ESP_LOGE(TAG, "event queue failed");
         return;

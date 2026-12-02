@@ -21,11 +21,14 @@ typedef struct {
     bool wifi_on;
     bool has_dnr_req;
     bool dnr_on;
-    bool has_usb_audio_req;
-    bool usb_audio_on;
 } ats_board_ctrl_req_t;
 
+/* Reads the persisted USB mode from usb_device.c (call after usb_dev_start). */
 int ats_mini_board_start(void);
+/* Encoder button (IO21) pressed at power-on -> USB mode falls back to Monitor. */
+bool ats_mini_boot_button_held(void);
+/* Lock-free copy of the SI4732 radio mode for the dsp task (UAC1 notch). */
+ats_radio_mode_t ats_mini_get_radio_mode(void);
 void ats_mini_update_adc_rms(uint8_t rms_pct);
 void ats_mini_set_wifi_paused(bool paused);
 /* xx:57 time-listen window state for the LCD (Wi-Fi paused, ADC2/IO11 listening). */

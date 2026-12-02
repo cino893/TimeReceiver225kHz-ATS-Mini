@@ -1,5 +1,6 @@
 #include "ats_mini_ui.h"
 #include "ats_mini_font.h"
+#include "usb_mode_proto.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -420,11 +421,12 @@ static void render_radio_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
     draw_text(ctx, 169, 99, ui->dnr_on ? "DNR (USB): WŁ" : "DNR (USB): WYŁ", 1,
               ui->dnr_on ? COL_GREEN : COL_TEXT);
 
+    bool usb_uac = usb_mode_info((eczas_usb_mode_t)ui->usb_mode)->has_uac;
     fill_rect(ctx, 6, 114, 151, 26, COL_CARD);
-    draw_rect_frame(ctx, 6, 114, 151, 26, ui->usb_audio_on ? COL_CYAN : COL_BORDER);
-    draw_text(ctx, 12, 116, "Audio przez USB", 1, COL_MUTED);
-    draw_text(ctx, 12, 128, ui->usb_audio_on ? "Włączony (WŁ)" : "Wyłączony (WYŁ)", 1,
-              ui->usb_audio_on ? COL_CYAN : COL_TEXT);
+    draw_rect_frame(ctx, 6, 114, 151, 26, usb_uac ? COL_CYAN : COL_BORDER);
+    draw_text(ctx, 12, 116, "Tryb USB", 1, COL_MUTED);
+    draw_text(ctx, 12, 128, usb_mode_label_pl((eczas_usb_mode_t)ui->usb_mode), 1,
+              usb_uac ? COL_CYAN : COL_TEXT);
 
     bool sync_win = tel->wifi_sync_window;
     bool srv_on = !sync_win && (tel->wifi_state == ATS_WIFI_CONNECTED || tel->wifi_state == ATS_WIFI_AP);
@@ -591,10 +593,25 @@ static void render_eczas_tab_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, 
         }
 
         ats_eczas_tab_item_t item = (ats_eczas_tab_item_t)idx;
-        if (item <= ATS_ECZAS_SPEAKER) {
+        if (item == ATS_ECZAS_USB_MODE) {
+            bool editing = sel && ui->eczas_editing;
+            const char *val = usb_mode_label_pl((eczas_usb_mode_t)(editing ? ui->usb_mode_sel : ui->usb_mode));
+            if (editing) {
+                fill_rect(ctx, 4, ry, 3, 18, COL_AMBER);
+                draw_rect_frame(ctx, 4, ry, 306, 18, COL_AMBER);
+            }
+            draw_text(ctx, 12, ry + 4, "•", 1, COL_CYAN);
+            draw_text(ctx, 28, ry + 4, ats_eczas_tab_label_pl(item), 1, sel ? COL_TEXT : COL_MUTED);
+            if (editing) {
+                int vw = ats_font_measure_px(val, 1) + 10;
+                fill_rect(ctx, 307 - vw, ry + 2, vw, 14, COL_AMBER);
+                draw_text_right(ctx, 302, ry + 4, val, 1, COL_BG);
+            } else {
+                draw_text_right(ctx, 304, ry + 4, val, 1, sel ? COL_AMBER : COL_TEXT);
+            }
+        } else if (item <= ATS_ECZAS_SPEAKER) {
             bool checked = (item == ATS_ECZAS_HTTP_WIFI) ? ui->wifi_on :
                            (item == ATS_ECZAS_DNR)       ? ui->dnr_on :
-                           (item == ATS_ECZAS_USB_AUDIO) ? ui->usb_audio_on :
                                                            ui->speaker_on;
             draw_checkbox(ctx, 10, ry + 3, checked, sel);
             draw_text(ctx, 28, ry + 4, ats_eczas_tab_label_pl(item), 1, sel ? COL_TEXT : COL_MUTED);
@@ -615,8 +632,12 @@ static void render_eczas_tab_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, 
 
     fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
     fill_rect(ctx, 0, 144, ATS_LCD_W, 1, COL_BORDER);
-    draw_text(ctx, 8, 152, "Klik: zaznacz / otwórz", 1, COL_TEXT);
-    draw_text_right(ctx, 314, 152, "Długi: Menu", 1, COL_CYAN);
+    if (ui->eczas_editing) {
+        draw_text(ctx, 8, 152, "Tryb USB: Obrót = wybór | Klik = zapis", 1, COL_AMBER);
+    } else {
+        draw_text(ctx, 8, 152, "Klik: zaznacz / otwórz", 1, COL_TEXT);
+        draw_text_right(ctx, 314, 152, "Długi: Menu", 1, COL_CYAN);
+    }
 }
 
 static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
@@ -639,12 +660,10 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
             draw_rect_frame(ctx, 4, ry, 306, 21, editing ? COL_AMBER : COL_CYAN);
         }
 
-        bool is_chk = (item == ATS_MENU_WIFI || item == ATS_MENU_DNR ||
-                       item == ATS_MENU_USB_AUDIO || item == ATS_MENU_SPEAKER);
+        bool is_chk = (item == ATS_MENU_WIFI || item == ATS_MENU_DNR || item == ATS_MENU_SPEAKER);
         if (is_chk) {
             bool checked = (item == ATS_MENU_WIFI)      ? ui->wifi_on :
                            (item == ATS_MENU_DNR)       ? ui->dnr_on :
-                           (item == ATS_MENU_USB_AUDIO) ? ui->usb_audio_on :
                                                           ui->speaker_on;
             draw_checkbox(ctx, 10, ry + 4, checked, sel);
             draw_text(ctx, 28, ry + 6, ats_menu_item_label_pl(item), 1, sel ? COL_TEXT : COL_MUTED);
@@ -669,10 +688,15 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
             } else if (item == ATS_MENU_ENCODER) {
                 draw_text_right(ctx, 304, ry + 6, ui->enc_half_step ? "Półkrok" : "Pełny", 1,
                                 sel ? COL_AMBER : COL_TEXT);
+            } else if (item == ATS_MENU_BOOTLOADER) {
+                draw_text_right(ctx, 304, ry + 6, "WEJDŹ →", 1, sel ? COL_AMBER : COL_MUTED);
             } else if (item == ATS_MENU_BACK) {
                 draw_text_right(ctx, 304, ry + 6, "←", 1, sel ? COL_CYAN : COL_MUTED);
             } else {
-                if (item == ATS_MENU_VOLUME) {
+                if (item == ATS_MENU_USB_MODE) {
+                    snprintf(val_buf, sizeof(val_buf), "%s",
+                             usb_mode_label_pl((eczas_usb_mode_t)(editing ? ui->usb_mode_sel : ui->usb_mode)));
+                } else if (item == ATS_MENU_VOLUME) {
                     snprintf(val_buf, sizeof(val_buf), "%u/63", (unsigned)ui->volume);
                 } else if (item == ATS_MENU_BFO) {
                     snprintf(val_buf, sizeof(val_buf), "%+d Hz", (int)ui->bfo_hz);
@@ -696,7 +720,9 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
 
     fill_rect(ctx, 0, 144, ATS_LCD_W, 26, COL_HDR);
     fill_rect(ctx, 0, 144, ATS_LCD_W, 1, COL_BORDER);
-    if (ui->menu_editing) {
+    if (ui->menu_editing && ui->menu_cursor == (uint8_t)ATS_MENU_USB_MODE) {
+        draw_text(ctx, 8, 152, "Tryb USB: Klik = zapis + restart USB", 1, COL_AMBER);
+    } else if (ui->menu_editing) {
         draw_text(ctx, 8, 152, "EDYCJA: Obrót = zmiana | Klik = OK", 1, COL_AMBER);
     } else if (ui->wifi_on || tel->wifi_state != ATS_WIFI_OFF) {
         char net_line[64];
@@ -707,6 +733,31 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
         draw_text(ctx, 8, 152, net_line, 1, nc);
     } else {
         draw_text(ctx, 8, 152, "Klik: otwórz/zaznacz | Długi: powrót", 1, COL_MUTED);
+    }
+}
+
+static void render_usb_reboot_overlay(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_ui_telemetry_t *tel)
+{
+    char line[64];
+    bool boot = (tel->usb_reboot == (uint8_t)ATS_USB_REBOOT_BOOTLOADER);
+    uint16_t col = boot ? COL_AMBER : COL_CYAN;
+
+    fill_rect(ctx, 14, 44, 292, 84, COL_CARD);
+    draw_rect_frame(ctx, 14, 44, 292, 84, col);
+    draw_rect_frame(ctx, 15, 45, 290, 82, col);
+    if (boot) {
+        draw_text_centered(ctx, ATS_LCD_W / 2, 52, "TRYB BOOTLOADER...", 2, col);
+        draw_text_centered(ctx, ATS_LCD_W / 2, 80, "Wgraj firmware w Web Flasherze", 1, COL_TEXT);
+        draw_text_centered(ctx, ATS_LCD_W / 2, 94, "port: USB JTAG/serial (303A:1001)", 1, COL_MUTED);
+        draw_text_centered(ctx, ATS_LCD_W / 2, 110, "Wyjście: wyłącz i włącz zasilanie", 1, COL_MUTED);
+    } else {
+        const eczas_usb_mode_info_t *mi = usb_mode_info((eczas_usb_mode_t)ui->usb_mode);
+        draw_text_centered(ctx, ATS_LCD_W / 2, 52, "ZMIANA TRYBU USB", 2, col);
+        snprintf(line, sizeof(line), "Restart → %s", mi->label_pl);
+        draw_text_centered(ctx, ATS_LCD_W / 2, 80, line, 1, COL_TEXT);
+        snprintf(line, sizeof(line), "%s | PID 0x%04X", mi->profile, (unsigned)mi->pid);
+        draw_text_centered(ctx, ATS_LCD_W / 2, 94, line, 1, COL_MUTED);
+        draw_text_centered(ctx, ATS_LCD_W / 2, 110, "Komputer wykryje nowe urządzenie", 1, COL_MUTED);
     }
 }
 
@@ -738,5 +789,8 @@ void ats_ui_render_strip(const ats_ui_state_t *ui,
         case ATS_VIEW_ECZAS_TAB: render_eczas_tab_screen(&ctx, ui, tel); break;
         case ATS_VIEW_CLOCK:
         default:                 render_clock_screen(&ctx, ui, tel); break;
+    }
+    if (tel->usb_reboot != (uint8_t)ATS_USB_REBOOT_NONE) {
+        render_usb_reboot_overlay(&ctx, ui, tel);
     }
 }

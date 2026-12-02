@@ -75,9 +75,21 @@ target_include_directories(net_proto PRIVATE
 target_compile_features(net_proto PRIVATE c_std_11)
 add_test(NAME net_proto COMMAND net_proto)
 
+# Pure-C TinyUSB Plug-and-Play USB modes: mode/PID table, USB MODE / BOOTLOADER CLI,
+# 1200-baud + esptool line-state triggers, $GPZDA, 2x upsampler, 988.7 Hz notch, SPSC ring.
+add_executable(usb_mode_proto
+    ${CMAKE_SOURCE_DIR}/firmware/test/test_usb_mode_proto.c
+    ${CMAKE_SOURCE_DIR}/firmware/src/usb_mode_proto.c)
+target_link_libraries(usb_mode_proto PRIVATE m)
+target_include_directories(usb_mode_proto PRIVATE
+    ${CMAKE_SOURCE_DIR}/firmware/src)
+target_compile_features(usb_mode_proto PRIVATE c_std_11)
+add_test(NAME usb_mode_proto COMMAND usb_mode_proto)
+
 # Pure-C ATS-Mini V4 SI4732 protocol, Polish UTF-8 font, rotary encoder, battery curve & RGB565 UI tests.
 add_executable(ats_mini
     ${CMAKE_SOURCE_DIR}/firmware/test/test_ats_mini.c
+    ${CMAKE_SOURCE_DIR}/firmware/src/usb_mode_proto.c
     ${CMAKE_SOURCE_DIR}/firmware/src/si4732_proto.c
     ${CMAKE_SOURCE_DIR}/firmware/src/ats_mini_font.c
     ${CMAKE_SOURCE_DIR}/firmware/src/ats_mini_ui.c
@@ -93,6 +105,7 @@ add_test(NAME ats_mini COMMAND ats_mini)
 # the selfcheck verifies 17-row DMA strips == full frame on all 5 screens.
 add_executable(ats_sim_dump
     ${CMAKE_SOURCE_DIR}/firmware/test/sim_dump_frames.c
+    ${CMAKE_SOURCE_DIR}/firmware/src/usb_mode_proto.c
     ${CMAKE_SOURCE_DIR}/firmware/src/si4732_proto.c
     ${CMAKE_SOURCE_DIR}/firmware/src/ats_mini_font.c
     ${CMAKE_SOURCE_DIR}/firmware/src/ats_mini_ui.c

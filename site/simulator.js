@@ -37,12 +37,25 @@ import {
   SYNC_EV,
   ATS_DEFAULT_HOSTNAME,
   ATS_SYNC_FIX_AGE_NONE,
+  USB_MODE,
+  USB_REBOOT,
+  ECZAS_USB_VID,
+  usbModeInfo,
 } from './ats_sim.js';
 
 const $ = (id) => document.getElementById(id);
 
 const VIEW_NAMES = ['ZEGAR ATOMOWY', 'PR JEDYNKA 225 kHz', 'STROJENIE ANTENY', 'MENU PROJEKTU', 'ZAKŁADKA e-CzasPL'];
 const WIFI_IP = '192.168.1.42';
+/* Plug-and-Play driver each TinyUSB mode binds on the host (no INF / driver install). */
+const USB_HOST_DRIVERS = [
+  'Linux cdc_acm → /dev/ttyACM0 • Windows usbser.sys → COMx (Web Monitor)',
+  'Linux cdc_acm → gpsd/chrony • Windows usbser.sys → COMx (Meinberg NTP / NMEATime2)',
+  'Windows usbaudio.sys (WASAPI) • Linux snd-usb-audio (PipeWire/ALSA) • macOS • Android',
+  'usbccgp (IAD) → usbaudio.sys + usbser.sys • Linux snd-usb-audio + cdc_acm',
+];
+/* Simulated esp_restart() after the LCD notice (firmware: 300–400 ms + re-enumeration). */
+const USB_REBOOT_SIM_MS = 1800;
 const DETENT_DEG = 18;
 const CW = [[0, 1], [0, 0], [1, 0], [1, 1]];
 const CCW = [[1, 0], [0, 0], [0, 1], [1, 1]];
@@ -215,7 +228,28 @@ function processActions(fromRotate = false) {
     }
   }
   if (acts & ACT.DNR_TOGGLE) log('hw', `Odszumianie DNR (USB/PCM) → ${ui.dnr_on ? 'WŁ' : 'WYŁ'}`);
-  if (acts & ACT.USB_AUDIO_TOGGLE) log('hw', `Audio przez USB (8 kS/s PCM) → ${ui.usb_audio_on ? 'WŁ' : 'WYŁ'}`);
+  if (acts & ACT.USB_MODE_APPLY) {
+    const mi = usbModeInfo(ui.usb_mode);
+    log('hw', `Tryb USB → ${mi.label_pl}: NVS usb_mode=${mi.token}, restart → PID 0x${mi.pid.toString(16).toUpperCase()} ${mi.profile}`);
+    simulateUsbReboot(USB_REBOOT.MODE);
+  }
+  if (acts & ACT.BOOTLOADER) {
+    log('hw', 'Tryb wgrywania (BOOT) → RTC_CNTL_FORCE_DOWNLOAD_BOOT + esp_restart() → ROM USB-Serial/JTAG 303A:1001');
+    simulateUsbReboot(USB_REBOOT.BOOTLOADER);
+  }
+}
+
+function simulateUsbReboot(kind) {
+  tel.usb_reboot = kind;
+  setTimeout(() => {
+    tel.usb_reboot = USB_REBOOT.NONE;
+    if (kind === USB_REBOOT.BOOTLOADER) {
+      log('hw', 'ROM download mode: wgraj firmware w Web Flasherze (symulacja wraca do aplikacji)');
+    } else {
+      const mi = usbModeInfo(ui.usb_mode);
+      log('hw', `Ponowne wyliczenie USB: ${mi.product} (${ECZAS_USB_VID.toString(16).toUpperCase()}:${mi.pid.toString(16).toUpperCase()})`);
+    }
+  }, USB_REBOOT_SIM_MS);
 }
 
 function focusLabel() {
@@ -521,12 +555,30 @@ function updateInspector() {
     row('Nasłuch czasu xx:57', syncTxt, tel.wifi_sync_window ? 'ok' : ''),
     row('Nazwa w sieci', `${ATS_DEFAULT_HOSTNAME} (DHCP / SoftAP)`),
     row('DNR USB', ui.dnr_on ? 'WŁ' : 'WYŁ', ui.dnr_on ? 'ok' : ''),
-    row('Audio USB', ui.usb_audio_on ? 'WŁ (PCM 8 kS/s)' : 'WYŁ', ui.usb_audio_on ? 'ok' : ''),
+    row('Audio Web Serial (AUD)', ui.usb_audio_on ? 'WŁ (µ-law 8 kS/s, tryb Monitor)' : 'WYŁ', ui.usb_audio_on ? 'ok' : ''),
     row('PWM podświetlenia 31,25 kHz', `${ui.backlight_pct}% (duty ${Math.floor((ui.backlight_pct * 255) / 100)}/255)`),
     row('MADCTL', ui.rotate_180 ? '0xA0 • 180°' : '0x60 • 0°'),
     row('Enkoder', ui.enc_half_step ? 'Półkrok (±2)' : 'Pełny (±4)'),
     row('Zasilanie', tel.usb_power ? 'USB-C (VBAT > 4,3 V)' : `Bateria ${(tel.vbat_mv / 1000).toFixed(2)} V • ${pct}%`,
       tel.usb_power ? 'ok' : pct >= 35 ? '' : pct >= 15 ? 'warn' : 'bad'),
+  ].join(''));
+
+  const umi = usbModeInfo(ui.usb_mode);
+  const hex4 = (v) => v.toString(16).toUpperCase().padStart(4, '0');
+  const usbState = tel.usb_reboot === USB_REBOOT.BOOTLOADER ? ['ROM bootloader • USB JTAG/serial 303A:1001', 'warn']
+    : tel.usb_reboot === USB_REBOOT.MODE ? ['Restart → ponowne wyliczenie USB…', 'warn'] : ['Zamontowane (USB-OTG, Full-Speed)', 'ok'];
+  setHtml('insp-usb', 'usb', [
+    row('Tryb USB', `${umi.label_pl}${ui.usb_mode === USB_MODE.MONITOR ? ' (domyślny)' : ''}`, umi.has_uac ? 'ok' : ''),
+    row('VID:PID', `${hex4(ECZAS_USB_VID)}:${hex4(umi.pid)} • bcdDevice 0x0220`),
+    row('Produkt (iProduct)', umi.product),
+    row('Profil', umi.profile === 'UAC1' ? 'UAC1 (mikrofon 16 kHz / 16 bit / mono)'
+      : umi.profile === 'UAC1+CDC-IAD' ? 'Composite (IAD): UAC1 16 kHz + CDC NMEA'
+        : umi.cdc_is_nmea ? 'CDC NMEA ($GPZDA + $GPRMC @ 1 Hz)' : 'CDC-ACM (CLI + telemetria)', umi.has_uac ? 'ok' : ''),
+    row('Sterownik w PC', USB_HOST_DRIVERS[ui.usb_mode] || USB_HOST_DRIVERS[0]),
+    row('Audio UAC1', umi.has_uac
+      ? (ui.mode === MODE.ECZAS_SSB ? '8→16 kHz ×2 + notch 988,7 Hz (demod. dostaje surowe próbki)' : '8→16 kHz ×2 (AM z IO11)')
+      : 'brak (tryb bez audio)', umi.has_uac ? 'ok' : ''),
+    row('Stan', usbState[0], usbState[1]),
   ].join(''));
 
   $('tel-line').textContent = formatTelemetryLine(ui, tel);

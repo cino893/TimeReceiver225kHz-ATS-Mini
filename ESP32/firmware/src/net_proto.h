@@ -65,6 +65,7 @@ typedef struct net_status_snapshot {
     int audio_pin;
     int audio_usb;
     int dnr;
+    char usb_mode[16];    /* TinyUSB mode token: "monitor" | "time" | "radio" | "radio_time" */
     int ntp_stratum;      /* 1 when synchronized, 16 when unsynchronized */
     int wifi_rssi;        /* dBm (e.g. -52) or 0 in AP/off */
     char ip[40];          /* IPv4 string e.g. "192.168.1.42" */

@@ -1,5 +1,6 @@
 #include "ats_mini_ui.h"
 #include "si4732_proto.h"
+#include "usb_mode_proto.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -29,7 +30,7 @@ static const char *const PL_MENU_LABELS[ATS_MENU_COUNT] = {
     "Tryb pracy",
     "Serwer HTTP + Wi-Fi",
     "Filtr szumów USB",
-    "Audio przez USB",
+    "Tryb USB",
     "Głośnik wewnętrzny",
     "Głośność",
     "Strojenie BFO",
@@ -37,6 +38,7 @@ static const char *const PL_MENU_LABELS[ATS_MENU_COUNT] = {
     "Jasność ekranu",
     "Obrót ekranu",
     "Enkoder",
+    "Tryb wgrywania (BOOT)",
     "Powrót"
 };
 
@@ -44,7 +46,7 @@ static const char *const PL_MENU_LABELS[ATS_MENU_COUNT] = {
 static const char *const PL_ECZAS_TAB_LABELS[ATS_ECZAS_TAB_COUNT] = {
     "Serwer HTTP + Wi-Fi",
     "Odszumianie (USB/PCM)",
-    "Audio przez USB",
+    "Tryb USB",
     "Głośnik wewnętrzny",
     "Widok Zegara Atomowego",
     "Strojenie Anteny 225 kHz",
@@ -158,6 +160,8 @@ void ats_ui_init(ats_ui_state_t *ui)
     ui->wifi_on = false;
     ui->dnr_on = false;
     ui->usb_audio_on = false;
+    ui->usb_mode = (uint8_t)USB_MODE_DEFAULT;
+    ui->usb_mode_sel = (uint8_t)USB_MODE_DEFAULT;
     ui->dirty_radio = true;
     ui->dirty_backlight = true;
     ui->dirty_rotation = true;
@@ -211,7 +215,9 @@ uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta)
         return act;
     }
 
-    if (ui->view == ATS_VIEW_ECZAS_TAB) {
+    if (ui->view == ATS_VIEW_ECZAS_TAB && ui->eczas_editing) {
+        ui->usb_mode_sel = (uint8_t)usb_mode_next((eczas_usb_mode_t)ui->usb_mode_sel, delta > 0 ? 1 : -1);
+    } else if (ui->view == ATS_VIEW_ECZAS_TAB) {
         int next = (int)ui->eczas_cursor + (delta > 0 ? 1 : -1);
         if (next < 0) next = 0;
         if (next >= ATS_ECZAS_TAB_COUNT) next = ATS_ECZAS_TAB_COUNT - 1;
@@ -230,6 +236,10 @@ uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta)
                 case ATS_MENU_BFO:       act = adjust_bfo(ui, delta, ATS_BFO_UI_MIN_HZ, ATS_BFO_UI_MAX_HZ); break;
                 case ATS_MENU_LW_FREQ:   act = adjust_lw_freq(ui, delta); break;
                 case ATS_MENU_BACKLIGHT: act = adjust_backlight(ui, delta); break;
+                case ATS_MENU_USB_MODE:
+                    ui->usb_mode_sel = (uint8_t)usb_mode_next((eczas_usb_mode_t)ui->usb_mode_sel,
+                                                              delta > 0 ? 1 : -1);
+                    break;
                 default: break;
             }
         }
@@ -246,6 +256,24 @@ uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta)
     return act;
 }
 
+/* First click starts the Tryb USB selection, the second one confirms it. A
+ * changed mode is applied by the board (NVS + esp_restart -> new USB PID). */
+static uint32_t usb_mode_click(ats_ui_state_t *ui, bool *editing)
+{
+    if (!*editing) {
+        *editing = true;
+        ui->usb_mode_sel = (uint8_t)usb_mode_sanitize((int)ui->usb_mode);
+        return (uint32_t)ATS_ACT_NONE;
+    }
+    *editing = false;
+    ui->usb_mode_sel = (uint8_t)usb_mode_sanitize((int)ui->usb_mode_sel);
+    if (ui->usb_mode_sel == ui->usb_mode) {
+        return (uint32_t)ATS_ACT_NONE;
+    }
+    ui->usb_mode = ui->usb_mode_sel;
+    return (uint32_t)ATS_ACT_USB_MODE_APPLY;
+}
+
 static uint32_t handle_eczas_tab_click(ats_ui_state_t *ui)
 {
     switch ((ats_eczas_tab_item_t)ui->eczas_cursor) {
@@ -255,9 +283,8 @@ static uint32_t handle_eczas_tab_click(ats_ui_state_t *ui)
         case ATS_ECZAS_DNR:
             ui->dnr_on = !ui->dnr_on;
             return (uint32_t)ATS_ACT_DNR_TOGGLE;
-        case ATS_ECZAS_USB_AUDIO:
-            ui->usb_audio_on = !ui->usb_audio_on;
-            return (uint32_t)ATS_ACT_USB_AUDIO_TOGGLE;
+        case ATS_ECZAS_USB_MODE:
+            return usb_mode_click(ui, &ui->eczas_editing);
         case ATS_ECZAS_SPEAKER:
             ui->speaker_on = !ui->speaker_on;
             ui->dirty_radio = true;
@@ -298,9 +325,8 @@ static uint32_t handle_menu_click(ats_ui_state_t *ui)
         case ATS_MENU_DNR:
             ui->dnr_on = !ui->dnr_on;
             return (uint32_t)ATS_ACT_DNR_TOGGLE;
-        case ATS_MENU_USB_AUDIO:
-            ui->usb_audio_on = !ui->usb_audio_on;
-            return (uint32_t)ATS_ACT_USB_AUDIO_TOGGLE;
+        case ATS_MENU_USB_MODE:
+            return usb_mode_click(ui, &ui->menu_editing);
         case ATS_MENU_SPEAKER:
             ui->speaker_on = !ui->speaker_on;
             ui->dirty_radio = true;
@@ -318,6 +344,8 @@ static uint32_t handle_menu_click(ats_ui_state_t *ui)
         case ATS_MENU_ENCODER:
             ui->enc_half_step = !ui->enc_half_step;
             return (uint32_t)ATS_ACT_ENCODER_APPLY;
+        case ATS_MENU_BOOTLOADER:
+            return (uint32_t)ATS_ACT_BOOTLOADER;
         case ATS_MENU_BACK:
         default:
             ui->menu_editing = false;
@@ -335,6 +363,7 @@ uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev)
 
     if (ui->view == ATS_VIEW_ECZAS_TAB) {
         if (ev == ATS_BTN_LONG) {
+            ui->eczas_editing = false;
             ui->view = ATS_VIEW_MENU;
             return act;
         }
@@ -617,7 +646,7 @@ size_t ats_format_telemetry_line(char *out,
         out, out_cap,
         "ATS mode=%s freq=%u bfo=%d rssi=%u snr=%u vol=%u spk=%d bl=%u rot=%u "
         "vbat=%u pct=%u usb=%d adc=%u si4732=%d patch=%d wifi_pause=%d "
-        "wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u",
+        "wifi=%d dnr=%d aud=%d view=%s panel=%s sync_win=%d sync_rem=%u usb_mode=%s",
         ats_mode_name(ui->mode),
         (unsigned)ats_ui_tuned_freq_khz(ui, tel->ssb_active),
         (int)ui->bfo_hz,
@@ -640,7 +669,8 @@ size_t ats_format_telemetry_line(char *out,
         ats_view_name(ui->view),
         tel->panel_name[0] ? tel->panel_name : "NONE",
         tel->wifi_sync_window ? 1 : 0,
-        (unsigned)tel->wifi_sync_rem_s
+        (unsigned)tel->wifi_sync_rem_s,
+        usb_mode_token((eczas_usb_mode_t)ui->usb_mode)
     );
     if (n < 0) {
         out[0] = '\0';

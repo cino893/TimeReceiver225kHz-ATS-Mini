@@ -1,6 +1,7 @@
 #include "hal_esp32.h"
 #include "hal_math.h"
 #include "lo_check.h"
+#include "usb_device.h"
 
 #include "eczas_app/diag.h"
 
@@ -22,7 +23,7 @@
 #include "esp_adc/adc_continuous.h"
 #endif
 #if defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG) && CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
-#include "hal/usb_serial_jtag_ll.h"
+#error "TinyUSB owns the USB PHY: set CONFIG_ESP_CONSOLE_NONE=y (sdkconfig.defaults)"
 #endif
 #include "soc/gpio_reg.h"
 #include "soc/ledc_reg.h"
@@ -182,6 +183,10 @@ static uint8_t nmea_buf[NMEA_CAP];
 static size_t nmea_len;
 static int nmea_pending;
 
+/* NMEA USB modes: only app_task replies to an explicit command reach the CDC
+ * port, everything else (STS/FRM/ATS/EVT/ESP_LOG) is dropped at the source. */
+static int s_reply_window;
+
 /* PPS phase: 0 idle, 1 rise armed, 2 high (fall armed). Task writes 0
  * and 1, the ISR writes 2 and then 0, all under s_pps_mux together with
  * the alarm itself. hal_led_set reads the phase without the lock. */
@@ -262,12 +267,36 @@ int eczas_hal_diag_write_line(const char *line)
     return 0;
 }
 
+void eczas_hal_diag_reply_begin(void)
+{
+    __atomic_store_n(&s_reply_window, 1, __ATOMIC_RELEASE);
+}
+
+void eczas_hal_diag_reply_end(void)
+{
+    __atomic_store_n(&s_reply_window, 0, __ATOMIC_RELEASE);
+}
+
+static int diag_allowed(void)
+{
+    const eczas_usb_mode_info_t *mi = usb_dev_info();
+
+    if (!mi->has_cdc)
+        return 0;
+    if (!mi->cdc_is_nmea)
+        return 1;
+    return __atomic_load_n(&s_reply_window, __ATOMIC_ACQUIRE) &&
+           app_task_h != NULL && xTaskGetCurrentTaskHandle() == app_task_h;
+}
+
 static void hal_diag_write(void *ctx, const uint8_t *buf, size_t n)
 {
     size_t i;
 
     (void)ctx;
     if (!buf || n == 0 || n > DIAG_CAP)
+        return;
+    if (!diag_allowed())
         return;
     portENTER_CRITICAL(&diag_mux);
     if (diag_used + n > DIAG_CAP) {
@@ -306,9 +335,9 @@ void eczas_hal_diag_flush(void)
         portEXIT_CRITICAL(&diag_mux);
         if (n == 0)
             break;
-        (void)fwrite(tmp, 1, n, stdout);
-        (void)fflush(stdout);
+        (void)usb_dev_cdc_write(tmp, n);
     }
+    usb_dev_cdc_flush();
 }
 
 #ifndef BOARD_ATS_MINI_V4
@@ -540,17 +569,24 @@ uint32_t eczas_hal_get_lo_hz(void)
 
 int eczas_hal_usb_read_cmd(char *buf, size_t cap)
 {
-#if defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG) && CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
     static char line[300];
     static size_t len;
+    static uint8_t rx[64];
+    static size_t rx_n;
+    static size_t rx_pos;
 
     if (!buf || cap < 2u)
         return 0;
-    while (usb_serial_jtag_ll_rxfifo_data_available()) {
-        uint8_t ch = 0u;
+    for (;;) {
+        uint8_t ch;
 
-        if (usb_serial_jtag_ll_read_rxfifo(&ch, 1u) != 1u)
-            break;
+        if (rx_pos >= rx_n) {
+            rx_pos = 0u;
+            rx_n = usb_dev_cdc_read(rx, sizeof rx);
+            if (rx_n == 0u)
+                break;
+        }
+        ch = rx[rx_pos++];
         if (ch == '\r' || ch == '\n') {
             if (len > 0u) {
                 size_t copy = len < (cap - 1u) ? len : (cap - 1u);
@@ -566,11 +602,6 @@ int eczas_hal_usb_read_cmd(char *buf, size_t cap)
         }
     }
     return 0;
-#else
-    (void)buf;
-    (void)cap;
-    return 0;
-#endif
 }
 
 static int timer_setup(void)
@@ -873,6 +904,17 @@ void eczas_hal_nmea_send(void)
     if (nmea_uart_ok)
         uart_write_bytes(NMEA_UART_PORT, nmea_buf, nmea_len);
 #endif
+    if (usb_dev_info()->cdc_is_nmea) {
+        /* $GPZDA (valid fix only) + $GPRMC on the Plug-and-Play time port. */
+        uint8_t usb_buf[NMEA_CAP + 48u];
+        size_t z = usb_nmea_zda_from_rmc((const char *)nmea_buf, nmea_len,
+                                         (char *)usb_buf, sizeof usb_buf);
+
+        if (z + nmea_len <= sizeof usb_buf) {
+            memcpy(usb_buf + z, nmea_buf, nmea_len);
+            usb_dev_cdc_write_nmea(usb_buf, z + nmea_len);
+        }
+    }
     nmea_pending = 0;
 }
 

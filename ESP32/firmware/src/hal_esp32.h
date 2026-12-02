@@ -79,8 +79,13 @@ void eczas_hal_diag_flush(void);
  * Does not write the UART; app_task flushes the ring. */
 int eczas_hal_log_evt(const char *text);
 
-/* Write one pre-formatted NUL-terminated line (including '\n') into the diag ring. */
+/* Write one pre-formatted NUL-terminated line (including '\n') into the diag ring.
+ * Lines go to the TinyUSB CDC port in Monitor mode; in the NMEA modes only
+ * app_task replies inside eczas_hal_diag_reply_begin/end() are kept, and in
+ * Radio (UAC1, no CDC) everything is dropped. */
 int eczas_hal_diag_write_line(const char *line);
+void eczas_hal_diag_reply_begin(void);
+void eczas_hal_diag_reply_end(void);
 
 /* Switch LO LEDC frequency between NARROWBAND (225.989 kHz, 0xB100) and
  * WIDEBAND_RADIO (215.054 kHz, 0xBA00). Returns 0 if divider verified. */
@@ -93,7 +98,7 @@ uint32_t eczas_hal_get_lo_hz(void);
  * When enabled == 0, holds midpoint silence (duty 128) to avoid DC pop on C32. */
 void eczas_hal_audio_pwm_set(int enabled, int16_t pcm_sample);
 
-/* Non-blocking USB-Serial/JTAG ASCII line reader. Returns 1 when a complete
+/* Non-blocking TinyUSB CDC-ACM ASCII line reader. Returns 1 when a complete
  * newline-terminated command is written into buf (NUL-terminated), else 0. */
 int eczas_hal_usb_read_cmd(char *buf, size_t cap);
 

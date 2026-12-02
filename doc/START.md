@@ -37,20 +37,20 @@ Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego 
 - **Windows (PowerShell):** `.\tools\flash.ps1`
 - **Linux / macOS (Bash):** `./tools/flash.sh`
 
-*(Wymaga tylko `esptool`: `pip install esptool`. Jeśli bootloader nie startuje automatycznie, przytrzymaj wciśnięty enkoder lub `BOOT / GPIO0` podczas włączania radia.)*
+*(Wymaga tylko `esptool`: `pip install esptool`. Jeśli bootloader nie startuje automatycznie, przytrzymaj `BOOT / GPIO0` podczas włączania radia. Na radiu z firmware `v2.2.0+` najpierw wybierz w `MENU PROJEKTU` **`Tryb wgrywania (BOOT)`** — radio zgłosi się jako `USB JTAG/serial debug unit` i dopiero ten port wybierz do wgrywania.)*
 
 ### Krok 3 — Szybka obsługa polskiego ekranu LCD, zakładki `e-CzasPL` i enkodera
 - **Obrót pokrętłem na ekranie głównym (`Zegar Atomowy` / `PR Jedynka`):** płynna regulacja głośności (`0..63`); na ekranie **`Strojenie Anteny`** reguluje `BFO ±10 Hz` (lub `LW ±1 kHz`).
 - **Krótkie kliknięcie enkodera (`< 650 ms`):** otwiera polskie **`MENU PROJEKTU`** z dedykowaną **`Zakładką e-CzasPL`** na górze — w środku znajdziesz podgląd sygnału `e-CzasPL` oraz graficzne checkboxy `[✓]` / `[ ]` przełączane 1 kliknięciem:
   - `[ ]` **`Serwer HTTP + Wi-Fi`** (domyślnie WYŁ — uruchamia Wi-Fi + panel WWW + `/radio.wav` + serwer czasu NTP Stratum 1, bezpiecznie pauzując/wznawiając `ADC2`),
   - `[ ]` **`Wycinanie szumów (DNR)`** (domyślnie WYŁ — filtr DSP),
-  - `[ ]` **`Audio przez USB`** (domyślnie WYŁ — strumień audio `AUD` do Web Monitora),
+  - `•` **`Tryb USB`** — `Monitor` (domyślny, dla Web Monitora), `Czas (NMEA)` (zegar dla `gpsd`/`chrony`/Meinberg NTP), `Radio (Audio)` (mikrofon USB 16 kHz) lub `Radio+Czas` (oba naraz); klik → obrót → klik zapisuje i restartuje USB, szczegóły w [`ATS_MINI.md`, punkt 6b](ATS_MINI.md#6b-tryby-usb-plug--play-tinyusb-linux--windows-bez-sterowników),
   - `[✓]` **`Głośnik wewnętrzny`** (`IO10`),
   - oraz ustawienia radia: `Tryb pracy` (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), `Głośność`, `Strojenie BFO`, `Częstotliwość LW`, `Jasność ekranu`.
 - **Długie przytrzymanie enkodera (`>= 650 ms`):** przełącza 3 ekrany robocze (**`Zegar Atomowy` → `PR Jedynka 225 kHz` → `Strojenie Anteny`**), a w menu/zakładce natychmiast wraca krok wstecz.
 - **Opcjonalny patch SSB dla trybu e-CzasPL (`224 kHz USB`):**
   - **Polskie Radio Jedynka 225 kHz AM** działa od razu bez żadnego patcha!
-  - Do trybu SSB (`e-CzasPL 224 kHz USB`) połącz radio w zakładce **[📡 Monitor USB](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/#monitor)** (`Połącz przez USB`) i w podzakładce **📻 ATS-Mini & Patch SSB** wskaż swój własny lokalny plik `patch_init.h` lub `.bin` — przeglądarka zapisze go lokalnie do pamięci **NVS** (`ssb_patch`) w radiu (repozytorium celowo nie zawiera żadnych zastrzeżonych plików binarnych patcha SSB).
+  - Do trybu SSB (`e-CzasPL 224 kHz USB`) połącz radio w zakładce **[📡 Monitor USB](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/#monitor)** (`Połącz przez USB`) i w podzakładce **📻 ATS-Mini & Patch SSB** przeciągnij swój własny lokalny, nieskompresowany plik **`patch_init.h`** lub **`patch_full.h`** (albo surowy `.bin`; **nie** `patch_ssb_compressed.h`) na pole „Przeciągnij tutaj…” — przeglądarka zapisze go do pamięci **NVS** (`ssb_patch`), a radio samo przełączy się w Plug & Play **`Czas (NMEA)`** (repozytorium celowo nie zawiera ani nie pobiera żadnych zastrzeżonych plików binarnych patcha SSB; plik znajdziesz np. w lokalnych źródłach [PU2CLR SI4735](https://github.com/pu2clr/SI4735) lub [esp32-si4732/ats-mini](https://github.com/esp32-si4732/ats-mini)).
 - **Wskazówka o Wi-Fi na ATS-Mini V4:** opcjonalne Wi-Fi + serwer HTTP/NTP są domyślnie **WYŁĄCZONE (`[ ]`)** przy starcie — włączysz je jednym kliknięciem enkodera w **`Zakładce e-CzasPL`** (lub komendą `WIFI ON`). Ze względu na sprzętowe ograniczenie `ADC2` w ESP32-S3, włączenie Wi-Fi bezpiecznie wstrzymuje próbkowanie `IO11`, a wyłączenie natychmiast je wznawia.
 
 ---

@@ -3,10 +3,13 @@ CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
-# Route diagnostics and ESP_LOG to the native USB-Serial/JTAG peripheral so
-# UART1 (GPIO43/44 = D6/D7) stays dedicated to NMEA output.
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
-CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+# TinyUSB (USB-OTG) owns the internal USB PHY (GPIO19/20) for the four
+# Plug-and-Play USB modes, so USB-Serial/JTAG must not be the console. Monitor
+# mode routes CLI/telemetry/ESP_LOG through the TinyUSB CDC-ACM port; the NMEA
+# modes keep ESP_LOG off the port entirely. UART1 (GPIO43/44 = D6/D7 on XIAO)
+# stays dedicated to NMEA output. The ROM download mode still uses
+# USB-Serial/JTAG (303A:1001) after `BOOTLOADER` / 1200-baud touch / BOOT.
+CONFIG_ESP_CONSOLE_NONE=y
 
 # Opt-in Wi-Fi (Core 0) for local web dashboard, /radio.wav audio stream, and
 # Stratum-1 NTP server (UDP:123). Radio stays OFF by default at boot for

@@ -15,6 +15,9 @@ import {
   parseSsbPatchFile,
   buildSsbPatchCommands,
   buildUsbAudioToggleCommands,
+  diagnoseSsbPatchFile,
+  buildUsbModeCommand,
+  USB_MODE_TOKENS,
 } from '../site/parser.js';
 
 test('parses real STS line with UTC lock and fix=1', () => {
@@ -357,4 +360,75 @@ test('H1: USB Audio toggle never sends MODE RADIO on ATS-Mini V4, keeps XIAO beh
   assert.deepEqual(buildUsbAudioToggleCommands(false, true, 'time'), ['MODE RADIO', 'AUDIO USB ON']);
   assert.deepEqual(buildUsbAudioToggleCommands(false, true, 'radio'), ['AUDIO USB ON']);
   assert.deepEqual(buildUsbAudioToggleCommands(false, false, 'radio'), ['AUDIO USB OFF']);
+});
+
+test('USB Plug & Play: status / switch / bootloader lines, CFG + ATS usb_mode', () => {
+  const st = parseSerialLine('USB mode=radio_time pid=0x4004 vid=0x303A profile=UAC1+CDC-IAD cdc=1 uac=1 product="e-CzasPL 225kHz Radio+Czas"');
+  assert.equal(st.type, 'USB');
+  assert.deepEqual([st.mode, st.pid, st.vid, st.profile, st.cdc, st.uac, st.product],
+    ['radio_time', 0x4004, 0x303a, 'UAC1+CDC-IAD', true, true, 'e-CzasPL 225kHz Radio+Czas']);
+
+  const auto = parseSerialLine('USB MODE TIME (auto after patch; rebooting)\r');
+  assert.deepEqual([auto.type, auto.mode, auto.rebooting, auto.autoAfterPatch, auto.already], ['USB_SWITCH', 'time', true, true, false]);
+  const sw = parseSerialLine('USB MODE RADIO_TIME (rebooting; new USB PID 0x4004 UAC1+CDC-IAD)');
+  assert.deepEqual([sw.mode, sw.rebooting, sw.autoAfterPatch], ['radio_time', true, false]);
+  const radio = parseSerialLine('USB MODE RADIO (LCD menu; rebooting)');
+  assert.equal(radio.mode, 'radio');
+  assert.equal(parseSerialLine('USB MODE MONITOR (already active)').already, true);
+  assert.equal(parseSerialLine('USB BOOTLOADER (rebooting into ROM USB download mode, USB JTAG/serial 303A:1001)').type, 'USB_BOOT');
+  assert.equal(parseSerialLine('USB mode=bogus pid=0x4001 vid=0x303A profile=X cdc=1 uac=0').type, 'RAW');
+
+  const cfg = parseSerialLine('CFG mode=time audio_pin=0 audio_usb=0 dnr=0 lo_hz=225989 usb_mode=time');
+  assert.equal(cfg.usbMode, 'time');
+  assert.equal(parseSerialLine('CFG mode=time audio_pin=0 audio_usb=0 dnr=0 lo_hz=225989').usbMode, null, 'older firmware');
+  const ats = parseAtsLine('ATS mode=eczas freq=224 bfo=-11 rssi=40 snr=20 vol=45 spk=0 bl=80 rot=0 vbat=3950 pct=76 usb=0 adc=55 si4732=1 patch=1 wifi_pause=0 wifi=0 dnr=0 aud=0 view=clock panel=ST7789 sync_win=0 sync_rem=0 usb_mode=radio');
+  assert.equal(ats.usbMode, 'radio');
+
+  assert.deepEqual(USB_MODE_TOKENS.map(buildUsbModeCommand),
+    ['USB MODE MONITOR', 'USB MODE TIME', 'USB MODE RADIO', 'USB MODE RADIO_TIME']);
+  assert.equal(buildUsbModeCommand('nope'), null);
+});
+
+test('SSB patch diagnostics: friendly errors for HTML pages, compressed patches and wrong files', () => {
+  const rows = [];
+  for (let r = 0; r < 4; r += 1) {
+    rows.push(`  ${r === 0 ? '0x15' : '0x16'}, 0x00, 0x0F, 0xE0, 0xF2, 0x73, 0x76, 0x2F,`);
+  }
+  const header = `/* patch_init.h (local copy) */\nconst uint8_t ssb_patch_content[] = {\n${rows.join('\n')}\n};\n`;
+  const ok = diagnoseSsbPatchFile(header, 'patch_init.h');
+  assert.equal(ok.ok, true);
+  assert.equal(ok.info.length, 32);
+
+  const bin = new Uint8Array([0x15, 0, 0, 0, 0, 0, 0, 0, 0x16, 1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(diagnoseSsbPatchFile(bin, 'patch.bin').ok, true);
+
+  assert.equal(diagnoseSsbPatchFile('<!DOCTYPE html><html lang="en"><head><title>SI4735/src/patch_init.h at master</title>', 'patch_init.h').code, 'html');
+  const htmlBin = new TextEncoder().encode('\n  <!DOCTYPE html>\n<html data-color-mode="auto">...');
+  assert.equal(diagnoseSsbPatchFile(htmlBin, 'patch_full.bin').code, 'html');
+
+  const compressed = '/* Compression strategy */\nconst uint16_t cmd_0x15[] = {0, 34, 99};\nconst uint8_t ssb_patch_content[] = {0x00, 0x03, 0x74, 0x0B, 0xD4, 0x84, 0x60};';
+  assert.equal(diagnoseSsbPatchFile(compressed, 'patch_ssb_compressed.h').code, 'compressed');
+  assert.equal(diagnoseSsbPatchFile(header, 'patch_ssb_compressed.h').code, 'compressed', 'file name gives it away');
+  assert.equal(diagnoseSsbPatchFile('const uint8_t x[] = {0x01, 0x02, 0x03};', 'notes.h').code, 'compressed', 'not 0x15/0x16 blocks');
+  assert.equal(diagnoseSsbPatchFile('   \n', 'patch_init.h').code, 'empty');
+  assert.equal(diagnoseSsbPatchFile(new Uint8Array(0), 'x.bin').code, 'empty');
+  const huge = new Uint8Array(16392);
+  for (let i = 0; i < huge.length; i += 8) huge[i] = 0x16;
+  assert.equal(diagnoseSsbPatchFile(huge, 'big.bin').code, 'too_large');
+});
+
+test('Web Monitor exposes the USB mode selector, BOOT button and 3-step patch dropzone (PL + EN)', () => {
+  const html = fs.readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
+  for (const tok of USB_MODE_TOKENS) assert.ok(html.includes(`data-usb-mode="${tok}"`), tok);
+  for (const id of ['mon-tab-usb', 'mon-panel-usb', 'btn-usb-boot', 'patch-dropzone', 'inp-ssb-patch']) {
+    assert.ok(html.includes(`id="${id}"`), id);
+  }
+  for (const needle of ['patch_init.h', 'patch_full.h', 'patch_ssb_compressed.h', 'https://github.com/pu2clr/SI4735', 'https://github.com/esp32-si4732/ats-mini']) {
+    assert.ok(html.includes(needle), needle);
+  }
+  for (const key of ['tab_usb', 'usb_title', 'ats_patch_err_html', 'ats_patch_err_compressed', 'ats_patch_auto_time']) {
+    assert.ok((app.match(new RegExp(`\\b${key}:`, 'g')) || []).length >= 2, `${key} in PL and EN`);
+  }
+  assert.ok(!/fetch\([^)]*patch/i.test(app), 'never downloads a patch blob');
 });

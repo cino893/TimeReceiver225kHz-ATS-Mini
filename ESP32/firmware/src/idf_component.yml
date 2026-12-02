@@ -1,0 +1,9 @@
+## ESP-IDF Component Manager manifest for the firmware component (PlatformIO
+## builds `src/` as the main component). TinyUSB drives the ESP32-S3 USB-OTG
+## controller for the four Plug-and-Play USB modes (usb_device.c). The exact
+## version is pinned: 0.21.0 is the first TinyUSB release with UAC1 device
+## support in the audio class driver.
+dependencies:
+  idf: ">=5.0"
+  espressif/tinyusb:
+    version: "0.21.0~6"
