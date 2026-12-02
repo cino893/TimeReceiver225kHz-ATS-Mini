@@ -1670,6 +1670,178 @@ esp-web-install-button {
   flex-wrap: wrap;
 }
 
+/* SSB patch: 3-step flow + drag & drop */
+.patch-flow {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sub);
+  display: grid;
+  gap: 12px;
+}
+
+.patch-flow-head h4 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.patch-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.patch-step {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.patch-step p {
+  margin: 4px 0 0;
+}
+
+.patch-step kbd {
+  font-family: var(--mono);
+  font-size: 0.8em;
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+}
+
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 110px;
+  padding: 18px;
+  text-align: center;
+  border: 2px dashed rgba(56, 189, 248, 0.45);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  cursor: pointer;
+  transition: border-color 0.2s var(--ease), background 0.2s var(--ease), transform 0.2s var(--ease);
+}
+
+.dropzone:hover,
+.dropzone:focus-visible,
+.dropzone.dragover {
+  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.2);
+  outline: none;
+}
+
+.dropzone.dragover {
+  transform: scale(1.01);
+}
+
+.dropzone.disabled {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  opacity: 0.75;
+}
+
+.dropzone-icon {
+  font-size: 1.8rem;
+}
+
+.patch-status {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+}
+
+.patch-status.status-ok {
+  color: #bbf7d0;
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.12);
+}
+
+.patch-status.status-err {
+  color: #fecaca;
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.patch-status.status-warn {
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.12);
+}
+
+/* USB Plug & Play mode selector */
+.usb-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.usb-mode {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  text-align: left;
+  color: var(--text);
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.2s var(--ease), background 0.2s var(--ease);
+}
+
+.usb-mode:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--surface-hover);
+}
+
+.usb-mode.active {
+  border-color: var(--ok);
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.usb-mode:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.usb-mode-name {
+  font-weight: 700;
+}
+
+.usb-mode-pid {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--accent);
+}
+
+.usb-boot-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.usb-boot-row .muted-sm {
+  flex: 1 1 320px;
+}
+
 /* Wi-Fi, Web Radio & NTP */
 .wifi-form-row {
   display: grid;

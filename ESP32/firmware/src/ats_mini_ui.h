@@ -33,7 +33,7 @@ typedef enum {
     ATS_VIEW_RADIO = 1,      /* Ekran 2: PR Jedynka 225 kHz AM + streaming */
     ATS_VIEW_ANTENNA = 2,    /* Ekran 3: Strojenie Anteny + diagnostyka IO11 */
     ATS_VIEW_MENU = 3,       /* Ekran 4: Menu Projektu */
-    ATS_VIEW_ECZAS_TAB = 4,  /* Zakładka e-CzasPL: podgląd + checkboxy HTTP/DNR/USB/Głośnik */
+    ATS_VIEW_ECZAS_TAB = 4,  /* Zakładka e-CzasPL: podgląd + checkboxy HTTP/DNR/Głośnik + Tryb USB */
     ATS_VIEW_LIVE_COUNT = 3,
     ATS_VIEW_COUNT = 5
 } ats_screen_view_t;
@@ -43,7 +43,7 @@ typedef enum {
     ATS_MENU_MODE = 1,       /* Tryb pracy */
     ATS_MENU_WIFI = 2,       /* Serwer HTTP + Wi-Fi (checkbox) */
     ATS_MENU_DNR = 3,        /* Filtr szumów USB (checkbox) */
-    ATS_MENU_USB_AUDIO = 4,  /* Audio przez USB (checkbox) */
+    ATS_MENU_USB_MODE = 4,   /* Tryb USB: Monitor / Czas (NMEA) / Radio (Audio) / Radio+Czas */
     ATS_MENU_SPEAKER = 5,    /* Głośnik wewnętrzny (checkbox) */
     ATS_MENU_VOLUME = 6,     /* Głośność (0..63) */
     ATS_MENU_BFO = 7,        /* Strojenie BFO (-200..+200 Hz, krok 5 Hz) */
@@ -51,14 +51,15 @@ typedef enum {
     ATS_MENU_BACKLIGHT = 9,  /* Jasność ekranu (10..100%) */
     ATS_MENU_ROTATION = 10,  /* Obrót ekranu (0° / 180°) */
     ATS_MENU_ENCODER = 11,   /* Enkoder (Pełny / Półkrok) */
-    ATS_MENU_BACK = 12,      /* Powrót */
-    ATS_MENU_COUNT = 13
+    ATS_MENU_BOOTLOADER = 12,/* Tryb wgrywania (BOOT): ROM USB download mode */
+    ATS_MENU_BACK = 13,      /* Powrót */
+    ATS_MENU_COUNT = 14
 } ats_menu_item_t;
 
 typedef enum {
     ATS_ECZAS_HTTP_WIFI = 0,     /* [ ] Serwer HTTP + Wi-Fi */
     ATS_ECZAS_DNR = 1,           /* [ ] Wycinanie szumów (DNR) */
-    ATS_ECZAS_USB_AUDIO = 2,     /* [ ] Audio przez USB */
+    ATS_ECZAS_USB_MODE = 2,      /* • Tryb USB (edycja: obrót + klik) */
     ATS_ECZAS_SPEAKER = 3,       /* [x] Głośnik wewnętrzny */
     ATS_ECZAS_OPEN_CLOCK = 4,    /* -> Widok Zegara Atomowego */
     ATS_ECZAS_OPEN_ANTENNA = 5,  /* -> Strojenie Anteny 225 kHz */
@@ -86,12 +87,21 @@ typedef enum {
     ATS_ACT_BACKLIGHT_APPLY  = (1u << 1),
     ATS_ACT_WIFI_TOGGLE      = (1u << 2),
     ATS_ACT_DNR_TOGGLE       = (1u << 3),
-    ATS_ACT_USB_AUDIO_TOGGLE = (1u << 4),
+    ATS_ACT_USB_MODE_APPLY   = (1u << 4),
     ATS_ACT_MODE_CHANGED     = (1u << 5),
     ATS_ACT_SPEAKER_TOGGLE   = (1u << 6),
     ATS_ACT_ROTATION_APPLY   = (1u << 7),
-    ATS_ACT_ENCODER_APPLY    = (1u << 8)
+    ATS_ACT_ENCODER_APPLY    = (1u << 8),
+    ATS_ACT_BOOTLOADER       = (1u << 9)
 } ats_ui_action_t;
+
+/* Full-screen reboot notice while the board persists a new USB mode or enters
+ * the ROM USB download bootloader. */
+typedef enum {
+    ATS_USB_REBOOT_NONE = 0,
+    ATS_USB_REBOOT_MODE = 1,
+    ATS_USB_REBOOT_BOOTLOADER = 2
+} ats_usb_reboot_t;
 
 typedef struct {
     uint8_t prev_ab;
@@ -113,6 +123,9 @@ typedef struct {
     uint8_t eczas_cursor;
     uint8_t eczas_scroll;
     bool menu_editing;
+    bool eczas_editing;      /* Zakładka e-CzasPL: Tryb USB selection in progress */
+    uint8_t usb_mode;        /* active eczas_usb_mode_t (NVS key "usb_mode", not in ats_mini_prefs_t) */
+    uint8_t usb_mode_sel;    /* Tryb USB value shown while editing (applied on click) */
     uint16_t lw_freq_khz;    /* 153..279 kHz when mode == ATS_MODE_LW_TUNE */
     int16_t bfo_hz;          /* -200..+200 Hz in UI, default -11 Hz */
     uint8_t volume;          /* 0..63, default 45 */
@@ -122,7 +135,7 @@ typedef struct {
     bool enc_half_step;      /* false = full-step (±4), true = half-step (±2) */
     bool wifi_on;            /* opt-in Wi-Fi + HTTP/WebRadio/NTP; default false */
     bool dnr_on;             /* opt-in DSP DNR (USB/PCM); default false */
-    bool usb_audio_on;       /* opt-in USB AUD stream; default false */
+    bool usb_audio_on;       /* opt-in Web Serial AUD stream (Monitor mode); default false */
     bool dirty_radio;        /* caller should push changes to SI4732/amp */
     bool dirty_backlight;    /* caller should update PWM backlight */
     bool dirty_rotation;     /* caller should update LCD MADCTL rotation */
@@ -178,6 +191,7 @@ typedef struct {
     bool wifi_sync_window;   /* xx:57..xx:00 time-listen window: Wi-Fi paused, ADC2 (IO11) listening */
     uint16_t wifi_sync_rem_s;/* seconds until Wi-Fi + HTTP/NTP resume (180..0) */
     bool wifi_sync_auto;     /* user Wi-Fi ON -> hourly auto time-listen scheduler armed */
+    uint8_t usb_reboot;      /* ats_usb_reboot_t: LCD notice before esp_restart() */
 } ats_ui_telemetry_t;
 
 /* Automatic hourly e-CzasPL time-listen window for ATS-Mini V4 (ADC2/IO11 and

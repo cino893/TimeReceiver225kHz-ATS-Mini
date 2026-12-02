@@ -2,6 +2,8 @@ import {
   parseSerialLine,
   buildDemoFrameHex,
   parseSsbPatchFile,
+  diagnoseSsbPatchFile,
+  buildUsbModeCommand,
   buildSsbPatchCommands,
   buildUsbAudioToggleCommands,
 } from './parser.js';
@@ -124,10 +126,51 @@ const I18N = {
     ats_btn_eczas: 'e-CzasPL 224 kHz USB',
     ats_btn_lw: 'Fale długie (LW)',
     ats_btn_spk: 'Głośnik',
-    ats_patch_title: 'Opcjonalny patch SSB SI4732 (z własnego pliku lokalnego)',
-    ats_patch_hint: 'Polskie Radio Jedynka 225 kHz AM działa bez patcha. Aby włączyć tryb 224 kHz USB SSB (dekoder e-CzasPL), wskaż swój lokalny plik <code>patch_init.h</code> lub <code>.bin</code> — zostanie wysłany bezpośrednio do pamięci NVS Twojego ATS-Mini V4 przez Web Serial (żaden plik zastrzeżony nie jest hostowany w tym repozytorium).',
-    ats_patch_upload: 'Wgraj lokalny patch SSB (.h / .bin)',
+    ats_patch_title: 'Patch SSB SI4732 w 3 krokach (plik lokalny)',
+    ats_patch_hint: 'Połącz ATS-Mini V4 przez USB, aby wgrać patch. Plik jest przetwarzany wyłącznie w Twojej przeglądarce (nic nie jest pobierane ani hostowane).',
+    ats_patch_upload: 'Wybierz plik (.h / .bin)',
     ats_patch_clear: 'Usuń patch z NVS',
+    ats_patch_optional: 'Jedynka 225 kHz AM działa bez patcha — patch włącza dekoder e-CzasPL (224 kHz USB).',
+    ats_patch_s1_t: 'Zdobądź nieskompresowany plik',
+    ats_patch_s1_d: 'Potrzebny jest <code>patch_init.h</code> lub <code>patch_full.h</code> (tablica <code>ssb_patch_content[]</code>, ~8,7 KB lub ~15,9 KB) albo surowy <code>.bin</code> (bloki 8 B od <code>0x15</code>/<code>0x16</code>) — <strong>NIE</strong> <code>patch_ssb_compressed.h</code>.',
+    ats_patch_s1_src: 'Jeśli masz już źródła SI4735 / ATS-Mini, plik zwykle leży w ich lokalnym folderze <code>patch/</code> lub <code>src/</code>. Otwarte projekty: <a href="https://github.com/pu2clr/SI4735" target="_blank" rel="noopener">github.com/pu2clr/SI4735</a> (na GitHubie naciśnij <kbd>t</kbd>, wpisz <code>patch_init.h</code> i pobierz plik przyciskiem <strong>Raw</strong>) oraz <a href="https://github.com/esp32-si4732/ats-mini" target="_blank" rel="noopener">github.com/esp32-si4732/ats-mini</a>.',
+    ats_patch_s2_t: 'Połącz ATS-Mini i upuść plik',
+    ats_patch_s2_d: 'Podłącz radio przez USB-C (domyślny tryb USB <strong>Monitor</strong>), kliknij „Połącz przez USB” u góry, a potem przeciągnij plik na pole poniżej (lub kliknij, aby wybrać).',
+    ats_patch_s3_t: 'Gotowe — tryb Czas (NMEA)',
+    ats_patch_s3_d: 'Firmware sprawdza CRC, zapisuje patch w NVS, włącza e-CzasPL 225 i <strong>sam przełącza się w Plug &amp; Play Czas (NMEA 0183)</strong>. Web Serial nie jest już potrzebny.',
+    ats_patch_drop: 'Przeciągnij tutaj patch_init.h / patch_full.h / .bin',
+    ats_patch_drop_sub: 'lub kliknij, aby wybrać plik z dysku',
+    ats_patch_drop_off: 'Najpierw kliknij „Połącz przez USB” (tryb USB Monitor)',
+    ats_patch_err_html: 'Wygląda na zapisaną stronę HTML z GitHuba! Kliknij na GitHubie przycisk <strong>Raw</strong> / pobierz surowy plik <code>patch_init.h</code>.',
+    ats_patch_err_compressed: 'Wygląda na wersję skompresowaną (np. <code>patch_ssb_compressed.h</code>) lub zły plik. Użyj nieskompresowanego <code>patch_init.h</code> lub <code>patch_full.h</code> (~8,7 KB lub ~15,9 KB).',
+    ats_patch_err_empty: 'Plik jest pusty — wybierz <code>patch_init.h</code>, <code>patch_full.h</code> lub surowy <code>.bin</code>.',
+    ats_patch_err_too_large: 'Plik jest za duży (ponad 16 KB danych patcha). Użyj <code>patch_init.h</code> lub <code>patch_full.h</code>.',
+    ats_patch_sending: 'Wysyłanie patcha SSB ({len} B, CRC {crc})… {pct}%',
+    ats_patch_sent: 'Wysłano patch SSB ({len} B, CRC {crc}) — czekam na potwierdzenie zapisu w NVS…',
+    ats_patch_saved: '✅ Patch SSB zapisany w NVS i aktywny (e-CzasPL 225 kHz).',
+    ats_patch_auto_time: '✅ Patch SSB zapisany w NVS! ATS-Mini V4 uruchamia się ponownie w trybie Plug &amp; Play <strong>Czas (NMEA 0183)</strong> (USB 303A:4002) — Web Serial nie jest już potrzebny. Tryb USB możesz w każdej chwili zmienić z powrotem na <strong>Monitor</strong>, <strong>Radio</strong> lub <strong>Radio + Czas</strong> w menu LCD ATS-Mini („Tryb USB”) albo komendą <code>USB MODE ...</code>.',
+    ats_patch_err_fw: 'Radio odrzuciło patch ({why}). Sprawdź, czy to nieskompresowany <code>patch_init.h</code> / <code>patch_full.h</code>.',
+    tab_usb: '🔌 Tryb USB (Plug & Play)',
+    usb_title: 'Tryb USB (Plug & Play Linux + Windows)',
+    usb_eyebrow: 'ESP32-S3 USB-OTG • TinyUSB • bez sterowników',
+    usb_m_monitor: 'Monitor (domyślny)',
+    usb_m_monitor_d: 'Ta strona: CLI, telemetria, patch SSB, audio AUD.',
+    usb_m_time: 'Czas (NMEA)',
+    usb_m_time_d: 'Czyste $GPZDA + $GPRMC co 1 s: gpsd / chrony, Meinberg NTP, NMEATime2.',
+    usb_m_radio: 'Radio (Audio UAC1)',
+    usb_m_radio_d: 'Mikrofon USB 16 kHz / 16 bit / mono — bez portu COM.',
+    usb_m_radio_time: 'Radio + Czas (Composite)',
+    usb_m_radio_time_d: 'Jednocześnie mikrofon USB i port NMEA (IAD) jednym kablem.',
+    usb_note: 'Po zmianie trybu radio zapisuje wybór w NVS i restartuje się — komputer wykryje nowe urządzenie USB (nowy PID). W trybach Czas i Radio+Czas ta strona nadal może wysłać <code>USB MODE MONITOR</code>.',
+    usb_boot_btn: '⚙️ Tryb BOOT (wgrywanie)',
+    usb_boot_hint: 'Wysyła <code>BOOTLOADER</code> → ROM ESP32-S3 (port „USB JTAG/serial”, 303A:1001). W Web Flasherze wybierz potem ten nowy port. Bez portu COM: menu ATS-Mini „Tryb wgrywania (BOOT)” lub przycisk BOOT.',
+    usb_switching: '🔄 Przełączanie na „{mode}” — radio zapisuje NVS i restartuje USB. Port zniknie na chwilę; po ponownym wykryciu możesz połączyć się znowu (tryby z CDC) albo wybrać urządzenie audio „e-CzasPL 225kHz Radio”.',
+    usb_already: 'Tryb „{mode}” jest już aktywny.',
+    usb_boot_sent: '⚙️ Radio wchodzi w tryb BOOT (ROM). Otwórz zakładkę „Wgrywanie” i wybierz port „USB JTAG/serial debug unit” (303A:1001).',
+    usb_reboot_disconnected: 'Urządzenie USB uruchamia się ponownie (zmiana trybu) — to normalne. Połącz ponownie, gdy pojawi się nowy port.',
+    usb_pill_unknown: 'USB: —',
+    show_ats_patch: '📼 Patch SSB w 3 krokach (przeciągnij plik) →',
+    flash_boot_note: 'Radio ma już firmware v2.2+? Najpierw wejdź w <strong>Tryb BOOT</strong> (ATS-Mini: MENU PROJEKTU → „Tryb wgrywania (BOOT)”, albo Monitor USB → 🔌 Tryb USB → ⚙️ Tryb BOOT), potem kliknij „Wgraj” i wybierz port <code>USB JTAG/serial debug unit</code>.',
     audio_title: 'Polskie Radio Jedynka AM — odsłuch i odszumianie',
     audio_eyebrow: 'Zegar 225 kHz + Jedynka AM jednocześnie (Rev 2.2)',
     audio_demo_start: '▶ Testuj odsłuch (Demo)',
@@ -296,10 +339,51 @@ const I18N = {
     ats_btn_eczas: 'e-CzasPL 224 kHz USB',
     ats_btn_lw: 'Long Wave (LW)',
     ats_btn_spk: 'Speaker',
-    ats_patch_title: 'Optional SI4732 SSB patch (from your own local file)',
-    ats_patch_hint: 'Polskie Radio Jedynka 225 kHz AM works without any patch. To enable 224 kHz USB SSB (e-CzasPL decoder), select your own local <code>patch_init.h</code> or <code>.bin</code> file — it streams directly to your ATS-Mini V4 NVS over Web Serial (zero proprietary binaries hosted in this repo).',
-    ats_patch_upload: 'Upload local SSB patch (.h / .bin)',
+    ats_patch_title: 'SI4732 SSB patch in 3 steps (local file)',
+    ats_patch_hint: 'Connect your ATS-Mini V4 over USB to upload the patch. The file is processed only inside your browser (nothing is downloaded or hosted).',
+    ats_patch_upload: 'Choose file (.h / .bin)',
     ats_patch_clear: 'Clear patch from NVS',
+    ats_patch_optional: 'Jedynka 225 kHz AM works without a patch — the patch enables the e-CzasPL decoder (224 kHz USB).',
+    ats_patch_s1_t: 'Get the uncompressed file',
+    ats_patch_s1_d: 'You need <code>patch_init.h</code> or <code>patch_full.h</code> (array <code>ssb_patch_content[]</code>, ~8.7 KB or ~15.9 KB) or a raw <code>.bin</code> (8-byte blocks starting with <code>0x15</code>/<code>0x16</code>) — <strong>NOT</strong> <code>patch_ssb_compressed.h</code>.',
+    ats_patch_s1_src: 'If you already have SI4735 / ATS-Mini sources, the file usually sits in their local <code>patch/</code> or <code>src/</code> folder. Open-source projects: <a href="https://github.com/pu2clr/SI4735" target="_blank" rel="noopener">github.com/pu2clr/SI4735</a> (on GitHub press <kbd>t</kbd>, type <code>patch_init.h</code> and download it with the <strong>Raw</strong> button) and <a href="https://github.com/esp32-si4732/ats-mini" target="_blank" rel="noopener">github.com/esp32-si4732/ats-mini</a>.',
+    ats_patch_s2_t: 'Connect ATS-Mini and drop the file',
+    ats_patch_s2_d: 'Plug the radio in over USB-C (default USB mode <strong>Monitor</strong>), click “Connect via USB” at the top, then drag the file onto the box below (or click to choose).',
+    ats_patch_s3_t: 'Done — Time (NMEA) mode',
+    ats_patch_s3_d: 'The firmware checks the CRC, stores the patch in NVS, enables e-CzasPL 225 and <strong>switches itself to Plug &amp; Play Time (NMEA 0183)</strong>. Web Serial is no longer needed.',
+    ats_patch_drop: 'Drop patch_init.h / patch_full.h / .bin here',
+    ats_patch_drop_sub: 'or click to choose a file from disk',
+    ats_patch_drop_off: 'Click “Connect via USB” first (USB mode Monitor)',
+    ats_patch_err_html: 'This looks like a saved GitHub HTML page! On GitHub click the <strong>Raw</strong> button / download the raw <code>patch_init.h</code> file.',
+    ats_patch_err_compressed: 'This looks like the compressed version (e.g. <code>patch_ssb_compressed.h</code>) or a wrong file. Use the uncompressed <code>patch_init.h</code> or <code>patch_full.h</code> (~8.7 KB or ~15.9 KB).',
+    ats_patch_err_empty: 'The file is empty — choose <code>patch_init.h</code>, <code>patch_full.h</code> or a raw <code>.bin</code>.',
+    ats_patch_err_too_large: 'The file is too large (more than 16 KB of patch data). Use <code>patch_init.h</code> or <code>patch_full.h</code>.',
+    ats_patch_sending: 'Uploading SSB patch ({len} B, CRC {crc})… {pct}%',
+    ats_patch_sent: 'SSB patch sent ({len} B, CRC {crc}) — waiting for the NVS save confirmation…',
+    ats_patch_saved: '✅ SSB patch saved to NVS and active (e-CzasPL 225 kHz).',
+    ats_patch_auto_time: '✅ SSB patch saved to NVS! The ATS-Mini V4 is rebooting into Plug &amp; Play <strong>Time (NMEA 0183)</strong> mode (USB 303A:4002) — Web Serial is no longer needed. You can switch the USB mode back to <strong>Monitor</strong>, <strong>Radio</strong> or <strong>Radio + Time</strong> anytime in the ATS-Mini LCD menu (“Tryb USB”) or with <code>USB MODE ...</code>.',
+    ats_patch_err_fw: 'The radio rejected the patch ({why}). Make sure it is the uncompressed <code>patch_init.h</code> / <code>patch_full.h</code>.',
+    tab_usb: '🔌 USB Mode (Plug & Play)',
+    usb_title: 'USB Mode (Plug & Play Linux + Windows)',
+    usb_eyebrow: 'ESP32-S3 USB-OTG • TinyUSB • no drivers',
+    usb_m_monitor: 'Monitor (default)',
+    usb_m_monitor_d: 'This page: CLI, telemetry, SSB patch, AUD audio.',
+    usb_m_time: 'Time (NMEA)',
+    usb_m_time_d: 'Pure $GPZDA + $GPRMC every second: gpsd / chrony, Meinberg NTP, NMEATime2.',
+    usb_m_radio: 'Radio (Audio UAC1)',
+    usb_m_radio_d: 'USB microphone 16 kHz / 16-bit / mono — no COM port.',
+    usb_m_radio_time: 'Radio + Time (Composite)',
+    usb_m_radio_time_d: 'USB microphone and NMEA port (IAD) at the same time, one cable.',
+    usb_note: 'After a mode change the radio stores it in NVS and reboots — your computer detects a new USB device (new PID). In Time and Radio+Time modes this page can still send <code>USB MODE MONITOR</code>.',
+    usb_boot_btn: '⚙️ BOOT mode (flashing)',
+    usb_boot_hint: 'Sends <code>BOOTLOADER</code> → ESP32-S3 ROM (port “USB JTAG/serial”, 303A:1001). Then pick that new port in the Web Flasher. Without a COM port: ATS-Mini menu “Tryb wgrywania (BOOT)” or the BOOT button.',
+    usb_switching: '🔄 Switching to “{mode}” — the radio stores NVS and restarts USB. The port disappears for a moment; reconnect once it shows up again (CDC modes) or pick the “e-CzasPL 225kHz Radio” audio device.',
+    usb_already: '“{mode}” mode is already active.',
+    usb_boot_sent: '⚙️ The radio is entering BOOT (ROM) mode. Open the “Flash” tab and pick the “USB JTAG/serial debug unit” port (303A:1001).',
+    usb_reboot_disconnected: 'The USB device is rebooting (mode change) — this is expected. Reconnect once the new port appears.',
+    usb_pill_unknown: 'USB: —',
+    show_ats_patch: '📼 SSB patch in 3 steps (drop the file) →',
+    flash_boot_note: 'Radio already runs firmware v2.2+? Enter <strong>BOOT mode</strong> first (ATS-Mini: MENU PROJEKTU → “Tryb wgrywania (BOOT)”, or USB Monitor → 🔌 USB Mode → ⚙️ BOOT mode), then click “Flash” and pick the <code>USB JTAG/serial debug unit</code> port.',
     audio_title: 'Polskie Radio Jedynka AM — Live Audio & Denoising',
     audio_eyebrow: '225 kHz clock + Jedynka AM simultaneously (Rev 2.2)',
     audio_demo_start: '▶ Test audio (Demo)',
@@ -394,6 +478,8 @@ const state = {
   ledTimers: { frm: null, pps: null },
   ats: null,
   patchUploading: false,
+  usbMode: null,
+  usbRebootExpected: false,
   rxConfig: {
     mode: 'time',
     audioPin: true,
@@ -710,8 +796,46 @@ function handleParsedLine(parsed) {
 
   if (parsed.type === 'ATS') {
     state.ats = parsed;
+    if (parsed.usbMode) state.usbMode = parsed.usbMode;
     updateAtsUi();
     updateRadioControlsUi();
+    updateUsbUi();
+    return;
+  }
+
+  if (parsed.type === 'USB') {
+    state.usbMode = parsed.mode;
+    updateUsbUi();
+    return;
+  }
+
+  if (parsed.type === 'USB_SWITCH') {
+    if (parsed.rebooting) state.usbRebootExpected = true;
+    if (parsed.autoAfterPatch) {
+      setPatchStatus(t('ats_patch_auto_time'), 'ok');
+      setUsbStatus(fmt(t('usb_switching'), { mode: usbModeLabel(parsed.mode) }), 'ok');
+    } else if (parsed.already) {
+      state.usbMode = parsed.mode;
+      setUsbStatus(fmt(t('usb_already'), { mode: usbModeLabel(parsed.mode) }), '');
+    } else if (parsed.rebooting) {
+      setUsbStatus(fmt(t('usb_switching'), { mode: usbModeLabel(parsed.mode) }), 'ok');
+    }
+    updateUsbUi();
+    return;
+  }
+
+  if (parsed.type === 'USB_BOOT') {
+    state.usbRebootExpected = true;
+    setUsbStatus(t('usb_boot_sent'), 'warn');
+    return;
+  }
+
+  if (parsed.type === 'RAW' && parsed.raw.startsWith('PATCH ')) {
+    if (parsed.raw.startsWith('PATCH ok saved_and_active')) {
+      setPatchStatus(t('ats_patch_saved'), 'ok');
+    } else if (parsed.raw.startsWith('PATCH err')) {
+      setPatchStatus(fmt(t('ats_patch_err_fw'), { why: parsed.raw.slice(10).trim() || '?' }), 'err');
+    }
     return;
   }
 
@@ -730,6 +854,10 @@ function handleParsedLine(parsed) {
   }
 
   if (parsed.type === 'CFG') {
+    if (parsed.usbMode) {
+      state.usbMode = parsed.usbMode;
+      updateUsbUi();
+    }
     state.rxConfig.mode = parsed.mode;
     state.rxConfig.audioPin = parsed.audioPin;
     state.rxConfig.audioUsb = parsed.audioUsb;
@@ -856,6 +984,7 @@ function updateConnectionUi() {
   updateRadioControlsUi();
   updateWifiUi();
   updateAtsUi();
+  updateUsbUi();
 }
 
 function updateAtsUi() {
@@ -918,51 +1047,142 @@ function updateAtsUi() {
   if ($('btn-ats-spk')) $('btn-ats-spk').classList.toggle('active', a.spk);
 }
 
+function fmt(template, vars) {
+  return String(template).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] !== undefined ? String(vars[k]) : m));
+}
+
+function setStatusEl(el, html, kind) {
+  if (!el) return;
+  el.innerHTML = html;
+  el.removeAttribute('data-i18n');
+  el.classList.toggle('status-ok', kind === 'ok');
+  el.classList.toggle('status-err', kind === 'err');
+  el.classList.toggle('status-warn', kind === 'warn');
+}
+
+function setPatchStatus(html, kind = '') {
+  setStatusEl($('ats-patch-status'), html, kind);
+}
+
+function setUsbStatus(html, kind = '') {
+  setStatusEl($('usb-status'), html, kind);
+}
+
+const USB_MODE_I18N = { monitor: 'usb_m_monitor', time: 'usb_m_time', radio: 'usb_m_radio', radio_time: 'usb_m_radio_time' };
+const USB_MODE_PID = { monitor: '303A:4001', time: '303A:4002', radio: '303A:4003', radio_time: '303A:4004' };
+
+function usbModeLabel(mode) {
+  return USB_MODE_I18N[mode] ? t(USB_MODE_I18N[mode]) : mode;
+}
+
+function updateUsbUi() {
+  const connected = Boolean(state.serialPort);
+  document.querySelectorAll('[data-usb-mode]').forEach((btn) => {
+    const mode = btn.getAttribute('data-usb-mode');
+    const on = state.usbMode === mode;
+    btn.disabled = !connected || state.patchUploading;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+  const boot = $('btn-usb-boot');
+  if (boot) boot.disabled = !connected || state.patchUploading;
+  const pill = $('usb-mode-pill');
+  if (pill) {
+    if (state.usbMode) {
+      pill.textContent = `USB: ${usbModeLabel(state.usbMode)} • ${USB_MODE_PID[state.usbMode]}`;
+      pill.className = 'pill pill-ok';
+    } else {
+      pill.textContent = t('usb_pill_unknown');
+      pill.className = 'pill pill-muted';
+    }
+  }
+  const dz = $('patch-dropzone');
+  if (dz) {
+    const ready = connected && !state.patchUploading;
+    dz.classList.toggle('disabled', !ready);
+    dz.setAttribute('aria-disabled', ready ? 'false' : 'true');
+  }
+}
+
+async function requestUsbMode(mode) {
+  const cmd = buildUsbModeCommand(mode);
+  if (!cmd || !state.serialWriter) return;
+  if (state.usbMode === mode) {
+    setUsbStatus(fmt(t('usb_already'), { mode: usbModeLabel(mode) }), '');
+    return;
+  }
+  await sendSerialCommand(cmd);
+}
+
+async function readPatchFile(file) {
+  const isBin = file.name.toLowerCase().endsWith('.bin');
+  return isBin ? new Uint8Array(await file.arrayBuffer()) : file.text();
+}
+
 async function uploadSsbPatchFile(file) {
-  if (!state.serialWriter || !file) return;
-  const stEl = $('ats-patch-status');
+  if (!file) return;
+  if (!state.serialWriter) {
+    setPatchStatus(t('ats_patch_drop_off'), 'warn');
+    return;
+  }
   state.patchUploading = true;
   updateAtsUi();
+  updateUsbUi();
   try {
-    let parsed = null;
-    if (file.name.toLowerCase().endsWith('.bin')) {
-      const buf = new Uint8Array(await file.arrayBuffer());
-      parsed = parseSsbPatchFile(buf);
-    } else {
-      const text = await file.text();
-      parsed = parseSsbPatchFile(text);
-    }
-    if (!parsed) {
-      if (stEl) {
-        stEl.textContent = state.lang === 'pl'
-          ? 'Błąd: plik nie jest prawidłowym patchem SI4732 SSB (wielokrotność 8 bajtów, komendy 0x15/0x16).'
-          : 'Error: file is not a valid SI4732 SSB patch (multiple of 8 bytes, 0x15/0x16 commands).';
-      }
+    const diag = diagnoseSsbPatchFile(await readPatchFile(file), file.name);
+    if (!diag.ok) {
+      setPatchStatus(t(`ats_patch_err_${diag.code}`), 'err');
       return;
     }
+    const parsed = diag.info;
+    const vars = { len: parsed.length, crc: parsed.crc32Hex };
     const cmds = buildSsbPatchCommands(parsed, 64);
     for (let i = 0; i < cmds.length; i += 1) {
       await sendSerialCommand(cmds[i]);
-      if (stEl && (i === 0 || i === cmds.length - 1 || i % 10 === 0)) {
-        const pct = Math.round(((i + 1) / cmds.length) * 100);
-        stEl.textContent = state.lang === 'pl'
-          ? `Wysyłanie patcha SSB (${parsed.length} B, CRC ${parsed.crc32Hex})… ${pct}%`
-          : `Uploading SSB patch (${parsed.length} B, CRC ${parsed.crc32Hex})… ${pct}%`;
+      if (i === 0 || i === cmds.length - 1 || i % 10 === 0) {
+        setPatchStatus(fmt(t('ats_patch_sending'), { ...vars, pct: Math.round(((i + 1) / cmds.length) * 100) }));
       }
       await new Promise((r) => window.setTimeout(r, 25));
     }
-    if (stEl) {
-      stEl.textContent = state.lang === 'pl'
-        ? `Wysłano patch SSB (${parsed.length} B, CRC ${parsed.crc32Hex}). Sprawdź status NVS powyżej!`
-        : `Uploaded SSB patch (${parsed.length} B, CRC ${parsed.crc32Hex}). Check NVS status above!`;
-    }
+    setPatchStatus(fmt(t('ats_patch_sent'), vars));
     await sendSerialCommand('ATS');
   } catch (err) {
-    if (stEl) stEl.textContent = `Błąd / Error: ${err.message || err}`;
+    setPatchStatus(`Błąd / Error: ${err.message || err}`, 'err');
   } finally {
     state.patchUploading = false;
     updateAtsUi();
+    updateUsbUi();
   }
+}
+
+function bindPatchDropzone() {
+  const dz = $('patch-dropzone');
+  if (!dz) return;
+  const pick = () => {
+    if (!state.serialWriter) {
+      setPatchStatus(t('ats_patch_drop_off'), 'warn');
+      return;
+    }
+    $('inp-ssb-patch')?.click();
+  };
+  dz.addEventListener('click', pick);
+  dz.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      pick();
+    }
+  });
+  ['dragenter', 'dragover'].forEach((type) => dz.addEventListener(type, (ev) => {
+    ev.preventDefault();
+    dz.classList.add('dragover');
+  }));
+  ['dragleave', 'dragend'].forEach((type) => dz.addEventListener(type, () => dz.classList.remove('dragover')));
+  dz.addEventListener('drop', (ev) => {
+    ev.preventDefault();
+    dz.classList.remove('dragover');
+    const file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (file) uploadSsbPatchFile(file);
+  });
 }
 
 function updateWifiUi() {
@@ -1143,6 +1363,7 @@ async function disconnectSerial() {
     state.serialClosing = false;
     state.rxConfig.audioUsb = false;
     state.ats = null;
+    state.usbMode = null;
     state.net = { state: 'off', ip: '0.0.0.0', rssi: 0, txDbm: 11, ntp: false, ssid: '' };
     updateConnectionUi();
   }
@@ -1171,8 +1392,10 @@ async function connectSerial() {
       state.serialWriter = encoder.writable.getWriter();
     }
 
+    state.usbRebootExpected = false;
     updateConnectionUi();
     await sendSerialCommand('STATUS');
+    await sendSerialCommand('USB STATUS');
     await sendSerialCommand('ATS');
 
     const decoder = new TextDecoderStream();
@@ -1195,7 +1418,9 @@ async function connectSerial() {
     }
     await pipeDone;
   } catch (err) {
-    if (!state.serialClosing && err && err.name !== 'NotFoundError') {
+    if (state.usbRebootExpected) {
+      setUsbStatus(t('usb_reboot_disconnected'), 'warn');
+    } else if (!state.serialClosing && err && err.name !== 'NotFoundError') {
       appendLog({ type: 'EVT', kind: 'warn', raw: `EVT,WebSerial: ${err.message || err}` });
     }
   } finally {
@@ -1317,7 +1542,7 @@ function updateAudioUi() {
 
 // --- Widoki (Wgrywanie / Monitor USB), podzakładki monitora i rozwijane sekcje ---
 const VIEWS = ['flash', 'monitor'];
-const MON_TABS = ['ats', 'audio', 'wifi', 'diag'];
+const MON_TABS = ['ats', 'audio', 'wifi', 'usb', 'diag'];
 
 function setView(view, { updateHash = true } = {}) {
   const next = VIEWS.includes(view) ? view : 'flash';
@@ -1551,6 +1776,18 @@ function initEvents() {
     if (file) uploadSsbPatchFile(file);
   });
   $('btn-patch-clear')?.addEventListener('click', () => sendSerialCommand('PATCH CLEAR'));
+  bindPatchDropzone();
+  document.querySelectorAll('[data-usb-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => requestUsbMode(btn.getAttribute('data-usb-mode')));
+  });
+  $('btn-usb-boot')?.addEventListener('click', () => sendSerialCommand('BOOTLOADER'));
+  document.querySelectorAll('[data-goto-patch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setView('monitor');
+      setMonitorTab('ats');
+      $('ats-patch-flow')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
 
   // Web Serial + Demo
   $('btn-connect').addEventListener('click', () => {

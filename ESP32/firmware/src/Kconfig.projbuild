@@ -5,8 +5,8 @@ choice ECZAS_NMEA_BAUD
     default ECZAS_NMEA_BAUD_115200
     help
         On Seeed Studio XIAO ESP32-S3, NMEA is output on UART1
-        (TX=GPIO43/D6, RX=GPIO44/D7), 8N1, while native USB-Serial/JTAG
-        is the diagnostics console.
+        (TX=GPIO43/D6, RX=GPIO44/D7), 8N1, while the TinyUSB USB-OTG port
+        carries the diagnostics console (USB mode Monitor) or NMEA (Czas).
         Defining ECZAS_NMEA_BAUD on the compiler command line overrides
         this choice.
 
@@ -52,7 +52,7 @@ config ECZAS_WIFI_DEFAULT_ON
     help
         Keep OFF by default for maximum 225 kHz long-wave RF silence.
         When OFF, the Wi-Fi radio is not started until the user sends
-        `WIFI ON` or `WIFI SET <ssid> <pass>` over USB-Serial.
+        `WIFI ON` or `WIFI SET <ssid> <pass>` over USB.
 
 config ECZAS_WIFI_TX_POWER_DBM
     int "Wi-Fi maximum TX power (dBm)"

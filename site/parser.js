@@ -394,7 +394,7 @@ function parseNmeaZda(line) {
 }
 
 function parseCfgLine(line) {
-  // CFG mode=time|radio audio_pin=0|1 audio_usb=0|1 dnr=0|1 lo_hz=225989
+  // CFG mode=time|radio audio_pin=0|1 audio_usb=0|1 dnr=0|1 lo_hz=225989 usb_mode=monitor
   if (!line.startsWith('CFG ')) return null;
   const tokens = line.slice(4).trim().split(/\s+/);
   const kv = Object.create(null);
@@ -419,8 +419,60 @@ function parseCfgLine(line) {
     audioUsb,
     dnr,
     loHz,
+    usbMode: USB_MODE_TOKENS.includes(kv.usb_mode) ? kv.usb_mode : null,
     raw: line,
   };
+}
+
+/** Tokeny trybów TinyUSB Plug & Play (usb_mode_proto.c). */
+export const USB_MODE_TOKENS = Object.freeze(['monitor', 'time', 'radio', 'radio_time']);
+const USB_CMD_TO_TOKEN = Object.freeze({ MONITOR: 'monitor', TIME: 'time', RADIO: 'radio', RADIO_TIME: 'radio_time' });
+
+/** Komenda USB-Serial przełączająca tryb USB (radio zapisuje NVS i robi restart). */
+export function buildUsbModeCommand(token) {
+  const entry = Object.entries(USB_CMD_TO_TOKEN).find(([, v]) => v === token);
+  return entry ? `USB MODE ${entry[0]}` : null;
+}
+
+/**
+ * Linie trybu USB z firmware:
+ *   USB mode=monitor pid=0x4001 vid=0x303A profile=CDC-ACM cdc=1 uac=0 product="..."
+ *   USB MODE TIME (auto after patch; rebooting)
+ *   USB MODE RADIO (rebooting; new USB PID 0x4003 UAC1) | USB MODE TIME (already active)
+ *   USB BOOTLOADER (rebooting into ROM USB download mode, ...)
+ */
+function parseUsbLine(line) {
+  let m = line.match(/^USB mode=(\w+) pid=0x([0-9A-Fa-f]{4}) vid=0x([0-9A-Fa-f]{4}) profile=(\S+) cdc=([01]) uac=([01])(?: product="([^"]*)")?/);
+  if (m) {
+    if (!USB_MODE_TOKENS.includes(m[1])) return null;
+    return {
+      type: 'USB',
+      mode: m[1],
+      pid: Number.parseInt(m[2], 16),
+      vid: Number.parseInt(m[3], 16),
+      profile: m[4],
+      cdc: m[5] === '1',
+      uac: m[6] === '1',
+      product: m[7] || '',
+      raw: line,
+    };
+  }
+  m = line.match(/^USB MODE (MONITOR|TIME|RADIO_TIME|RADIO) \(([^)]*)\)/);
+  if (m) {
+    const info = m[2];
+    return {
+      type: 'USB_SWITCH',
+      mode: USB_CMD_TO_TOKEN[m[1]],
+      rebooting: /rebooting/.test(info),
+      already: /already active/.test(info),
+      autoAfterPatch: /auto after patch/.test(info),
+      raw: line,
+    };
+  }
+  if (line.startsWith('USB BOOTLOADER')) {
+    return { type: 'USB_BOOT', raw: line };
+  }
+  return null;
 }
 
 function parseNetLine(line) {
@@ -543,6 +595,7 @@ export function parseAtsLine(line) {
     view: kv.view || 'clock',
     backlightPct: kv.bl !== undefined ? Number.parseInt(kv.bl, 10) : null,
     rotDeg: kv.rot !== undefined ? Number.parseInt(kv.rot, 10) : null,
+    usbMode: USB_MODE_TOKENS.includes(kv.usb_mode) ? kv.usb_mode : null,
     syncWindow: kv.sync_win === '1',
     syncRemS: kv.sync_rem !== undefined ? Number.parseInt(kv.sync_rem, 10) || 0 : 0,
     raw: line,
@@ -602,6 +655,46 @@ export function parseSsbPatchFile(input) {
     crc32,
     crc32Hex: crc32.toString(16).toUpperCase().padStart(8, '0'),
   };
+}
+
+/**
+ * Przyjazna diagnostyka pliku patcha SSB wybranego przez użytkownika
+ * (nic nie jest pobierane z sieci — tylko analiza lokalnego pliku):
+ *   { ok: true, info }                       — poprawny nieskompresowany patch
+ *   { ok: false, code: 'empty' }             — pusty plik
+ *   { ok: false, code: 'html' }              — zapisana strona HTML z GitHuba (zamiast Raw)
+ *   { ok: false, code: 'compressed' }        — skompresowany patch / brak bloków 0x15/0x16
+ *   { ok: false, code: 'too_large' }         — więcej niż 16 KB danych patcha
+ */
+export function diagnoseSsbPatchFile(input, fileName = '') {
+  const name = String(fileName || '').toLowerCase();
+  let text = null;
+  if (typeof input === 'string') {
+    text = input;
+  } else if (input instanceof Uint8Array) {
+    if (input.length === 0) return { ok: false, code: 'empty' };
+    const head = new TextDecoder('latin1').decode(input.subarray(0, Math.min(input.length, 512)));
+    if (/^\s*</.test(head) && /<!doctype html|<html[\s>]|<head[\s>]/i.test(head)) return { ok: false, code: 'html' };
+    if (/0x[0-9a-f]{2}/i.test(head) || /\bcompressed\b/i.test(head)) {
+      text = new TextDecoder('latin1').decode(input);
+    }
+  } else {
+    return { ok: false, code: 'empty' };
+  }
+  if (text !== null) {
+    if (!text.trim()) return { ok: false, code: 'empty' };
+    if (/<!doctype html|<html[\s>]/i.test(text.slice(0, 4096))) return { ok: false, code: 'html' };
+    if (/compressed|cmd_0x15|cmd_0x16/i.test(text) || name.includes('compressed')) {
+      return { ok: false, code: 'compressed' };
+    }
+  } else if (name.includes('compressed')) {
+    return { ok: false, code: 'compressed' };
+  }
+  const info = parseSsbPatchFile(text !== null ? text : input);
+  if (info) return { ok: true, info };
+  const n = text !== null ? (text.match(/0x[0-9a-fA-F]{1,2}\b/g) || []).length : input.length;
+  if (n > 16384) return { ok: false, code: 'too_large' };
+  return { ok: false, code: 'compressed' };
 }
 
 /**
@@ -672,6 +765,9 @@ export function parseSerialLine(rawLine) {
   }
   if (line.startsWith('CFG ')) {
     return parseCfgLine(line) || { type: 'RAW', raw: line };
+  }
+  if (line.startsWith('USB ')) {
+    return parseUsbLine(line) || { type: 'RAW', raw: line };
   }
   if (line.startsWith('NET ')) {
     return parseNetLine(line) || { type: 'RAW', raw: line };

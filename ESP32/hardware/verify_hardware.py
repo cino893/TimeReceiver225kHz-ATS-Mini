@@ -576,13 +576,18 @@ def main() -> int:
         errors.append(f"[PlatformIO] Missing {sdkcfg.relative_to(REPO_ROOT)}")
     else:
         sdkcfg_text = sdkcfg.read_text(encoding="utf-8")
+        # TinyUSB (USB-OTG) owns the internal PHY: USB-Serial/JTAG must not be the console.
         for req_line in (
             "CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y",
-            "CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y",
-            "CONFIG_ESP_CONSOLE_SECONDARY_NONE=y",
+            "CONFIG_ESP_CONSOLE_NONE=y",
         ):
             if req_line not in sdkcfg_text:
                 errors.append(f"[PlatformIO] Missing '{req_line}' in sdkconfig.defaults")
+        if re.search(r"^CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y", sdkcfg_text, flags=re.MULTILINE):
+            errors.append("[PlatformIO] CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y conflicts with TinyUSB USB-OTG")
+        manifest = PIO_INI.parent / "src" / "idf_component.yml"
+        if not manifest.is_file() or "espressif/tinyusb" not in manifest.read_text(encoding="utf-8"):
+            errors.append("[PlatformIO] src/idf_component.yml must pull espressif/tinyusb")
 
     for obsolete_cfg in ("sdkconfig.defaults.esp32", "sdkconfig.defaults.esp32s3"):
         p = PIO_INI.parent / obsolete_cfg

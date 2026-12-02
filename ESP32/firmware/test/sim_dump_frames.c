@@ -84,6 +84,9 @@ static int set_ui(ats_ui_state_t *ui, const char *key, const char *val)
     SET_NUM(*ui, eczas_cursor)
     SET_NUM(*ui, eczas_scroll)
     SET_BOOL(*ui, menu_editing)
+    SET_BOOL(*ui, eczas_editing)
+    SET_NUM(*ui, usb_mode)
+    SET_NUM(*ui, usb_mode_sel)
     SET_NUM(*ui, lw_freq_khz)
     SET_NUM(*ui, bfo_hz)
     SET_NUM(*ui, volume)
@@ -134,18 +137,21 @@ static int set_tel(ats_ui_telemetry_t *tel, const char *key, const char *val)
     SET_BOOL(*tel, wifi_sync_window)
     SET_NUM(*tel, wifi_sync_rem_s)
     SET_BOOL(*tel, wifi_sync_auto)
+    SET_NUM(*tel, usb_reboot)
     return -1;
 }
 
 static void print_state(const char *name, const ats_ui_state_t *ui, uint32_t acts)
 {
     printf("state %s mode=%d view=%d prev_view=%d menu_cursor=%u menu_scroll=%u eczas_cursor=%u "
-           "eczas_scroll=%u menu_editing=%d lw_freq_khz=%u bfo_hz=%d volume=%u speaker_on=%d "
+           "eczas_scroll=%u menu_editing=%d eczas_editing=%d usb_mode=%u usb_mode_sel=%u "
+           "lw_freq_khz=%u bfo_hz=%d volume=%u speaker_on=%d "
            "backlight_pct=%u rotate_180=%d enc_half_step=%d wifi_on=%d dnr_on=%d usb_audio_on=%d "
            "dirty_radio=%d dirty_backlight=%d dirty_rotation=%d pending_actions=%u acts=%u\n",
            name, (int)ui->mode, (int)ui->view, (int)ui->prev_view,
            (unsigned)ui->menu_cursor, (unsigned)ui->menu_scroll,
            (unsigned)ui->eczas_cursor, (unsigned)ui->eczas_scroll, ui->menu_editing ? 1 : 0,
+           ui->eczas_editing ? 1 : 0, (unsigned)ui->usb_mode, (unsigned)ui->usb_mode_sel,
            (unsigned)ui->lw_freq_khz, (int)ui->bfo_hz, (unsigned)ui->volume, ui->speaker_on ? 1 : 0,
            (unsigned)ui->backlight_pct, ui->rotate_180 ? 1 : 0, ui->enc_half_step ? 1 : 0,
            ui->wifi_on ? 1 : 0, ui->dnr_on ? 1 : 0, ui->usb_audio_on ? 1 : 0,
@@ -195,6 +201,17 @@ static int selfcheck(void)
             fails++;
         }
     }
+    for (int r = (int)ATS_USB_REBOOT_MODE; r <= (int)ATS_USB_REBOOT_BOOTLOADER; ++r) {
+        ats_ui_init(&ui);
+        ui.usb_mode = 3u;
+        tel.usb_reboot = (uint8_t)r;
+        int diff = render_checked(&ui, &tel);
+        printf("selfcheck usb_reboot=%d strip_vs_full_diff=%d\n", r, diff);
+        if (diff != 0) {
+            fails++;
+        }
+    }
+    tel.usb_reboot = 0u;
     printf("selfcheck: %s\n", fails == 0 ? "ok" : "FAILED");
     return fails == 0 ? 0 : 1;
 }

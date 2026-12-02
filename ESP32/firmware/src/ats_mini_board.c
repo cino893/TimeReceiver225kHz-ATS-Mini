@@ -2,6 +2,7 @@
 #include "ats_mini_lcd.h"
 #include "ats_mini_si4732.h"
 #include "hal_esp32.h"
+#include "usb_device.h"
 
 #include "driver/gpio.h"
 #include "esp_adc/adc_oneshot.h"
@@ -25,6 +26,8 @@ static const char *TAG = "ats_board";
 #define PREFS_NVS_NS       "ats_cfg"
 #define PREFS_NVS_KEY      "prefs"
 #define PREFS_DEBOUNCE_MS  3000u
+/* LCD "ZMIANA TRYBU USB" / "TRYB BOOTLOADER..." notice + reply flush before restart. */
+#define USB_REBOOT_DELAY_MS 400u
 
 static SemaphoreHandle_t s_lock;
 static ats_ui_state_t s_ui;
@@ -62,6 +65,7 @@ static uint32_t s_patch_commit_crc;
 static bool s_patch_clear_req;
 
 static uint32_t s_adc_rms_atomic;
+static uint32_t s_radio_mode_atomic = (uint32_t)ATS_MODE_JEDYNKA_AM;
 static bool s_ui_redraw_req = true;
 static bool s_prefs_dirty;
 static uint32_t s_prefs_dirty_since_ms;
@@ -322,7 +326,7 @@ bool ats_mini_poll_ctrl_req(ats_board_ctrl_req_t *out)
     if (!out || !s_lock) return false;
     memset(out, 0, sizeof(*out));
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(10)) != pdTRUE) return false;
-    bool any = s_ctrl_req.has_wifi_req || s_ctrl_req.has_dnr_req || s_ctrl_req.has_usb_audio_req;
+    bool any = s_ctrl_req.has_wifi_req || s_ctrl_req.has_dnr_req;
     if (any) {
         *out = s_ctrl_req;
         memset(&s_ctrl_req, 0, sizeof(s_ctrl_req));
@@ -370,7 +374,7 @@ void ats_mini_sync_system_state(ats_wifi_state_t wifi_state,
         s_ui.dnr_on = dnr_on;
         changed = true;
     }
-    if (!s_ctrl_req.has_usb_audio_req && s_ui.usb_audio_on != usb_audio_on) {
+    if (s_ui.usb_audio_on != usb_audio_on) {
         s_ui.usb_audio_on = usb_audio_on;
         changed = true;
     }
@@ -604,6 +608,8 @@ static void handle_cfg_reset_locked(void)
     s_ui.wifi_on = keep_wifi;
     s_ui.dnr_on = keep_dnr;
     s_ui.usb_audio_on = keep_usb;
+    s_ui.usb_mode = (uint8_t)usb_dev_mode();
+    s_ui.usb_mode_sel = s_ui.usb_mode;
     __atomic_store_n(&s_enc_isr_half_step, s_ui.enc_half_step ? 1 : 0, __ATOMIC_RELAXED);
     s_prefs_dirty = false;
     s_ui_redraw_req = true;
@@ -765,6 +771,8 @@ static void ats_ui_task(void *arg)
         bool do_draw = false;
         bool do_save_prefs = false;
         bool do_patch_clear = false;
+        bool do_bootloader = false;
+        int do_usb_mode = -1;
         uint8_t *commit_buf = NULL;
         size_t commit_len = 0u;
         uint32_t commit_crc = 0u;
@@ -794,9 +802,25 @@ static void ats_ui_task(void *arg)
                 s_ctrl_req.has_dnr_req = true;
                 s_ctrl_req.dnr_on = s_ui.dnr_on;
             }
-            if ((acts & (uint32_t)ATS_ACT_USB_AUDIO_TOGGLE) != 0u) {
-                s_ctrl_req.has_usb_audio_req = true;
-                s_ctrl_req.usb_audio_on = s_ui.usb_audio_on;
+            if ((acts & (uint32_t)ATS_ACT_USB_MODE_APPLY) != 0u) {
+                do_usb_mode = (int)s_ui.usb_mode;
+            }
+            if ((acts & (uint32_t)ATS_ACT_BOOTLOADER) != 0u) {
+                do_bootloader = true;
+            }
+            /* Reboot pending (LCD, CLI, 1200 baud, patch auto-switch): show the notice */
+            {
+                usb_dev_reboot_t rb = usb_dev_pending_reboot();
+                uint8_t want = (rb == USB_DEV_REBOOT_BOOTLOADER) ? (uint8_t)ATS_USB_REBOOT_BOOTLOADER :
+                               (rb == USB_DEV_REBOOT_MODE)       ? (uint8_t)ATS_USB_REBOOT_MODE :
+                                                                   (uint8_t)ATS_USB_REBOOT_NONE;
+                if (s_tel.usb_reboot != want) {
+                    s_tel.usb_reboot = want;
+                    if (rb == USB_DEV_REBOOT_MODE) {
+                        s_ui.usb_mode = (uint8_t)usb_dev_pending_mode();
+                    }
+                    s_ui_redraw_req = true;
+                }
             }
             if ((acts & (uint32_t)ATS_ACT_ENCODER_APPLY) != 0u) {
                 __atomic_store_n(&s_enc_isr_half_step, s_ui.enc_half_step ? 1 : 0, __ATOMIC_RELAXED);
@@ -844,6 +868,25 @@ static void ats_ui_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(2));
             continue;
         }
+        __atomic_store_n(&s_radio_mode_atomic, (uint32_t)ui_snap.mode, __ATOMIC_RELAXED);
+
+        if (do_usb_mode >= 0 || do_bootloader) {
+            char msg[112];
+            /* Keep radio/display prefs that are still inside the 3 s debounce. */
+            (void)prefs_save_to_nvs(&ui_snap);
+            s_prefs_dirty = false;
+            if (do_bootloader) {
+                (void)eczas_hal_diag_write_line(
+                    "USB BOOTLOADER (LCD menu; ROM USB download mode, USB JTAG/serial 303A:1001)\n");
+                usb_dev_request_bootloader(USB_REBOOT_DELAY_MS);
+            } else if (usb_dev_request_mode((eczas_usb_mode_t)do_usb_mode, USB_REBOOT_DELAY_MS) == 0) {
+                snprintf(msg, sizeof(msg), "USB MODE %s (LCD menu; rebooting)\n",
+                         usb_mode_info((eczas_usb_mode_t)do_usb_mode)->cmd_name);
+                (void)eczas_hal_diag_write_line(msg);
+            } else {
+                (void)eczas_hal_diag_write_line("ERR USB MODE nvs_write\n");
+            }
+        }
 
         if (do_patch_clear) {
             patch_clear_nvs();
@@ -879,6 +922,19 @@ static void ats_ui_task(void *arg)
                 }
                 do_radio = true;
                 (void)eczas_hal_diag_write_line("PATCH ok saved_and_active\n");
+                /* Web Serial is no longer needed after a verified patch: Monitor
+                 * switches itself to Plug & Play Czas (NMEA); any other mode the
+                 * user picked stays. Prefs (e-CzasPL 225) are saved before reboot. */
+                eczas_usb_mode_t next = usb_mode_after_patch(usb_dev_mode(), true);
+                if (next != usb_dev_mode()) {
+                    (void)prefs_save_to_nvs(&ui_snap);
+                    s_prefs_dirty = false;
+                    if (usb_dev_request_mode(next, USB_REBOOT_DELAY_MS) == 0) {
+                        (void)eczas_hal_diag_write_line("USB MODE TIME (auto after patch; rebooting)\n");
+                    } else {
+                        (void)eczas_hal_diag_write_line("ERR USB MODE nvs_write\n");
+                    }
+                }
             } else {
                 (void)eczas_hal_diag_write_line("PATCH err nvs_write\n");
             }
@@ -930,6 +986,31 @@ static void ats_ui_task(void *arg)
     }
 }
 
+bool ats_mini_boot_button_held(void)
+{
+    gpio_config_t io;
+    int low = 0;
+
+    memset(&io, 0, sizeof(io));
+    io.pin_bit_mask = 1ULL << ATS_PIN_ENC_SW;
+    io.mode = GPIO_MODE_INPUT;
+    io.pull_up_en = GPIO_PULLUP_ENABLE;
+    if (gpio_config(&io) != ESP_OK) {
+        return false;
+    }
+    vTaskDelay(pdMS_TO_TICKS(5));
+    for (int i = 0; i < 5; ++i) {
+        low += (gpio_get_level((gpio_num_t)ATS_PIN_ENC_SW) == 0) ? 1 : 0;
+        vTaskDelay(pdMS_TO_TICKS(4));
+    }
+    return low == 5;
+}
+
+ats_radio_mode_t ats_mini_get_radio_mode(void)
+{
+    return (ats_radio_mode_t)__atomic_load_n(&s_radio_mode_atomic, __ATOMIC_RELAXED);
+}
+
 int ats_mini_board_start(void)
 {
     esp_err_t nvs_err = nvs_flash_init();
@@ -956,6 +1037,9 @@ int ats_mini_board_start(void)
     s_ui.wifi_on = false;
     s_ui.dnr_on = false;
     s_ui.usb_audio_on = false;
+    s_ui.usb_mode = (uint8_t)usb_dev_mode();
+    s_ui.usb_mode_sel = s_ui.usb_mode;
+    __atomic_store_n(&s_radio_mode_atomic, (uint32_t)s_ui.mode, __ATOMIC_RELAXED);
 
     /* Power on rail + SI4732 first so LCD LDO is active before LCD init */
     (void)ats_si4732_init();

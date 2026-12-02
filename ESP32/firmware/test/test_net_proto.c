@@ -319,7 +319,7 @@ static int test_status_json_and_wifi_cli(void)
         !strstr(json, "\"mode\":\"radio\"") ||
         !strstr(json, "\"audio_pin\":true") ||
         !strstr(json, "\"audio_usb\":false") ||
-        !strstr(json, "\"dnr\":false") ||
+        !strstr(json, "\"dnr\":false,\"usb_mode\":\"monitor\",") ||
         !strstr(json, "\"ntp_stratum\":1") ||
         !strstr(json, "\"wifi_rssi\":-52") ||
         !strstr(json, "\"ip\":\"192.168.1.42\"") ||
@@ -336,8 +336,10 @@ static int test_status_json_and_wifi_cli(void)
     st.sync_window_min = 57;
     st.sync_window_dur_s = 180;
     snprintf(st.ssid, sizeof st.ssid, "%s", "Lodz-Zolc-Gesla-Jazn-225kHz-XYZW");
+    snprintf(st.usb_mode, sizeof st.usb_mode, "%s", "radio_time");
     n = net_proto_format_status_json(&st, json, sizeof json);
     if (n <= 0 || n >= 512 ||
+        !strstr(json, "\"usb_mode\":\"radio_time\"") ||
         !strstr(json, "\"hostname\":\"eczas-ats-mini-serwer\"") ||
         !strstr(json, "\"auto_sync\":true,\"sync_window_min\":57,\"sync_window_dur_s\":180}")) {
         fprintf(stderr, "JSON was: %s\n", json);

@@ -36,13 +36,28 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
   - `ats_mini_lcd.{h,c}` — sterownik 8-bit i80 `esp_lcd_panel_io_i80` z automatycznym rozpoznawaniem panelu przez `RDDID (0x04)` (`GC9307`, `ST7789-HG`, `ST7789V`), podświetleniem PWM LEDC (`GPIO38`) i niskim zużyciem RAM dzięki renderowaniu w paskach `320×17` (zero wymagań PSRAM).
   - `ats_mini_board.{h,c}` — inicjalizacja zasilania (`GPIO15`), obsługa enkodera (`IO1/IO2/IO21`), pomiar baterii (`adc_oneshot` na `GPIO4 / ADC1_CH3`), odświeżanie LCD na Core 0 oraz koordynacja `ADC2_CH0` (`GPIO11`) z opcjonalnym Wi-Fi (`WIFI ON` czysto wstrzymuje `ADC2`, a `WIFI OFF` wznawia `40 kS/s` DMA). Czysto-C planista `ats_sync_sched_*` (testowany na hoście i w parytecie C-vs-JS) co godzinę o `xx:57:00` na maks. 180 s wstrzymuje Wi-Fi + HTTP/NTP, wznawia `ADC2 (IO11)` i przywraca Wi-Fi po nowej zweryfikowanej ramce e-CzasPL lub o `xx:00:00`.
 
-### Komendy sterujące przez USB-Serial/JTAG (115200 baud)
+### Tryby USB (TinyUSB USB-OTG) — od `v2.2.0`
+
+Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętrzny PHY USB (`GPIO19/20`) obsługuje **TinyUSB** (`espressif/tinyusb 0.21.0~6` z [`src/idf_component.yml`](src/idf_component.yml), konfiguracja w [`src/tusb/tusb_config.h`](src/tusb/tusb_config.h)). Czysto-C logika (tablica trybów/PID, parser komend, wyzwalacze 1200 baud / esptool, `$GPZDA`, upsampler ×2, notch 988,7 Hz, bufor SPSC) jest w [`src/usb_mode_proto.{h,c}`](src/usb_mode_proto.c) z testem CTest `usb_mode_proto`; deskryptory, CDC, UAC1 i restart do bootloadera w [`src/usb_device.{h,c}`](src/usb_device.c). Tryb jest zapisany w NVS `eczas_usb/usb_mode` (świeży flash: `Monitor`).
+
+| Tryb | PID (`VID 0x303A`, `bcdDevice 0x0220`) | Deskryptor | Strumień |
+| --- | --- | --- | --- |
+| `MONITOR` (0) | `0x4001` „e-CzasPL 225kHz Monitor” | CDC-ACM (IAD, itf 0+1, EP `0x81`/`0x02`/`0x82`) | CLI + telemetria + `ESP_LOG` + `AUD` |
+| `TIME` (1) | `0x4002` „e-CzasPL 225kHz Czas NMEA” | CDC-ACM (IAD, itf 0+1) | tylko `$GPZDA` (ważny FIX) + `$GPRMC` + odpowiedzi na jawne komendy |
+| `RADIO` (2) | `0x4003` „e-CzasPL 225kHz Radio” | UAC1 mikrofon (AC itf 0 + AS itf 1, ISO IN `0x83`, 34 B) | 16 kHz / 16 bit / mono |
+| `RADIO_TIME` (3) | `0x4004` „e-CzasPL 225kHz Radio+Czas” | IAD{UAC1 0+1} + IAD{CDC 2+3} | audio + NMEA |
+
+- Callback TX audio TinyUSB 0.21 (`tud_audio_tx_done_isr`) działa w **przerwaniu USB-OTG** (ścieżka `xfer_isr` sterownika audio), nie w zadaniu TinyUSB: kopiuje próbki z bufora lock-free (producent: zadanie DSP) do FIFO EP IN, bez sterty i bez blokowania.
+- `BOOTLOADER`, 1200 baud (spadek DTR przy 1200), w trybie `MONITOR` także sekwencja esptool (DTR=0/RTS=1 → DTR=1/RTS=0 w < 1 s) i `Tryb wgrywania (BOOT)` w menu ATS-Mini: `tud_disconnect()`, powrót PHY do USB-Serial/JTAG (`RTC_CNTL_USB_CONF_REG`), `RTC_CNTL_FORCE_DOWNLOAD_BOOT`, `esp_restart()` → ROM `303A:1001`.
+- Awaryjnie: pokrętło ATS-Mini wciśnięte przy włączaniu lub `BOOT` (`GPIO0`) na XIAO trzymany 3 s w trakcie pracy → `MONITOR`.
+
+### Komendy sterujące przez USB (port CDC-ACM TinyUSB)
 
 #### A. Komendy dedykowane dla ATS-Mini V4 (`[env:ats_mini_esp32s3]`)
 
 | Komenda | Działanie |
 | --- | --- |
-| `ATS` | Wypisuje pełną linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... vol=... spk=... vbat=... pct=... patch=... panel=... adc=... wifi_pause=... sync_win=0\|1 sync_rem=<s>` |
+| `ATS` | Wypisuje pełną linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... vol=... spk=... vbat=... pct=... patch=... panel=... adc=... wifi_pause=... sync_win=0\|1 sync_rem=<s> usb_mode=monitor\|time\|radio\|radio_time` |
 | `RADIO AM` | Przełączenie na **Polskie Radio Jedynka 225 kHz AM** (działa od razu bez patcha SSB) |
 | `RADIO ECZAS` | Przełączenie na tryb **e-CzasPL 224 kHz USB** + BFO (wymaga własnego lokalnego patcha SSB w NVS) |
 | `RADIO LW [kHz]` | Ręczne strojenie fal długich LW (`153..279 kHz`) |
@@ -64,6 +79,7 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
 | `DNR ON\|OFF` | Włączenie / wyłączenie filtra impulsowego (Noise Blanker) w DSP na kanale AM (domyślnie WYŁ) |
 | `WIFI ON` / `WIFI OFF` | Włączenie (STA lub SoftAP: ATS-Mini V4 `eczas-ats-mini-serwer`, XIAO `eCzas-225kHz`; 11 dBm; nazwa hosta DHCP ustawiana przez `esp_netif_set_hostname()`) / całkowite wyłączenie radia Wi-Fi (domyślnie WYŁ; na ATS-Mini V4 automatycznie pauzuje/wznawia `ADC2`, a przy włączonym Wi-Fi co godzinę o `xx:57` otwiera maks. 3-minutowe okno nasłuchu czasu) |
 | `WIFI SET <ssid> [haslo]` | Zapisanie sieci Wi-Fi w NVS i natychmiastowe połączenie (nazwy ze spacjami w cudzysłowie `"Moja Siec"`) |
+| `USB MODE MONITOR\|TIME\|RADIO\|RADIO_TIME` / `USB STATUS` / `BOOTLOADER` | Zmiana trybu USB Plug & Play (NVS + restart, nowy PID) / bieżący profil USB / restart do bootloadera ROM (`303A:1001`) |
 | `WIFI STATUS` / `STATUS` | Wypisanie aktualnego stanu (`CFG ...`, `NET state=... host=eczas-ats-mini-serwer ssid=...`, a na ATS-Mini V4 również `ATS ...`) |
 
 ---
@@ -79,7 +95,7 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
 | **LCD i80 8-bit (`RST/CS/DC/WR/RD/BL`)** | `5 / 6 / 7 / 8 / 9 / 38` | `D0..D7 = GPIO 39, 40, 41, 42, 45, 46, 47, 48`; `RDDID (0x04)` auto-detekcja `ST7789`/`GC9307` |
 | **Enkoder (`ENC_B / ENC_A / ENC_SW`)** | `GPIO1` / `GPIO2` / `GPIO21` | Kwadratura Gray-code + przycisk z pull-up (aktywny stanem niskim) |
 | **Pomiar baterii (`VBAT_MON`)** | `GPIO4` | `ADC1_CH3`, dzielnik 1:2, odczyt co 2 s przez `adc_oneshot` (brak konfliktu z `ADC2`) |
-| **Diagnostyka i wgrywanie** | `GPIO19` / `GPIO20` | Natywna konsola USB-Serial/JTAG (USB-C) |
+| **USB (diagnostyka, NMEA, audio, wgrywanie)** | `GPIO19` / `GPIO20` | USB-OTG TinyUSB (4 tryby Plug & Play); bootloader ROM przez USB-Serial/JTAG `303A:1001` |
 
 ---
 
@@ -92,7 +108,7 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
 | **1PPS** | `D8` | `GPIO7` | Impuls 100 ms HIGH z alarmu GPTimer (`J5` pin 3 przez rezystor `R26` 100 Ω) |
 | **NMEA TX** | `D6` | `GPIO43` | `UART_NUM_1`, 8N1, domyślnie `115200` baud (konfigurowalne przez Kconfig `ECZAS_NMEA_BAUD`, `J5` pin 2) |
 | **NMEA RX** | `D7` | `GPIO44` | `UART_NUM_1`, opcjonalne, z wewnętrznym podciągnięciem pull-up (`J5` pin 4) |
-| **Diagnostyka** | USB-C | Native USB | Konsola USB-Serial/JTAG (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y`, buforowana przez `stdout`) |
+| **Diagnostyka** | USB-C | Native USB | USB-OTG TinyUSB: tryb `Monitor` (CDC-ACM) z buforowanym pierścieniem diagnostycznym, `CONFIG_ESP_CONSOLE_NONE=y` |
 | **LED1 FRM** | `D1` | `GPIO2` | Stan wysoki — odebrana ramka (`D1` czerwona na płytce `MAIN` Rev 2.1) |
 | **LED2 DCD** | `D3` | `GPIO4` | Stan wysoki — wykryta nośna 225 kHz (`D2` biała) |
 | **LED3 FIX** | `D4` | `GPIO5` | Stan wysoki — czas zsynchronizowany (`D3` zielona) |
@@ -134,7 +150,7 @@ Prędkość portu NMEA (`115200`, `9600` lub `4800`) ustawisz przez `pio run -e 
 
 ## Komunikaty startowe i diagnostyka (USB-C)
 
-Na natywnej konsoli USB-Serial/JTAG (115200 baud lub bezpośrednio w [Monitorze na żywo](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/)) po starcie pojawiają się kolejno:
+W trybie USB `Monitor` na porcie CDC-ACM TinyUSB (dowolna prędkość, np. 115200, lub bezpośrednio w [Monitorze na żywo](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/)) pojawiają się poniższe komunikaty. Uwaga: logi wypisane przed startem TinyUSB (`LO conf`, `NMEA UART1` z `eczas_hal_bringup()`) nie mają już dokąd trafić, a baner bootloadera ESP-IDF idzie wyłącznie na `UART0`:
 
 - Baner ESP-IDF, a po nim `I (...) eczas: LO conf=0x........ div=0x........ ... get_freq=... hw=...`.
 - Poprawny start heterodyny LO to dzielnik `0xb100` (177,0 w formacie Q10.8, część ułamkowa 0), `tick=1` (APB) oraz **brak** linii `EVT,LO`. Wartość `get_freq` równa `225989` jest prawidłowa (ESP-IDF 5.5.3 zaokrągla `80 MHz / 354 = 225 988,70 Hz` do `225989`). `EVT,LO` oznacza inny dzielnik w rejestrze `LEDC_LSTIMER0_CONF_REG` lub błąd konfiguracji LEDC.

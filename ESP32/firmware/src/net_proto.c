@@ -291,6 +291,7 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
     char esc_state[32];
     char esc_ssid[NET_WIFI_SSID_MAX * 2u + 2u];
     char esc_host[NET_HOSTNAME_MAX * 2u + 2u];
+    char esc_usb[40];
     char win_min[12];
     const char *time_in;
     const char *ip_in;
@@ -309,6 +310,7 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
     (void)json_escape_str(state_in, esc_state, sizeof esc_state);
     (void)json_escape_str(st->ssid, esc_ssid, sizeof esc_ssid);
     (void)json_escape_str(st->hostname, esc_host, sizeof esc_host);
+    (void)json_escape_str(st->usb_mode[0] != '\0' ? st->usb_mode : "monitor", esc_usb, sizeof esc_usb);
     if (st->auto_sync)
         snprintf(win_min, sizeof win_min, "%d", st->sync_window_min);
     else
@@ -318,7 +320,7 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
         dst, cap,
         "{\"time_utc\":\"%s\",\"fix\":%s,\"dcd\":%s,\"frm\":%s,"
         "\"cnr_db\":%.1f,\"phase_rms_deg\":%.1f,\"f_if_hz\":%.2f,"
-        "\"mode\":\"%s\",\"audio_pin\":%s,\"audio_usb\":%s,\"dnr\":%s,"
+        "\"mode\":\"%s\",\"audio_pin\":%s,\"audio_usb\":%s,\"dnr\":%s,\"usb_mode\":\"%s\","
         "\"ntp_stratum\":%d,\"wifi_rssi\":%d,\"ip\":\"%s\","
         "\"wifi_state\":\"%s\",\"tx_dbm\":%d,\"ssid\":\"%s\","
         "\"hostname\":\"%s\",\"auto_sync\":%s,"
@@ -334,6 +336,7 @@ int net_proto_format_status_json(const net_status_snapshot_t *st,
         st->audio_pin ? "true" : "false",
         st->audio_usb ? "true" : "false",
         st->dnr ? "true" : "false",
+        esc_usb,
         st->ntp_stratum,
         st->wifi_rssi,
         esc_ip,

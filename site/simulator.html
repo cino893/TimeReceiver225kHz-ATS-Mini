@@ -55,6 +55,12 @@
             CI kompiluje prawdziwe <code>ats_mini_render.c</code> i porównuje każdą klatkę z tym symulatorem —
             <strong>0 / 54 400 różnych pikseli</strong>.
           </p>
+          <p class="muted-sm">
+            Nowość v2.2.0: <strong>Tryb USB</strong> (Monitor / Czas NMEA / Radio UAC1 / Radio+Czas) i
+            <strong>Tryb wgrywania (BOOT)</strong> w MENU PROJEKTU — inspektor pokazuje profil USB (VID:PID, klasa,
+            sterownik w PC). Po wgraniu patcha SSB w trybie Monitor prawdziwe radio samo przechodzi w
+            <strong>Czas (NMEA)</strong> (ekran „ZMIANA TRYBU USB”).
+          </p>
         </div>
         <div class="sim-chips">
           <span class="chip chip-accent">320×170 RGB565</span>
@@ -207,6 +213,10 @@
         <div class="subcard">
           <h3 class="insp-title">ESP32-S3</h3>
           <dl class="insp" id="insp-esp"></dl>
+        </div>
+        <div class="subcard">
+          <h3 class="insp-title">Urządzenie USB (TinyUSB Plug &amp; Play)</h3>
+          <dl class="insp" id="insp-usb"></dl>
         </div>
         <div class="subcard insp-log-card">
           <h3 class="insp-title">Dziennik UI / sprzętu</h3>

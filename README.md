@@ -4,6 +4,9 @@
 [![Web Flasher](https://img.shields.io/badge/Web%20Flasher-Wgraj%201%20klikiem-2563eb?logo=espressif&logoColor=white)](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/)
 [![Latest Release](https://img.shields.io/github/v/release/cino893/TimeReceiver225kHz-ATS-Mini?label=Wydanie&color=16a34a)](https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest)
 
+> [!CAUTION]
+> **Projekt jeszcze nietestowany na fizycznym sprzęcie ATS-Mini V4!** Firmware, schematy i symulator przeszły wszystkie testy automatyczne (CI), ale czekam jeszcze na paczuszkę z Chin (**planowana dostawa: 15 grudnia (ETA)**). Do czasu pierwszych testów na żywym radiu traktuj konfigurację ATS-Mini V4 jako wersję przedtestową!
+
 Otwarty odbiornik i dekoder DSP **czasu atomowego e-CzasPL (PM, PCSK-225)** oraz **Polskiego Radia Program I (Jedynka, AM 225 kHz, Solec Kujawski)** dla mikrokontrolerów **ESP32-S3** — obsługujący **dwie ścieżki sprzętowe**:
 
 1. **⭐ Ścieżka główna (polecana, najprostsza): kieszonkowe radio [ATS-Mini V4](doc/ATS_MINI.md)** (`ESP32-S3-WROOM-1` + `SI4732-A10` + ekran LCD `320×170` + enkoder + akumulator) — **Polskie Radio Jedynka 225 kHz AM działa od razu po 1 kliknięciu**, a po dolutowaniu **1 przewodu do Pin 19 (`IO11`)** radio staje się kieszonkowym zegarem atomowym e-CzasPL!
@@ -25,10 +28,40 @@ Otwarty odbiornik i dekoder DSP **czasu atomowego e-CzasPL (PM, PCSK-225)** oraz
 ### Co dostajesz w firmware `ats_mini_esp32s3`?
 - **Pełne sterowanie `SI4732-A10` (I2C):** **Polskie Radio Jedynka 225 kHz AM** i fale długie `LW 153–279 kHz` działają **od razu bez żadnego patcha**, a tryb **e-CzasPL 224 kHz USB SSB** z precyzyjnym `BFO` obsługuje opcjonalny własny patch SSB użytkownika wczytywany z lokalnego pliku `.h`/`.bin` do pamięci NVS przez Web Serial (**zero zastrzeżonych plików binarnych w repozytorium!**).
 - **100% polski interfejs LCD `320×170` z pełnymi znakami diakrytycznymi (`ĄĆĘŁŃÓŚŹŻąćęłńóśźż`):** automatyczna detekcja sterowników **`ST7789`**, **`ST7789-HG`** i **`GC9307`** (`RDDID 0x04`), 4 ekrany projektowe (**`Zegar Atomowy`** z polskim dniem tygodnia i datą, **`PR Jedynka 225 kHz`** z S-meterem, **`Strojenie Anteny`** z paskiem `IO11 ADC %` i `CNR`, **`Menu Projektu`**) oraz dedykowana **`Zakładka e-CzasPL`** z podglądem na żywo i graficznymi checkboxami `[✓]`/`[ ]`.
-- **Sterowanie enkoderem (`IO1/IO2/IO21`) i przełączniki ON/OFF prosto na ekranie:** krótkie kliknięcie otwiera **`Menu Projektu`** i **`Zakładkę e-CzasPL`**, gdzie jednym kliknięciem włączysz/wyłączysz **`Serwer HTTP + Wi-Fi`** (panel WWW + `/radio.wav` + NTP Stratum 1, domyślnie WYŁ), **`Wycinanie szumów (DNR)`** (domyślnie WYŁ), **`Audio przez USB`** (domyślnie WYŁ) oraz **`Głośnik wewnętrzny`**; długie przytrzymanie przełącza ekrany robocze (`Zegar → PR Jedynka → Strojenie Anteny`).
+- **Sterowanie enkoderem (`IO1/IO2/IO21`) i przełączniki ON/OFF prosto na ekranie:** krótkie kliknięcie otwiera **`Menu Projektu`** i **`Zakładkę e-CzasPL`**, gdzie jednym kliknięciem włączysz/wyłączysz **`Serwer HTTP + Wi-Fi`** (panel WWW + `/radio.wav` + NTP Stratum 1, domyślnie WYŁ), **`Wycinanie szumów (DNR)`** (domyślnie WYŁ) oraz **`Głośnik wewnętrzny`**, a selektorem **`Tryb USB`** wybierzesz jeden z 4 trybów Plug & Play (niżej); **`Tryb wgrywania (BOOT)`** w `Menu Projektu` przełącza radio prosto w bootloader ROM; długie przytrzymanie przełącza ekrany robocze (`Zegar → PR Jedynka → Strojenie Anteny`).
 - **Próbkowanie `40 kS/s` DMA na `Pin 19 = IO11 (ADC2_CH0)`** zasilające ten sam silnik fazowy `eczas_core` (z automatycznym bezpiecznym wstrzymywaniem `ADC2` po włączeniu opcjonalnego `WIFI ON` i wznawianiem po `WIFI OFF`).
 - **Automatyczne 3-minutowe okno nasłuchu czasu przed pełną godziną (`xx:57:00 – xx:00:00`):** gdy włączysz **`Serwer HTTP + Wi-Fi`**, ATS-Mini V4 co godzinę o `xx:57:00` sam wstrzymuje Wi-Fi i serwer HTTP/NTP, nasłuchuje na `IO11` świeżej ramki atomowej **e-CzasPL 225 kHz** (na LCD **`NASŁUCH CZASU`** + odliczanie `Wi-Fi za 2:45`) i automatycznie wznawia Wi-Fi zaraz po zdekodowaniu zweryfikowanej ramki (CRC OK) lub najpóźniej o `xx:00:00` — dzięki temu **NTP Stratum 1 pozostaje stale zsynchronizowany**, a Wi-Fi nigdy nie znika na dłużej niż 3 minuty. Szczegóły: [doc/ATS_MINI.md, punkt 4c](doc/ATS_MINI.md).
+- **4 tryby USB Plug & Play (TinyUSB, bez sterowników na Linux i Windows 10/11):** `Monitor` (domyślny), `Czas (NMEA)`, `Radio (Audio UAC1)` i `Radio + Czas (Composite)` — szczegóły w sekcji [🔌 Tryby USB Plug & Play](#-tryby-usb-plug--play-linux--windows) poniżej.
+- **Patch SSB w 3 krokach (przeciągnij i upuść w Web Monitorze):** wskaż swój lokalny, **nieskompresowany** plik **`patch_init.h`** lub **`patch_full.h`** (tablica `ssb_patch_content[]`, ~8,7 KB lub ~15,9 KB) albo surowy `.bin` — **nie** `patch_ssb_compressed.h`. Jeśli masz źródła SI4735 / ATS-Mini, plik zwykle leży w ich lokalnym folderze `patch/` lub `src/` (otwarte projekty: [PU2CLR SI4735](https://github.com/pu2clr/SI4735), [esp32-si4732/ats-mini](https://github.com/esp32-si4732/ats-mini)). Po zapisie w NVS radio **samo przełącza się z `Monitor` w Plug & Play `Czas (NMEA)`** — Web Serial nie jest już potrzebny.
 - **Nazwa urządzenia w sieci `eczas-ats-mini-serwer`:** nazwa hosta DHCP (opcja 12, ustawiana przez `esp_netif_set_hostname()` przed startem DHCP, więc router od razu pokazuje ją na liście klientów) i jednocześnie domyślna nazwa sieci własnego punktu dostępowego (`AP: eczas-ats-mini-serwer  192.168.4.1`); widoczna też w panelu WWW i w `/api/status` (`"hostname"`).
+
+---
+
+## 🔌 Tryby USB Plug & Play (Linux + Windows)
+
+Od `v2.2.0` oba firmware (ATS-Mini V4 **i** XIAO ESP32-S3) korzystają z **USB-OTG (TinyUSB)** zamiast konsoli USB-Serial/JTAG. Tryb zapisuje się w NVS (`eczas_usb/usb_mode`), a każda zmiana kończy się krótkim restartem, po którym komputer wykrywa **nowe urządzenie z innym PID** (Windows zapamiętuje sterownik osobno dla każdej pary VID:PID, więc układ interfejsów nigdy się nie „gryzie”).
+
+| Tryb (`USB MODE …`) | VID:PID | Klasa USB | Linux | Windows 10/11 |
+| --- | --- | --- | --- | --- |
+| **Monitor** (`MONITOR`, **domyślny po wgraniu**) | `303A:4001` | CDC-ACM — CLI + telemetria `FRM`/`STS`/`ATS`/`NET`/`AUD`, patch SSB | `cdc_acm` → `/dev/ttyACM0` | `usbser.sys` → `COMx` (Web Monitor) |
+| **Czas (NMEA)** (`TIME`) | `303A:4002` | CDC-ACM — **wyłącznie** `$GPZDA` + `$GPRMC` co 1 s (zero logów) | `cdc_acm` → `gpsd` / `chrony` / `ntpd` | `usbser.sys` → Meinberg NTP, NMEATime2, BktTimeSync |
+| **Radio (Audio)** (`RADIO`) | `303A:4003` | **UAC1** mikrofon 16 kHz / 16 bit / mono | `snd-usb-audio` (PipeWire / PulseAudio / ALSA) | `usbaudio.sys` (WASAPI), też macOS / Android |
+| **Radio + Czas** (`RADIO_TIME`) | `303A:4004` | **Composite z IAD**: UAC1 (interfejsy 0+1) + CDC NMEA (2+3) | `snd-usb-audio` + `cdc_acm` | `usbccgp` → `usbaudio.sys` + `usbser.sys` |
+
+- **Audio UAC1:** wewnętrzne 8 kS/s → czysty upsampler ×2 (interpolacja liniowa) → 16 kS/s, bezalokacyjny bufor lock-free między DSP a przerwaniem ISO IN TinyUSB. ATS-Mini V4 w `Jedynka AM` / `LW` podaje AM z `IO11`; w `e-CzasPL 225` (224 kHz USB) audio przechodzi przez filtr **notch 988,7 Hz** (usuwa gwizd nośnej), a demodulator fazy zawsze dostaje surowe próbki. XIAO w trybach z audio uruchamia szerokie IF (Jedynka AM). Opcjonalny DNR działa w obu przypadkach.
+- **Zmiana trybu:** menu LCD ATS-Mini (**`Tryb USB`** w `MENU PROJEKTU` lub w `Zakładce e-CzasPL`: klik → obrót → klik), zakładka **🔌 Tryb USB** w [Web Monitorze](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/#monitor) albo komenda `USB MODE MONITOR|TIME|RADIO|RADIO_TIME` (`USB STATUS` pokazuje bieżący profil). W trybach `Czas` i `Radio + Czas` port NMEA nadal przyjmuje komendy — odpowiada tylko na nie, bez zaśmiecania strumienia NMEA.
+- **Szybki start — Linux (`gpsd` + `chrony`):**
+  ```sh
+  # Czas (NMEA) lub Radio+Czas: port /dev/ttyACM0; ModemManager nie powinien go sondować
+  echo 'ATTRS{idVendor}=="303a", ATTRS{idProduct}=="4001|4002|4004", ENV{ID_MM_DEVICE_IGNORE}="1"' | sudo tee /etc/udev/rules.d/99-eczas.rules
+  sudo udevadm control --reload
+  sudo gpsd -n /dev/ttyACM0 -F /var/run/gpsd.sock
+  echo 'refclock SHM 0 refid ECZ offset 0.0 delay 0.2 poll 4' | sudo tee -a /etc/chrony/chrony.conf
+  sudo systemctl restart chrony && chronyc sources -v
+  ```
+- **Szybki start — Windows:** w Menedżerze urządzeń sprawdź numer `COMx` urządzenia *e-CzasPL 225kHz Czas NMEA*, a następnie w **Meinberg NTP** dodaj `server 127.127.20.x mode 0 minpoll 4 prefer` (NMEA refclock, `x` = numer COM) lub w **NMEATime2** wybierz ten port (prędkość dowolna — port jest wirtualny). Audio (`Radio` / `Radio + Czas`): *Ustawienia dźwięku → Wejście → e-CzasPL 225kHz Radio → Właściwości → Nasłuchuj → „Nasłuchuj tego urządzenia”*.
+- **Powrót do wgrywania (zawsze możliwy):** komenda `BOOTLOADER` lub przycisk **⚙️ Tryb BOOT** w Web Monitorze, **„dotknięcie” 1200 baud** (otwórz i zamknij port z prędkością 1200 — jak w Arduino), w ATS-Mini pozycja **`Tryb wgrywania (BOOT)`** w `MENU PROJEKTU` (niezbędna w trybie `Radio`, który nie ma portu COM), a w ostateczności przycisk `BOOT` (`GPIO0`) przy włączaniu zasilania. Radio wchodzi wtedy w bootloader ROM widoczny jako **„USB JTAG/serial debug unit” (`303A:1001`)** — w Web Flasherze wybierz właśnie ten port. Przytrzymany enkoder ATS-Mini przy włączaniu zasilania (lub `BOOT` na XIAO przez 3 s w trakcie pracy) przywraca tryb `Monitor`.
+- **Uczciwie:** Monitor i oba tryby NMEA to zwykłe CDC-ACM, a UAC1 to klasa obsługiwana natywnie od Windows XP i Linux 2.6 — wszystko bez instalacji sterowników. PID-y `0x4001–0x4004` pochodzą z puli przykładowych PID-ów TinyUSB Espressif (VID `0x303A`), dlatego firmware ustawia odrębny `bcdDevice = 0x0220`. **Enumeracja UAC1/Composite nie była jeszcze sprawdzona na prawdziwym sprzęcie** (patrz baner na górze).
 
 ---
 
@@ -129,5 +162,6 @@ Open-source **e-CzasPL 225 kHz** (PCSK-225, Solec Kujawski, Poland) long-wave at
 
 - **1-Click Browser Web Flasher & Live Monitor (ATS-Mini V4 default, PL/EN):** <https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/>
 - **Prebuilt Firmware & Hardware Packages:** <https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/releases/latest>
+- **4 driverless TinyUSB Plug & Play USB modes (v2.2.0, both boards):** `Monitor` CDC-ACM `303A:4001` (default), `Time (NMEA)` CDC-ACM `303A:4002` (pure `$GPZDA` + `$GPRMC`, gpsd/chrony/Meinberg NTP), `Radio` UAC1 16 kHz mono microphone `303A:4003`, and `Radio + Time` IAD composite `303A:4004`. Switch with the ATS-Mini LCD menu, the Web Monitor or `USB MODE ...`; return to flashing with `BOOTLOADER`, a 1200-baud touch, the ATS-Mini `Tryb wgrywania (BOOT)` menu item or the BOOT button. After a verified SSB patch upload (your own local uncompressed `patch_init.h` / `patch_full.h`, never `patch_ssb_compressed.h`) Monitor switches itself to `Time (NMEA)`. **Not yet tested on real ATS-Mini V4 hardware (unit arriving 15 December).**
 - **ATS-Mini V4 Guide (Polish):** [`doc/ATS_MINI.md`](doc/ATS_MINI.md) · **DIY XIAO Guide (Polish):** [`doc/START.md`](doc/START.md) · **Technical DSP Docs (English):** [`ESP32/README.md`](ESP32/README.md)
 

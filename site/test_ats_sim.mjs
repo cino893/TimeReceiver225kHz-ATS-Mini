@@ -94,8 +94,24 @@ test('constants, enums, palette and Polish labels match the C sources', () => {
   for (const [k, v] of Object.entries(WIFI)) assert.equal(v, enumVal(`ATS_WIFI_${k}`), k);
   for (const [k, v] of Object.entries(BTN)) assert.equal(v, enumVal(`ATS_BTN_${k}`), k);
   for (const [k, v] of Object.entries(ACT)) assert.equal(v, enumVal(`ATS_ACT_${k}`), k);
-  const ecz = { HTTP_WIFI: 'HTTP_WIFI', DNR: 'DNR', USB_AUDIO: 'USB_AUDIO', SPEAKER: 'SPEAKER', OPEN_CLOCK: 'OPEN_CLOCK', OPEN_ANTENNA: 'OPEN_ANTENNA', BACK: 'BACK', COUNT: 'TAB_COUNT' };
+  const ecz = { HTTP_WIFI: 'HTTP_WIFI', DNR: 'DNR', USB_MODE: 'USB_MODE', SPEAKER: 'SPEAKER', OPEN_CLOCK: 'OPEN_CLOCK', OPEN_ANTENNA: 'OPEN_ANTENNA', BACK: 'BACK', COUNT: 'TAB_COUNT' };
   for (const [k, c] of Object.entries(ecz)) assert.equal(ECZAS[k], enumVal(`ATS_ECZAS_${c}`), k);
+  for (const [k, v] of Object.entries(sim.USB_REBOOT)) assert.equal(v, enumVal(`ATS_USB_REBOOT_${k}`), k);
+
+  const uhdr = readSrc('usb_mode_proto.h');
+  const usrc = readSrc('usb_mode_proto.c');
+  const uenum = (name) => Number(uhdr.match(new RegExp(`\\b${name}\\s*=\\s*(\\d+)`))[1]);
+  for (const [k, v] of Object.entries(sim.USB_MODE)) assert.equal(v, uenum(`USB_MODE_${k}`), `USB_MODE_${k}`);
+  assert.equal(sim.ECZAS_USB_VID, Number(uhdr.match(/#define ECZAS_USB_VID\s+(0x[0-9A-Fa-f]+)u/)[1]));
+  const rows = [...usrc.split('USB_MODES[USB_MODE_COUNT] = {')[1].split('};')[0]
+    .matchAll(/\{\s*(USB_MODE_\w+),\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*(ECZAS_USB_PID_\w+),\s*(true|false),\s*(true|false),\s*(true|false)\s*\}/g)];
+  assert.equal(rows.length, sim.USB_MODE.COUNT);
+  rows.forEach((r, i) => {
+    const js = sim.USB_MODES[i];
+    const pid = Number(uhdr.match(new RegExp(`#define ${r[7]}\\s+(0x[0-9A-Fa-f]+)u`))[1]);
+    assert.deepEqual([js.token, js.cmd, js.label_pl, js.product, js.profile, js.pid, js.has_cdc, js.has_uac, js.cdc_is_nmea],
+      [r[2], r[3], r[4], r[5], r[6], pid, r[8] === 'true', r[9] === 'true', r[10] === 'true'], `USB mode row ${i}`);
+  });
 
   const proto = readSrc('si4732_proto.h');
   const pdef = (name) => Number(proto.match(new RegExp(`#define ${name}\\s+\\(?(-?\\d+)`))[1]);
@@ -214,6 +230,8 @@ test('boot defaults match ats_ui_init()', () => {
   assert.equal(ui.lw_freq_khz, 225);
   assert.equal(ui.speaker_on, true);
   assert.deepEqual([ui.wifi_on, ui.dnr_on, ui.usb_audio_on, ui.rotate_180, ui.enc_half_step], [false, false, false, false, false]);
+  assert.deepEqual([ui.usb_mode, ui.usb_mode_sel, ui.eczas_editing], [sim.USB_MODE.MONITOR, sim.USB_MODE.MONITOR, false],
+    'fresh flash boots in USB Monitor mode');
   assert.equal(uiTakeActions(ui), ACT.RADIO_APPLY | ACT.BACKLIGHT_APPLY | ACT.ROTATION_APPLY);
   assert.equal(uiTakeActions(ui), 0);
 });
@@ -290,11 +308,22 @@ test('menu scroll, numeric edit bounds and checkbox toggles', () => {
   assert.equal(uiButton(ui, BTN.SHORT), ACT.WIFI_TOGGLE);
   goto(MENU.DNR);
   assert.equal(uiButton(ui, BTN.SHORT), ACT.DNR_TOGGLE);
-  goto(MENU.USB_AUDIO);
-  assert.equal(uiButton(ui, BTN.SHORT), ACT.USB_AUDIO_TOGGLE);
+  goto(MENU.USB_MODE);
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.NONE, '1st click: edit Tryb USB');
+  assert.equal(ui.menu_editing, true);
+  uiRotate(ui, -1);
+  assert.equal(ui.menu_cursor, MENU.USB_MODE, 'rotation edits the value');
+  assert.equal(ui.usb_mode_sel, sim.USB_MODE.RADIO_TIME, 'Monitor wraps back to Radio+Czas');
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.USB_MODE_APPLY, '2nd click: persist + reboot');
+  assert.deepEqual([ui.usb_mode, ui.menu_editing], [sim.USB_MODE.RADIO_TIME, false]);
+  uiButton(ui, BTN.SHORT);
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.NONE, 'unchanged mode: no reboot');
+  goto(MENU.BOOTLOADER);
+  assert.equal(uiButton(ui, BTN.SHORT), ACT.BOOTLOADER);
+  assert.equal(ui.view, VIEW.MENU);
   goto(MENU.SPEAKER);
   assert.equal(uiButton(ui, BTN.SHORT), ACT.RADIO_APPLY | ACT.SPEAKER_TOGGLE);
-  assert.deepEqual([ui.wifi_on, ui.dnr_on, ui.usb_audio_on, ui.speaker_on], [true, true, true, false]);
+  assert.deepEqual([ui.wifi_on, ui.dnr_on, ui.usb_audio_on, ui.speaker_on], [true, true, false, false]);
 
   ui.speaker_on = true;
   goto(MENU.MODE);
@@ -327,9 +356,12 @@ test('Zakładka e-CzasPL: scroll, checkbox toggles, quick views and back', () =>
   assert.equal(ui.view, VIEW.ECZAS_TAB);
   assert.equal(uiStep(ui, 0, BTN.SHORT), ACT.WIFI_TOGGLE);
   assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.DNR_TOGGLE);
-  assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.USB_AUDIO_TOGGLE);
+  assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.NONE, 'Tryb USB: start selection');
+  assert.equal(ui.eczas_editing, true);
+  assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.USB_MODE_APPLY, 'Monitor -> Czas (NMEA)');
+  assert.deepEqual([ui.eczas_cursor, ui.usb_mode, ui.eczas_editing], [ECZAS.USB_MODE, sim.USB_MODE.TIME_NMEA, false]);
   assert.equal(uiStep(ui, 1, BTN.SHORT), ACT.RADIO_APPLY | ACT.SPEAKER_TOGGLE);
-  assert.deepEqual([ui.wifi_on, ui.dnr_on, ui.usb_audio_on, ui.speaker_on], [true, true, true, false]);
+  assert.deepEqual([ui.wifi_on, ui.dnr_on, ui.usb_audio_on, ui.speaker_on], [true, true, false, false]);
   for (let i = 0; i < 10; i++) uiRotate(ui, 1);
   assert.deepEqual([ui.eczas_cursor, ui.eczas_scroll], [ECZAS.BACK, ECZAS.COUNT - sim.ATS_ECZAS_VISIBLE_ROWS]);
   uiStep(ui, 0, BTN.SHORT);
@@ -520,7 +552,10 @@ test('sync window LCD texts fit 320×170 and telemetry line exposes sync_win/syn
     ...syncTelemetry(), wifi_sync_window: true, wifi_sync_auto: true, wifi_sync_rem_s: 165, wifi_state: WIFI.OFF,
   };
   const line = sim.formatTelemetryLine(ui, tel);
-  assert.match(line, / panel=ST7789 sync_win=1 sync_rem=165$/);
+  assert.match(line, / panel=ST7789 sync_win=1 sync_rem=165 usb_mode=monitor$/);
+  ui.usb_mode = sim.USB_MODE.RADIO_UAC;
+  assert.match(sim.formatTelemetryLine(ui, tel), / usb_mode=radio$/);
+  ui.usb_mode = sim.USB_MODE.MONITOR;
   const f = renderFrameRgb565(ui, tel);
   assert.equal(f[3 * ATS_LCD_W + 93], COL.AMBER, 'NASŁUCH pill amber frame');
   assert.equal(f[5 * ATS_LCD_W + 95], COL.CYAN, 'NASŁUCH pill cyan body');
@@ -670,6 +705,19 @@ const PARITY_SCENARIOS = [
     tel: { wifi_paused_adc: true, wifi_state: WIFI.AP, wifi_ssid: '', wifi_ip: '', wifi_sync_auto: true },
     ops: [SHORT, SHORT],
   }),
+  // TinyUSB Plug-and-Play USB modes: Tryb USB selector, BOOT entry and reboot notices
+  sc('menu_usb_mode_row', { ops: [SHORT, ...rots(4)] }),
+  sc('menu_usb_mode_editing_radio', { ops: [SHORT, ...rots(4), SHORT, rot(1), rot(1)] }),
+  sc('menu_usb_mode_applied_time', { ops: [SHORT, ...rots(4), SHORT, rot(1), SHORT] }),
+  sc('menu_bootloader_row', { ops: [SHORT, ...rots(12)] }),
+  sc('menu_bootloader_clicked', { ops: [SHORT, ...rots(12), SHORT] }),
+  sc('eczas_tab_usb_mode_row', { ui: { usb_mode: 3 }, ops: [SHORT, SHORT, ...rots(2)] }),
+  sc('eczas_tab_usb_mode_editing', { ops: [SHORT, SHORT, ...rots(2), SHORT, rot(-1)] }),
+  sc('radio_usb_uac_mode', { ui: { view: VIEW.RADIO, usb_mode: 2 }, tel: { rssi_dbuv: 45 } }),
+  sc('radio_usb_time_mode', { ui: { view: VIEW.RADIO, usb_mode: 1 } }),
+  sc('overlay_usb_mode_switch', { ui: { usb_mode: 3 }, tel: { usb_reboot: sim.USB_REBOOT.MODE } }),
+  sc('overlay_usb_mode_time_patch', { ui: { mode: MODE.ECZAS_SSB, usb_mode: 1, view: VIEW.ANTENNA }, tel: { usb_reboot: sim.USB_REBOOT.MODE } }),
+  sc('overlay_bootloader', { ops: [SHORT, ...rots(12)], tel: { usb_reboot: sim.USB_REBOOT.BOOTLOADER } }),
   sc('radio_ap_hostname', {
     ui: { view: VIEW.RADIO, wifi_on: true },
     tel: { wifi_paused_adc: true, wifi_state: WIFI.AP, wifi_ssid: sim.ATS_DEFAULT_HOSTNAME, wifi_ip: '192.168.4.1', wifi_sync_auto: true },
@@ -707,7 +755,8 @@ function runJs(s) {
   const b = (x) => (x ? 1 : 0);
   const state = `state ${s.name} mode=${ui.mode} view=${ui.view} prev_view=${ui.prev_view} ` +
     `menu_cursor=${ui.menu_cursor} menu_scroll=${ui.menu_scroll} eczas_cursor=${ui.eczas_cursor} ` +
-    `eczas_scroll=${ui.eczas_scroll} menu_editing=${b(ui.menu_editing)} lw_freq_khz=${ui.lw_freq_khz} ` +
+    `eczas_scroll=${ui.eczas_scroll} menu_editing=${b(ui.menu_editing)} eczas_editing=${b(ui.eczas_editing)} ` +
+    `usb_mode=${ui.usb_mode} usb_mode_sel=${ui.usb_mode_sel} lw_freq_khz=${ui.lw_freq_khz} ` +
     `bfo_hz=${ui.bfo_hz} volume=${ui.volume} speaker_on=${b(ui.speaker_on)} backlight_pct=${ui.backlight_pct} ` +
     `rotate_180=${b(ui.rotate_180)} enc_half_step=${b(ui.enc_half_step)} wifi_on=${b(ui.wifi_on)} ` +
     `dnr_on=${b(ui.dnr_on)} usb_audio_on=${b(ui.usb_audio_on)} dirty_radio=${b(ui.dirty_radio)} ` +
@@ -726,7 +775,7 @@ function locateOrBuildHarness(outDir) {
   const exe = path.join(outDir, process.platform === 'win32' ? 'sim_dump_frames.exe' : 'sim_dump_frames');
   const sources = [
     path.join(ROOT, 'ESP32', 'firmware', 'test', 'sim_dump_frames.c'),
-    ...['si4732_proto.c', 'ats_mini_font.c', 'ats_mini_ui.c', 'ats_mini_render.c'].map((f) => path.join(SRC, f)),
+    ...['usb_mode_proto.c', 'si4732_proto.c', 'ats_mini_font.c', 'ats_mini_ui.c', 'ats_mini_render.c'].map((f) => path.join(SRC, f)),
   ];
   const candidates = [];
   if (process.env.ATS_SIM_CC) candidates.push(process.env.ATS_SIM_CC.split(' '));

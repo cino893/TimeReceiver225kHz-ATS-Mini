@@ -1,5 +1,6 @@
 #include "ats_mini_font.h"
 #include "ats_mini_ui.h"
+#include "usb_mode_proto.h"
 #include "si4732_proto.h"
 
 #include <stdio.h>
@@ -296,12 +297,40 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK(ui.dnr_on == true);
     CHECK(act == (uint32_t)ATS_ACT_DNR_TOGGLE);
 
-    /* Checkbox 2: Audio przez USB */
+    /* Item 2: Tryb USB — click starts the selection, rotate picks, click applies */
     (void)ats_ui_on_rotate(&ui, 1);
-    CHECK(ui.eczas_cursor == ATS_ECZAS_USB_AUDIO);
+    CHECK(ui.eczas_cursor == ATS_ECZAS_USB_MODE);
+    CHECK(ui.usb_mode == 0u); /* Monitor after a fresh flash */
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
-    CHECK(ui.usb_audio_on == true);
-    CHECK(act == (uint32_t)ATS_ACT_USB_AUDIO_TOGGLE);
+    CHECK(ui.eczas_editing == true);
+    CHECK(act == (uint32_t)ATS_ACT_NONE);
+    (void)ats_ui_on_rotate(&ui, 1);
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.eczas_cursor == ATS_ECZAS_USB_MODE); /* rotation edits the value, not the cursor */
+    CHECK(ui.usb_mode_sel == 2u);
+    CHECK(ui.usb_mode == 0u);
+    act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(ui.eczas_editing == false);
+    CHECK(ui.usb_mode == 2u); /* Radio (Audio) */
+    CHECK(act == (uint32_t)ATS_ACT_USB_MODE_APPLY);
+    /* Same value again: no reboot request */
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(act == (uint32_t)ATS_ACT_NONE);
+    /* Rotating backwards wraps Monitor -> Radio+Czas */
+    ui.usb_mode = 0u;
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    (void)ats_ui_on_rotate(&ui, -1);
+    CHECK(ui.usb_mode_sel == 3u);
+    /* Long press cancels the selection and leaves the tab */
+    (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
+    CHECK(ui.eczas_editing == false);
+    CHECK(ui.usb_mode == 0u);
+    CHECK(ui.view == ATS_VIEW_MENU);
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(ui.view == ATS_VIEW_ECZAS_TAB);
+    CHECK(ui.eczas_cursor == ATS_ECZAS_USB_MODE);
+    (void)ats_ui_take_actions(&ui);
 
     /* Checkbox 3: Głośnik wewnętrzny */
     (void)ats_ui_on_rotate(&ui, 1);
@@ -383,6 +412,16 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK(act == (uint32_t)ATS_ACT_ENCODER_APPLY);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.enc_half_step == false);
+
+    /* Tryb wgrywania (BOOT): one click requests the ROM USB download bootloader */
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.menu_cursor == ATS_MENU_BOOTLOADER);
+    CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_BOOTLOADER), "Tryb wgrywania (BOOT)") == 0);
+    (void)ats_ui_take_actions(&ui);
+    act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(act == (uint32_t)ATS_ACT_BOOTLOADER);
+    CHECK(ats_ui_take_actions(&ui) == (uint32_t)ATS_ACT_BOOTLOADER);
+    CHECK(ui.view == ATS_VIEW_MENU);
 
     /* Move to Powrót and click -> exits menu back to prev_view (ANTENNA) */
     (void)ats_ui_on_rotate(&ui, 1);
@@ -929,6 +968,53 @@ static void test_sync_window_lcd_and_hostname(void)
     tel.wifi_sync_rem_s = 42u;
     CHECK(ats_format_telemetry_line(line, sizeof(line), &ui, &tel) > 60u);
     CHECK(strstr(line, " sync_win=1 sync_rem=42") != NULL);
+    CHECK(strstr(line, " usb_mode=monitor") != NULL);
+    ui.usb_mode = 3u;
+    CHECK(ats_format_telemetry_line(line, sizeof(line), &ui, &tel) > 60u);
+    CHECK(strstr(line, " usb_mode=radio_time") != NULL);
+}
+
+/* Tryb USB menu row + reboot notices fit 320x170 and never clip */
+static void test_usb_mode_menu_and_overlay(void)
+{
+    static uint16_t frame[ATS_LCD_W * ATS_LCD_H];
+    ats_ui_state_t ui;
+    ats_ui_telemetry_t tel;
+    const uint16_t amber = (uint16_t)(((251u & 0xF8u) << 8) | ((191u & 0xFCu) << 3) | (36u >> 3));
+
+    ats_ui_init(&ui);
+    memset(&tel, 0, sizeof(tel));
+    CHECK(strcmp(ats_menu_item_label_pl(ATS_MENU_USB_MODE), "Tryb USB") == 0);
+    CHECK(strcmp(ats_eczas_tab_label_pl(ATS_ECZAS_USB_MODE), "Tryb USB") == 0);
+    for (int m = 0; m < (int)USB_MODE_COUNT; ++m) {
+        int w = ats_font_measure_px(usb_mode_label_pl((eczas_usb_mode_t)m), 1);
+        CHECK(w > 0 && w < 304 - 12 - ats_font_measure_px("Tryb USB", 1) - 12);
+    }
+    CHECK(ats_font_measure_px("TRYB BOOTLOADER...", 2) <= 288);
+    CHECK(ats_font_measure_px("ZMIANA TRYBU USB", 2) <= 288);
+    CHECK(ats_font_measure_px("Komputer wykryje nowe urządzenie", 1) <= 288);
+    CHECK(ats_font_measure_px("Tryb USB: Obrót = wybór | Klik = zapis", 1) <= 304);
+
+    /* MENU: Tryb USB edit shows the amber value pill */
+    ui.view = ATS_VIEW_MENU;
+    ui.menu_cursor = ATS_MENU_USB_MODE;
+    (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(ui.menu_editing == true);
+    (void)ats_ui_on_rotate(&ui, 1);
+    CHECK(ui.usb_mode_sel == 1u);
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    CHECK(frame_count_color(frame, 200, 26 + 4 * 23 + 3, 100, 15, amber) > 200);
+    uint32_t act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
+    CHECK(act == (uint32_t)ATS_ACT_USB_MODE_APPLY);
+    CHECK(ui.usb_mode == 1u && ui.menu_editing == false);
+
+    /* Reboot notices draw a framed card on top of any view */
+    tel.usb_reboot = (uint8_t)ATS_USB_REBOOT_BOOTLOADER;
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    CHECK(frame_count_color(frame, 14, 44, 292, 2, amber) > 500);
+    tel.usb_reboot = (uint8_t)ATS_USB_REBOOT_MODE;
+    ats_ui_render_strip(&ui, &tel, 0, ATS_LCD_H, frame, false);
+    CHECK(frame_count_color(frame, 14, 44, 292, 2, amber) == 0);
 }
 
 int main(void)
@@ -944,6 +1030,7 @@ int main(void)
     test_nvs_prefs_serialization_and_safety();
     test_hourly_sync_window_scheduler();
     test_sync_window_lcd_and_hostname();
+    test_usb_mode_menu_and_overlay();
     printf("test_ats_mini: ALL PASSED\n");
     return 0;
 }

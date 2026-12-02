@@ -28,6 +28,7 @@ typedef struct wifi_time_update {
     int audio_pin;
     int audio_usb;
     int dnr;
+    int usb_mode;               /* eczas_usb_mode_t (TinyUSB Plug-and-Play mode) */
 } wifi_time_update_t;
 
 /* Initialize NVS and load saved Wi-Fi credentials.

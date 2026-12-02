@@ -89,7 +89,7 @@ jobs:
           for cc in gcc clang; do
             "$cc" -std=c11 -O2 -Wall -Wextra -Werror -I "$SRC" \
               ESP32/firmware/test/sim_dump_frames.c \
-              "$SRC/si4732_proto.c" "$SRC/ats_mini_font.c" "$SRC/ats_mini_ui.c" "$SRC/ats_mini_render.c" \
+              "$SRC/usb_mode_proto.c" "$SRC/si4732_proto.c" "$SRC/ats_mini_font.c" "$SRC/ats_mini_ui.c" "$SRC/ats_mini_render.c" \
               -lm -o "build/sim/sim_dump_frames_$cc"
             "build/sim/sim_dump_frames_$cc" --selfcheck
           done

@@ -8,6 +8,7 @@
 
 #include "hal_esp32.h"
 #include "wifi_services.h"
+#include "usb_mode_proto.h"
 #include "eczas_app/nmea.h"
 
 #include "esp_err.h"
@@ -320,6 +321,7 @@ void wifi_server_get_status_snapshot(net_status_snapshot_t *snap)
     snap->audio_pin = tu.audio_pin ? 1 : 0;
     snap->audio_usb = tu.audio_usb ? 1 : 0;
     snap->dnr = tu.dnr ? 1 : 0;
+    snprintf(snap->usb_mode, sizeof snap->usb_mode, "%s", usb_mode_token((eczas_usb_mode_t)tu.usb_mode));
     snap->ntp_stratum = net_proto_ntp_is_synced(&clk) ? 1 : 16;
     snap->wifi_rssi = __atomic_load_n(&s_rssi, __ATOMIC_ACQUIRE);
     safe_copy_str(snap->wifi_state, sizeof snap->wifi_state,

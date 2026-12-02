@@ -35,7 +35,9 @@ Możesz wgrać firmware jeszcze zanim otworzysz obudowę radia!
 2. Upewnij się, że w kroku 1 wybrana jest karta **ATS-Mini V4 (ESP32-S3 + SI4732)** *(jest zaznaczona domyślnie!)*.
 3. Podłącz **ATS-Mini V4** kablem USB-C (z transmisją danych) i włącz zasilanie radia.
 4. Kliknij **„Wgraj firmware (1 klik)”** i wybierz port `USB JTAG/serial debug unit`.
-5. Po ~20 sekundach na ekranie LCD radia uruchomi się interfejs **e-CzasPL / Jedynka 225 kHz**!
+5. Po ~20 sekundach na ekranie LCD radia uruchomi się interfejs **e-CzasPL / Jedynka 225 kHz**, a komputer wykryje nowe urządzenie **„e-CzasPL 225kHz Monitor”** (`303A:4001`, tryb USB `Monitor` — domyślny po świeżym wgraniu).
+
+> **Ponowne wgrywanie (firmware `v2.2.0+` już na radiu):** aplikacja korzysta z USB-OTG (TinyUSB), więc przed kolejnym wgraniem wejdź w bootloader ROM: w `MENU PROJEKTU` wybierz **`Tryb wgrywania (BOOT)`**, albo w Web Monitorze kliknij **⚙️ Tryb BOOT** (komenda `BOOTLOADER`), albo „dotknij” port prędkością **1200 baud**. Radio pokaże `TRYB BOOTLOADER...` i zgłosi się jako `USB JTAG/serial debug unit` (`303A:1001`) — wybierz ten port w Web Flasherze. W trybie `Monitor` Web Flasher sam wyzwala bootloader sekwencją DTR/RTS, ale port zmienia się po drodze, więc kliknij „Wgraj” drugi raz i wybierz nowy port.
 
 ### Metoda z terminala (Windows / Linux / macOS — domyślnie wgrywa ATS-Mini V4)
 - **Windows (PowerShell):**
@@ -47,7 +49,7 @@ Możesz wgrać firmware jeszcze zanim otworzysz obudowę radia!
   ./tools/flash.sh
   ```
 
-> **Wskazówka (tryb bootloadera):** gdyby port USB nie chciał rozpocząć wgrywania, przytrzymaj wciśnięte pokrętło enkodera (lub przycisk `BOOT` / `GPIO0`) podczas włączania zasilania lub podłączania kabla USB-C.
+> **Wskazówka (tryb bootloadera):** gdyby port USB nie chciał rozpocząć wgrywania, przytrzymaj wciśnięty przycisk `BOOT` / `GPIO0` podczas włączania zasilania lub podłączania kabla USB-C. Wciśnięte pokrętło enkodera przy włączaniu przywraca tryb USB `Monitor` (gdy np. został wybrany `Radio (Audio)` bez portu COM).
 
 ---
 
@@ -152,7 +154,7 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
    - Pasek sygnału i sieci: na żywo `CNR (dB)` + `SI4732 RSSI / SNR` oraz linia sieci (`Serwer HTTP/Wi-Fi: WYŁ (Menu → włącz)` albo po włączeniu `HTTP/NTP: 192.168.x.x` + `Synchr. :57` / `AP: eczas-ats-mini-serwer  192.168.4.1`, a w oknie nasłuchu `NASŁUCH CZASU 225 kHz (Wi-Fi za 2:45)`).
    - Stopka: szybki podgląd `Głośn.` i `BFO` oraz podpowiedź `Klik: Menu | Długi: Ekran`.
 2. **Ekran 2 — `PR JEDYNKA 225 kHz` (Polskie Radio Jedynka AM i streaming):**
-   - Duży odczyt stacji (`PR JEDYNKA  225 kHz AM` lub bieżąca częstotliwość LW), szeroki graficzny S-meter (`RSSI dBµV` + `SNR dB`) oraz 4 kafelki stanu (`Głośnik` + `Głośność`, `Odszumianie DNR`, `Audio USB`, `Serwer WWW/Radio` z adresem `http://<ip>/radio.wav`).
+   - Duży odczyt stacji (`PR JEDYNKA  225 kHz AM` lub bieżąca częstotliwość LW), szeroki graficzny S-meter (`RSSI dBµV` + `SNR dB`) oraz 4 kafelki stanu (`Głośnik` + `Głośność`, `Odszumianie DNR`, `Tryb USB` — np. `Radio (Audio)`, `Serwer WWW/Radio` z adresem `http://<ip>/radio.wav`).
 3. **Ekran 3 — `STROJENIE ANTENY` (ustawianie pręta ferrytowego i test lutu `IO11`):**
    - Szerokie kolorowe paski `Jakość e-CzasPL (CNR)`, `Wejście ADC (IO11)` z natychmiastowym statusem (`SYGNAŁ OK` / `SŁABY` / `BRAK IO11` / `WSTRZ. (Wi-Fi)` / `NASŁUCH CZASU` w oknie `xx:57`), `SI4732 RSSI / SNR`, `BFO` oraz status patcha SSB (`WGRANY` / `BRAK`).
 4. **Ekran 4 — `MENU PROJEKTU` + dedykowana `ZAKŁADKA e-CzasPL` (przełączniki checkbox `[✓]` / `[ ]`):**
@@ -161,11 +163,11 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
      - **Graficzne checkboxy `[✓]` / `[ ]` przełączane 1 kliknięciem enkodera** (wszystkie opcje sieciowe i DSP są **domyślnie WYŁĄCZONE `[ ]`** przy starcie!):
        - `[ ]` **`Serwer HTTP + Wi-Fi`** — jednym kliknięciem włącza/wyłącza Wi-Fi + panel WWW (`/`) + serwer czasu NTP (`UDP:123`), bezpiecznie wstrzymując i wznawiając `ADC2`; przy włączonym serwerze co godzinę o `xx:57` automatycznie nasłuchuje czasu (do 3 min, stan `NASŁUCH`)!
        - `[ ]` **`Odszumianie (USB/PCM)`** — włącza/wyłącza filtr redukcji szumów impulsowych w strumieniu cyfrowym USB/PCM,
-       - `[ ]` **`Audio przez USB`** — włącza/wyłącza strumień audio `AUD` (8 kS/s) przez USB-C do Web Monitora,
+       - `•` **`Tryb USB`** — klik rozpoczyna wybór (pomarańczowa ramka), obrót wybiera `Monitor` / `Czas (NMEA)` / `Radio (Audio)` / `Radio+Czas`, drugi klik zapisuje tryb w NVS i restartuje USB (ekran `ZMIANA TRYBU USB` z nowym PID); długie przytrzymanie anuluje,
        - `[✓]` **`Głośnik wewnętrzny`** — włącza/wyłącza wzmacniacz `AMP_EN (IO10)` *(w trybie `e-CzasPL` domyślnie WYŁ dla najniższych zakłóceń RF)*,
      - Szybkie skróty: **`Widok Zegara Atomowego`**, **`Strojenie Anteny 225 kHz`** i **`← Powrót do Menu`**.
-   - Pozostałe pozycje w **`MENU PROJEKTU`**: `Tryb pracy` (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), te same checkboxy (`Serwer HTTP + Wi-Fi`, `Filtr szumów USB`, `Audio przez USB`, `Głośnik wewnętrzny`), parametry liczbowe (`Głośność 0..63`, `Strojenie BFO -200..+200 Hz` krok `5 Hz`, `Częstotliwość LW 153..279 kHz`, `Jasność ekranu 10..100%`), **`Obrót ekranu`** (`0°` / `180°`), **`Enkoder`** (`Pełny` / `Półkrok` dla różnych rewizji enkoderów ATS-Mini) oraz `Powrót`.
-   - **Automatyczny zapis ustawień w NVS (`ats_cfg` v2):** zmiany trybu, częstotliwości LW, BFO, głośności, głośnika, jasności, obrotu ekranu i trybu enkodera są automatycznie zapisywane w pamięci flash po **3 sekundach** od ostatniej zmiany (z ochroną flasha przed zużyciem i kontrolą CRC-32). Opcjonalne przełączniki **`Serwer HTTP + Wi-Fi`**, **`Filtr szumów USB (DNR)`** oraz **`Audio przez USB`** celowo **NIE** są zapamiętywane — przy każdym uruchomieniu radia startują bezpiecznie jako **WYŁ** (`[ ]`).
+   - Pozostałe pozycje w **`MENU PROJEKTU`**: `Tryb pracy` (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), te same checkboxy (`Serwer HTTP + Wi-Fi`, `Filtr szumów USB`, `Głośnik wewnętrzny`), selektor **`Tryb USB`** (jak wyżej), parametry liczbowe (`Głośność 0..63`, `Strojenie BFO -200..+200 Hz` krok `5 Hz`, `Częstotliwość LW 153..279 kHz`, `Jasność ekranu 10..100%`), **`Obrót ekranu`** (`0°` / `180°`), **`Enkoder`** (`Pełny` / `Półkrok` dla różnych rewizji enkoderów ATS-Mini), **`Tryb wgrywania (BOOT)`** (jedno kliknięcie → ekran `TRYB BOOTLOADER...` i bootloader ROM USB `303A:1001`; wyjście: wyłącz i włącz zasilanie) oraz `Powrót`.
+   - **Automatyczny zapis ustawień w NVS (`ats_cfg` v2):** zmiany trybu, częstotliwości LW, BFO, głośności, głośnika, jasności, obrotu ekranu i trybu enkodera są automatycznie zapisywane w pamięci flash po **3 sekundach** od ostatniej zmiany (z ochroną flasha przed zużyciem i kontrolą CRC-32). Opcjonalne przełączniki **`Serwer HTTP + Wi-Fi`**, **`Filtr szumów USB (DNR)`** oraz strumień Web Serial `AUD` celowo **NIE** są zapamiętywane — przy każdym uruchomieniu radia startują bezpiecznie jako **WYŁ** (`[ ]`). **`Tryb USB`** jest zapisywany osobno (`eczas_usb/usb_mode`), bo wybiera klasę urządzenia USB widoczną dla komputera.
 
 ### Sterowanie enkoderem obrotowym (`IO1 / IO2 / IO21` — sprzętowe przerwania GPIO)
 
@@ -173,8 +175,8 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
 | --- | --- | --- | --- |
 | **Ekrany 1–2** (`Zegar`, `PR Jedynka`) | Szybka regulacja **Głośności** (`0..63`) | Otwiera **`MENU PROJEKTU`** | Przełącza ekran (`Zegar → Jedynka → Antena → Zegar`) |
 | **Ekran 3** (`Strojenie Anteny`) | Szybkie **BFO `±5 Hz` (zakres `±100 Hz`)** *(lub `LW ±1 kHz` w trybie LW)* | Otwiera **`MENU PROJEKTU`** | Przełącza ekran (`Antena → Zegar`) |
-| **`MENU PROJEKTU`** | Przewija listę *(lub zmienia wartość w trybie edycji)* | Otwiera **`Zakładkę e-CzasPL`**, przełącza checkbox `[✓]`/`[ ]` lub wchodzi w edycję liczby | Natychmiast wraca na poprzedni ekran |
-| **`ZAKŁADKA e-CzasPL`** | Przewija checkboxy i skróty widoków | Natychmiast zaznacza/odznacza checkbox `[✓]`/`[ ]` lub przechodzi do widoku | Wraca do **`MENU PROJEKTU`** |
+| **`MENU PROJEKTU`** | Przewija listę *(lub zmienia wartość / `Tryb USB` w trybie edycji)* | Otwiera **`Zakładkę e-CzasPL`**, przełącza checkbox `[✓]`/`[ ]`, wchodzi w edycję liczby lub `Tryb USB` (drugi klik zapisuje), uruchamia `Tryb wgrywania (BOOT)` | Natychmiast wraca na poprzedni ekran (anuluje edycję) |
+| **`ZAKŁADKA e-CzasPL`** | Przewija checkboxy i skróty widoków *(lub wybiera `Tryb USB` w trakcie edycji)* | Natychmiast zaznacza/odznacza checkbox `[✓]`/`[ ]`, edytuje/zapisuje `Tryb USB` lub przechodzi do widoku | Wraca do **`MENU PROJEKTU`** |
 
 ---
 
@@ -184,17 +186,35 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
 > Układ `SI4732-A10` odbiera **Polskie Radio Jedynka 225 kHz AM** natywnie (bez żadnego patcha). Natomiast tryb **SSB (`224 kHz USB`)** wymagany do przeniesienia modulacji fazowej e-CzasPL na częstotliwość pośrednią `988,7 Hz` wymaga wgrania binarnego patcha SSB firmy Silicon Labs / Skyworks.
 > **To repozytorium celowo NIE zawiera żadnych zastrzeżonych plików binarnych patcha SSB.**
 
-Jeśli posiadasz własny lokalny plik patcha SSB (np. `patch_init.h` lub `.bin` ze swojego zestawu deweloperskiego `PU2CLR SI4735` / `ats-mini`), możesz go wgrać bezpośrednio do nieulotnej pamięci **NVS** swojego ATS-Mini V4 **w 100% lokalnie po stronie przeglądarki**:
+Patch wgrywasz z **własnego lokalnego pliku**, w 100% po stronie przeglądarki, w **3 krokach**:
 
-1. Podłącz **ATS-Mini V4** kablem USB-C i otwórz zakładkę **[📡 Monitor USB](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/#monitor)**.
-2. Kliknij **„Połącz przez USB”** (115200 baud).
-3. W podzakładce **„📻 ATS-Mini & Patch SSB”** rozwiń **„Opcjonalny patch SSB SI4732”**, kliknij **„Wgraj lokalny patch SSB (.h / .bin)”** i wskaż swój plik na dysku.
-4. Przeglądarka sprawdzi integralność (wielokrotność 8 bajtów, komendy `0x15`/`0x16`, suma `CRC-32`) i prześle go bezpośrednio przez USB-Serial (`PATCH BEGIN / DATA / END`) do partycji `nvs` (`ssb_patch`) w ESP32-S3.
-5. Po zapisaniu przełącz tryb na **`e-CzasPL`** (`RADIO ECZAS`) — radio automatycznie załaduje Twój patch z NVS przy każdym uruchomieniu! Usunięcie patcha: przycisk **„Usuń patch z NVS”** lub komenda `PATCH CLEAR`.
+1. **Zdobądź nieskompresowany plik** — oczekiwane nazwy: **`patch_init.h`** lub **`patch_full.h`** (nagłówek C z tablicą `ssb_patch_content[]`, zwykle **~8,7 KB** lub **~15,9 KB** danych) albo surowy, nieskompresowany `.bin` (bloki po 8 bajtów zaczynające się od `0x15` / `0x16`). **NIE** używaj `patch_ssb_compressed.h` (wersja skompresowana — firmware jej nie rozpakowuje). Jeśli masz już pobrane źródła SI4735 / ATS-Mini, plik zwykle znajdziesz w ich lokalnym folderze `patch/` lub `src/`. Projekty open source, w których można je odszukać: **[PU2CLR SI4735](https://github.com/pu2clr/SI4735)** (na GitHubie naciśnij `t`, wpisz `patch_init.h` i pobierz plik przyciskiem **Raw** — zapisanie samej strony HTML nie zadziała) oraz **[esp32-si4732/ats-mini](https://github.com/esp32-si4732/ats-mini)**. To repozytorium nie zawiera ani nie pobiera żadnych plików patcha.
+2. **Połącz ATS-Mini V4 i upuść plik** — w zakładce **[📡 Monitor USB](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/#monitor)** kliknij **„Połącz przez USB”** (radio w domyślnym trybie USB **`Monitor`**), a w podzakładce **„📻 ATS-Mini & Patch SSB”** przeciągnij plik na pole **„Przeciągnij tutaj patch_init.h / patch_full.h / .bin”** (albo kliknij je, by wybrać plik). Przeglądarka sprawdza plik i podpowiada po polsku typowe pomyłki: zapisana strona HTML z GitHuba („kliknij Raw”), wersja skompresowana / zły plik, pusty lub za duży plik. Poprawny patch (wielokrotność 8 bajtów, komendy `0x15`/`0x16`, `CRC-32`) trafia przez USB (`PATCH BEGIN / DATA / END`) do partycji `nvs` (`ssb_patch`).
+3. **Gotowe — Plug & Play `Czas (NMEA)`** — po poprawnej weryfikacji firmware odpowiada `PATCH ok saved_and_active`, ustawia tryb `e-CzasPL 225` (zapis w NVS) i — **jeśli radio było w trybie USB `Monitor`** — wysyła `USB MODE TIME (auto after patch; rebooting)`, po ok. 0,4 s restartuje USB i zgłasza się jako **„e-CzasPL 225kHz Czas NMEA”** (`303A:4002`). Web Monitor pokazuje zielony komunikat; Web Serial nie jest już potrzebny. Gdy radio było w innym trybie USB albo weryfikacja się nie powiodła, tryb USB się nie zmienia. Tryb możesz w każdej chwili przełączyć z powrotem (`Monitor`, `Radio`, `Radio+Czas`) w menu LCD (`Tryb USB`) lub komendą `USB MODE ...`.
+
+Usunięcie patcha: przycisk **„Usuń patch z NVS”** lub komenda `PATCH CLEAR` (w trybie `Monitor`).
 
 ---
 
-## 7. Komendy USB-Serial (115200 baud)
+## 6b. Tryby USB Plug & Play (TinyUSB, Linux + Windows bez sterowników)
+
+| Tryb na LCD | Komenda | VID:PID / nazwa urządzenia | Co widzi komputer |
+| --- | --- | --- | --- |
+| **`Monitor`** (domyślny) | `USB MODE MONITOR` | `303A:4001` „e-CzasPL 225kHz Monitor” | Port CDC-ACM: CLI, telemetria (`ATS`, `STS`, `FRM`, `NET`, `CFG`), patch SSB, Web Serial `AUD` — 100% zgodny z Web Monitorem |
+| **`Czas (NMEA)`** | `USB MODE TIME` | `303A:4002` „e-CzasPL 225kHz Czas NMEA” | Port CDC-ACM z czystym NMEA 0183: `$GPZDA` (tylko przy ważnej synchronizacji) + `$GPRMC` co 1 s, wysyłane na krawędzi sekundy; bez `ESP_LOG`/`STS`/`FRM`/`ATS` |
+| **`Radio (Audio)`** | `USB MODE RADIO` | `303A:4003` „e-CzasPL 225kHz Radio” | Mikrofon USB Audio Class 1.0: 16 kHz, 16 bit, mono (32 B/ms, `wMaxPacketSize` 34 B); **brak portu COM** |
+| **`Radio+Czas`** | `USB MODE RADIO_TIME` | `303A:4004` „e-CzasPL 225kHz Radio+Czas” | Urządzenie złożone z IAD: UAC1 (interfejsy 0+1) + CDC NMEA (2+3) jednym kablem |
+
+- **Audio:** w `Jedynka AM` / `LW` do UAC1 trafia czyste AM z `IO11` (z opcjonalnym DNR); w `e-CzasPL 225` (224 kHz USB) dodatkowo filtr **notch 988,7 Hz** (Q = 4) usuwa gwizd nośnej e-CzasPL, żeby dało się słuchać Jedynki — demodulator fazy zawsze dostaje surowe, niefiltrowane próbki. Upsampler ×2 (interpolacja liniowa) zamienia 8 kS/s na 16 kS/s; między DSP a przerwaniem USB pracuje bezalokacyjny bufor lock-free (2048 próbek).
+- **Komendy w trybach NMEA:** port `Czas` / `Radio+Czas` nadal przyjmuje `USB MODE MONITOR`, `USB STATUS`, `BOOTLOADER`, `STATUS` i inne — odpowiada wyłącznie na jawne komendy (linie bez `$`), więc `gpsd` / `chrony` / NMEATime2 nie widzą żadnego szumu.
+- **Linux:** `gpsd -n /dev/ttyACM0` + `refclock SHM 0 refid ECZ` w `chrony.conf`; zalecana reguła udev `ENV{ID_MM_DEVICE_IGNORE}="1"` dla `303a:4001|4002|4004`, żeby ModemManager nie sondował portu (gotowy fragment w [`README.md`](../README.md#-tryby-usb-plug--play-linux--windows)).
+- **Windows:** `Czas (NMEA)` → `COMx` (`usbser.sys`) dla Meinberg NTP (`server 127.127.20.x mode 0`) lub NMEATime2; `Radio` → *Ustawienia dźwięku → Wejście → e-CzasPL 225kHz Radio → Właściwości → Nasłuchuj → „Nasłuchuj tego urządzenia”*.
+- **Powrót do wgrywania:** `Tryb wgrywania (BOOT)` w `MENU PROJEKTU` (działa w każdym trybie, także `Radio` bez portu COM), komenda `BOOTLOADER`, „dotknięcie” portu prędkością 1200 baud (otwórz i zamknij — np. `stty -F /dev/ttyACM0 1200`), w trybie `Monitor` także sekwencja resetu esptool (DTR/RTS) z Web Flashera, a w ostateczności przycisk `BOOT` przy włączaniu zasilania. Przytrzymane pokrętło przy włączaniu zawsze przywraca `Monitor`.
+- **Uwaga sprzętowa (uczciwie):** enumeracja UAC1, urządzenia złożonego i przełączanie PHY USB nie były jeszcze testowane na fizycznym ATS-Mini V4 ani na prawdziwych komputerach z Windows / Linux — sprawdzone są wyłącznie testy hosta, kompilacja CI i symulator.
+
+---
+
+## 7. Komendy USB-Serial (port CDC-ACM; prędkość dowolna, np. 115200)
 
 Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 obsługuje:
 
@@ -212,6 +232,9 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
 | `CFG RESET` | Kasuje zapisane ustawienia z NVS (`ats_cfg`) i przywraca domyślne wartości |
 | `VIEW [CLOCK\|RADIO\|ANT\|ECZAS\|MENU]` | Przełączenie ekranu LCD (`Zegar Atomowy`, `PR Jedynka`, `Strojenie Anteny`, `Zakładka e-CzasPL`, `Menu Projektu`) |
 | `PATCH STATUS` / `PATCH CLEAR` | Sprawdzenie stanu lub usunięcie patcha SSB z NVS |
+| `USB MODE MONITOR\|TIME\|RADIO\|RADIO_TIME` | Zmiana trybu USB Plug & Play (zapis w NVS + restart USB z nowym PID) |
+| `USB STATUS` | `USB mode=... pid=0x400x vid=0x303A profile=... cdc=0\|1 uac=0\|1 product="..."` |
+| `BOOTLOADER` | Restart do bootloadera ROM USB (`303A:1001`) — wgrywanie w Web Flasherze |
 
 ---
 
