@@ -311,11 +311,33 @@ test('site defaults to ATS-Mini V4 manifest and keeps XIAO manifest intact', () 
   const html = fs.readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
   assert.ok(html.includes('manifest="./manifest-ats-mini.json"'));
 
-  // Simulator must be reachable above the fold: topbar + flash controls
-  const topbar = html.slice(html.indexOf('class="topbar-actions"'), html.indexOf('</header>'));
-  assert.match(topbar, /href="\.\/simulator\.html"[^>]*data-i18n="nav_simulator"/);
-  const flashCtl = html.slice(html.indexOf('class="flash-controls"'), html.indexOf('id="ats-wiring-preview"'));
+  // Simulator must be reachable above the fold: topbar nav + flash controls
+  const header = html.slice(html.indexOf('<header class="topbar">'), html.indexOf('</header>'));
+  assert.match(header, /href="\.\/simulator\.html"[^>]*data-i18n="nav_simulator"/);
+  assert.match(header, /data-nav-view="flash"/);
+  assert.match(header, /data-nav-view="monitor"/);
+  const flashCtlStart = html.indexOf('class="flash-controls"');
+  const flashCtl = html.slice(flashCtlStart, html.indexOf('class="steps-strip"', flashCtlStart));
+  assert.match(flashCtl, /<esp-web-install-button id="esp-install-btn"/);
   assert.match(flashCtl, /href="\.\/simulator\.html"[^>]*data-i18n="flash_simulator"/);
+  assert.match(flashCtl, /id="btn-dl-bin"/);
+
+  // Every element the app binds to must still exist exactly once
+  const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length, 'duplicate element IDs in index.html');
+  const appJs = fs.readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
+  const bound = new Set([...appJs.matchAll(/\$\('([a-z0-9-]+)'\)/g)].map((m) => m[1]));
+  const missing = [...bound].filter((id) => !ids.includes(id));
+  assert.deepEqual(missing, [], `app.js references missing IDs: ${missing.join(', ')}`);
+
+  // Details hidden by default: progressive disclosure keeps the flasher clean
+  for (const id of ['ats-wiring-preview', 'cli-details', 'xiao-hw-details']) {
+    assert.match(html, new RegExp(`<details id="${id}" class="disclosure[^"]*">`));
+  }
+  for (const tab of ['ats', 'audio', 'wifi', 'diag']) {
+    assert.ok(html.includes(`id="mon-panel-${tab}"`));
+    assert.ok(html.includes(`data-mon-tab="${tab}"`));
+  }
 
   const atsManifest = JSON.parse(fs.readFileSync(new URL('../site/manifest-ats-mini.json', import.meta.url), 'utf8'));
   assert.equal(atsManifest.builds[0].chipFamily, 'ESP32-S3');

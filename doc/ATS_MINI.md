@@ -186,9 +186,9 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
 
 Jeśli posiadasz własny lokalny plik patcha SSB (np. `patch_init.h` lub `.bin` ze swojego zestawu deweloperskiego `PU2CLR SI4735` / `ats-mini`), możesz go wgrać bezpośrednio do nieulotnej pamięci **NVS** swojego ATS-Mini V4 **w 100% lokalnie po stronie przeglądarki**:
 
-1. Podłącz **ATS-Mini V4** kablem USB-C i otwórz **[Web Monitor](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/)**.
-2. Kliknij **„Połącz przez USB (115200)”**.
-3. W karcie **„Sterowanie ATS-Mini V4, bateria i opcjonalny patch SSB (NVS)”** kliknij **„Wgraj lokalny patch SSB (.h / .bin)”** i wskaż swój plik na dysku.
+1. Podłącz **ATS-Mini V4** kablem USB-C i otwórz zakładkę **[📡 Monitor USB](https://cino893.github.io/TimeReceiver225kHz-ATS-Mini/#monitor)**.
+2. Kliknij **„Połącz przez USB”** (115200 baud).
+3. W podzakładce **„📻 ATS-Mini & Patch SSB”** rozwiń **„Opcjonalny patch SSB SI4732”**, kliknij **„Wgraj lokalny patch SSB (.h / .bin)”** i wskaż swój plik na dysku.
 4. Przeglądarka sprawdzi integralność (wielokrotność 8 bajtów, komendy `0x15`/`0x16`, suma `CRC-32`) i prześle go bezpośrednio przez USB-Serial (`PATCH BEGIN / DATA / END`) do partycji `nvs` (`ssb_patch`) w ESP32-S3.
 5. Po zapisaniu przełącz tryb na **`e-CzasPL`** (`RADIO ECZAS`) — radio automatycznie załaduje Twój patch z NVS przy każdym uruchomieniu! Usunięcie patcha: przycisk **„Usuń patch z NVS”** lub komenda `PATCH CLEAR`.
 

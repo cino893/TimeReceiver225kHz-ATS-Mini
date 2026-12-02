@@ -24,68 +24,70 @@ const BOARDS = {
 
 const I18N = {
   pl: {
-    brand_sub: 'Odbiornik czasu atomowego (Solec Kujawski) • ATS-Mini V4 (polecana) & XIAO ESP32-S3',
+    nav_flash: '⚡ Wgrywanie',
+    nav_monitor: '📡 Monitor USB',
+    nav_simulator: '🖥️ Symulator',
     nav_quickstart: 'Start w 10 min',
     nav_releases: 'Wydania',
-    nav_simulator: '🖥️ Symulator',
-    flash_eyebrow: 'Krok 1 • Bez instalacji narzędzi',
-    flash_title: 'Wgraj firmware na ATS-Mini V4 lub XIAO ESP32-S3 (1 klik)',
-    board_recommended: 'Polecana (główna)',
-    board_diy: 'Własna płytka DIY',
-    board_ats_desc: 'Gotowe kieszonkowe radio + 1 kabelek do Pin 19 (IO11) • ekran LCD 320×170, enkoder, bateria, Jedynka AM + e-CzasPL',
-    board_xiao_desc: 'Dedykowany odbiornik HEAD + MAIN (JLCPCB PCBA) • sprzętowy 1PPS, NMEA UART, 4 LED, wyjście audio J6',
-    flash_step1_ats: 'Podłącz <strong>ATS-Mini V4</strong> kablem USB-C (z transmisją danych) do komputera i włącz zasilanie.',
-    flash_step1_xiao: 'Podłącz <strong>Seeed Studio XIAO ESP32-S3</strong> kablem USB-C (z transmisją danych) do komputera.',
-    flash_step2: 'Kliknij <strong>„Wgraj firmware”</strong> i wybierz port <code>USB JTAG/serial debug unit</code>.',
-    flash_step3_ats: 'Po wgraniu zobaczysz zegar/radio na ekranie LCD <strong>ATS-Mini V4</strong> — możesz też kliknąć <strong>„Połącz przez USB”</strong> niżej, aby oglądać sygnał i opcjonalnie wgrać lokalny patch SSB.',
-    flash_step3_xiao: 'Po wgraniu przewiń niżej i kliknij <strong>„Połącz przez USB”</strong>, aby zobaczyć zegar i wskaźnik anteny na żywo.',
+    board_recommended: 'Polecana',
+    board_diy: 'DIY',
+    board_ats_desc: 'Gotowe radio + 1 kabelek',
+    board_xiao_desc: 'Własna płytka HEAD + MAIN',
+    flash_eyebrow: 'Bez instalacji • Chrome / Edge / Opera',
+    flash_title: 'Zegar atomowy e‑CzasPL w 1 klik',
+    hero_lead_ats: 'Zamień kieszonkowe radio ATS-Mini V4 w zegar synchronizowany sygnałem 225 kHz z Solca Kujawskiego — Jedynka AM działa od razu.',
+    hero_lead_xiao: 'Wgraj firmware na stacjonarny odbiornik XIAO ESP32-S3 z wyjściem 1PPS, NMEA i 4 diodami statusu.',
+    flash_step1_ats: 'Podłącz <strong>ATS-Mini V4</strong> przez USB-C',
+    flash_step1_xiao: 'Podłącz <strong>XIAO</strong> przez USB-C',
+    flash_step2: 'Wybierz port <code>USB JTAG/serial</code>',
+    flash_step3_ats: '<strong>Gotowe</strong> — zegar na ekranie LCD',
+    flash_step3_xiao: '<strong>Gotowe</strong> — otwórz Monitor USB',
     flash_btn: 'Wgraj firmware (1 klik)',
     flash_unsupported: 'Twoja przeglądarka nie obsługuje Web Serial (użyj Chrome, Edge, Opera lub Brave albo skryptu CLI poniżej).',
     flash_not_allowed: 'Wgrywanie przez przeglądarkę wymaga połączenia HTTPS (lub localhost).',
-    flash_dl_bin: 'Pobierz .bin (GitHub Releases)',
-    flash_ats_guide: 'Przewodnik modyfikacji ATS-Mini V4',
+    flash_dl_bin: '↓ Pobierz .bin',
+    flash_ats_guide: 'Przewodnik krok po kroku',
     flash_simulator: '🖥️ Symulator ekranu',
-    ats_prev_title: 'Modyfikacja sprzętowa ATS-Mini V4 (1 kabelek do Pin 19 = IO11 / ADC2_CH0)',
-    ats_prev_desc: 'Polskie Radio Jedynka 225 kHz AM działa od razu bez lutowania. Aby odbierać czas atomowy e-CzasPL w ESP32-S3, podłącz audio z gniazda 3,5 mm (Wariant A — duże pady) lub z <strong>SI4732 Pin 1 (LOUT)</strong> przez 1 kΩ (Wariant B — 1 kabelek) do <strong>Pin 19 = IO11</strong> (5. pad od lewej na dolnej krawędzi ESP32-S3-WROOM-1). Kliknij rysunek, aby otworzyć w pełnej rozdzielczości HD.',
+    show_ats_caption: 'Prawdziwy interfejs firmware — renderowany na żywo',
+    show_ats_f1: 'Ekran 320×170 PL',
+    show_ats_f2: 'Jedynka AM + e-CzasPL',
+    show_ats_f3: 'Auto-synchr. :57',
+    show_ats_sim: 'Otwórz symulator 320×170 →',
+    show_ats_wiring: 'Schemat lutowania',
+    show_xiao_caption: 'Stacjonarny odbiornik HEAD + MAIN (Rev 2.2)',
+    show_xiao_f1: '1PPS + NMEA UART',
+    show_xiao_f2: '4 diody LED',
+    show_xiao_docs: 'Montaż i pliki produkcyjne ↓',
+    ats_prev_title: 'Modyfikacja sprzętowa ATS-Mini V4 (1 kabelek do Pin 19 = IO11)',
+    disc_tag_15min: '~15 min',
+    ats_prev_desc: 'Polskie Radio Jedynka 225 kHz AM działa od razu bez lutowania. Aby odbierać czas atomowy e-CzasPL w ESP32-S3, podłącz audio z gniazda 3,5 mm (Wariant A — duże pady) lub z <strong>SI4732 Pin 1 (LOUT)</strong> przez 1 kΩ (Wariant B — 1 kabelek) do <strong>Pin 19 = IO11</strong> (5. pad od lewej na dolnej krawędzi ESP32-S3-WROOM-1). Kliknij rysunek, aby otworzyć go w pełnej rozdzielczości HD.',
     ats_open_hd: 'Otwórz schemat HD (PNG)',
-    sim_cta_eyebrow: 'Nowość • bez sprzętu',
-    sim_cta_title: '🖥️ Wypróbuj interaktywny symulator ekranu ATS-Mini V4',
-    sim_cta_desc: 'Kręć enkoderem myszką, klikaj menu i zakładkę e-CzasPL, testuj scenariusze (SYNCHR., Jedynka AM, okno xx:57, brak patcha SSB, Wi-Fi). Ekran 320×170 jest renderowany piksel w piksel tym samym kodem co firmware.',
-    sim_cta_btn: 'Otwórz symulator →',
     ats_open_pdf: 'Schemat KiCad 10 (PDF, 0/0 ERC)',
+    hw_diy_title: 'Montaż odbiornika XIAO ESP32-S3 (HEAD + MAIN, 4 kroki)',
+    step1_t: 'Cewka L1',
+    step1_d: 'Przylutuj 2 wyprowadzenia anteny ferrytowej (~1,5 mH z modułu DCF77) do padów <code>L1</code> na płytce <code>HEAD</code>. Trymer <code>CT1</code> nie jest wymagany (DNP).',
+    step2_t: 'Kabelek 3-pin HEAD↔MAIN',
+    step2_d: 'Połącz złącza <code>J1</code> ↔ <code>J2</code> kablem 3-żyłowym w ekranie (0,5–2 m: <code>+5V_HEAD</code>, sygnał, <code>GND</code>), aby odsunąć antenę od zakłóceń komputera.',
+    step3_t: 'XIAO ESP32-S3',
+    step3_d: 'Wlutuj 2 listwy żeńskie 1×7 w miejsce <code>U5</code> na płytce <code>MAIN</code> i wepnij moduł <strong>Seeed Studio XIAO ESP32-S3</strong> portem USB-C w stronę górnej krawędzi.',
+    step4_t: 'USB-C + 1 klik',
+    step4_d: 'Podłącz przewód USB-C, kliknij <strong>„Wgraj firmware (1 klik)”</strong> u góry strony i obróć pręt ferrytowy na najlepszy CNR.',
+    head_cap: 'Antena ferrytowa L1 + wtórnik JFET (9 SMD JLCPCB)',
+    main_cap: 'Odbiornik RF/IF 15,6 kHz + wyjście audio J6 + 4 LED + XIAO ESP32-S3 (50 SMD JLCPCB)',
+    dl_head_zip: 'Pakiet HEAD (JLCPCB PCBA)',
+    dl_main_zip: 'Pakiet MAIN (JLCPCB PCBA)',
+    hw_docs_link: 'Instrukcja JLCPCB i BOM',
+    cli_title: 'Instrukcja bootloadera (BOOT) i wgrywanie z terminala (CLI)',
+    cli_desc: 'Ten sam obraz <code>.bin</code> wgrasz jednym poleceniem z katalogu repozytorium:',
     fallback_title: 'Brak obsługi Web Serial w tej przeglądarce (np. Firefox / Safari)',
-    fallback_desc: 'Otwórz tę stronę w Chrome/Edge lub wgraj ten sam plik jednym poleceniem z terminala:',
-    flash_boot_tip_ats: 'Wskazówka (ATS-Mini V4): gdyby port nie reagował, przytrzymaj wciśnięte pokrętło enkodera (lub przycisk BOOT / GPIO0) przy włączaniu zasilania lub podłączaniu USB-C.',
-    flash_boot_tip_xiao: 'Wskazówka (XIAO): gdyby port nie reagował, przytrzymaj przycisk <strong>BOOT (B)</strong> na XIAO, wciśnij i puść <strong>RESET (R)</strong>, a następnie puść <strong>BOOT</strong>.',
-    mon_eyebrow: 'Krok 2 • Podgląd na żywo przez USB-C (115200 baud)',
-    mon_title: 'Monitor na żywo i zegar e-Czas 225 kHz',
-    mon_connect: 'Połącz przez USB (115200)',
-    ats_card_eyebrow: 'ATS-Mini V4 • SI4732-A10 (I2C) + Ekran 320×170 (ST7789/GC9307) + ADC2 IO11',
-    ats_card_title: 'Sterowanie ATS-Mini V4, bateria i opcjonalny patch SSB (NVS)',
-    ats_patch_none: 'Patch SSB: brak',
-    ats_patch_ok: 'Patch SSB: wgrany (NVS)',
-    ats_met_mode: 'Tryb / Częstotliwość',
-    ats_met_rf: 'SI4732 RSSI / SNR',
-    ats_met_bfo: 'BFO / Głośność / Głośnik',
-    ats_met_adc: 'Poziom audio na IO11 (Pin 19)',
-    ats_btn_am: 'Jedynka 225 kHz AM',
-    ats_btn_eczas: 'e-CzasPL 224 kHz USB',
-    ats_btn_lw: 'Fale długie (LW)',
-    ats_btn_spk: 'Głośnik',
-    ats_patch_title: 'Opcjonalny patch SSB SI4732 (wyłącznie z własnego pliku lokalnego)',
-    ats_patch_hint: 'Polskie Radio Jedynka 225 kHz AM działa bez patcha. Aby włączyć tryb 224 kHz USB SSB (dekoder e-CzasPL), wskaż swój lokalny plik <code>patch_init.h</code> lub <code>.bin</code> — zostanie wysłany bezpośrednio do pamięci NVS Twojego ATS-Mini V4 przez Web Serial (żaden plik zastrzeżony nie jest hostowany w tym repozytorium).',
-    ats_patch_upload: 'Wgraj lokalny patch SSB (.h / .bin)',
-    ats_patch_clear: 'Usuń patch z NVS',
-    hw_ats_link: 'Przewodnik ATS-Mini V4 (Polecana)',
-    hw_ats_badge: 'Ścieżka 1 (Polecana, główna) — ATS-Mini V4 + 1 kabelek',
-    hw_ats_time: '~15 minut • bez zamawiania PCB',
-    hw_ats_intro: 'Kup gotowe kieszonkowe radio <strong>ATS-Mini V4</strong> (ESP32-S3 + SI4732-A10 + kolorowy ekran LCD 320×170 + enkoder + akumulator). Wgraj firmware 1 kliknięciem u góry strony — <strong>Polskie Radio Jedynka 225 kHz AM</strong> działa od razu, a po dolutowaniu <strong>1 przewodu do Pin 19 (IO11)</strong> radio staje się pełnym zegarem atomowym <strong>e-CzasPL 225 kHz</strong>!',
-    hw_ats_guide_btn: 'Instrukcja krok po kroku (ATS-Mini V4)',
-    dl_ats_fw_bin: 'Pobierz firmware ATS-Mini V4 (.bin)',
-    hw_diy_eyebrow: 'Ścieżka 2 (DIY / Stacjonarna) • Płytki Rev 2.2 JLCPCB PCBA + Seeed Studio XIAO ESP32-S3',
-    hw_diy_title: 'Własny odbiornik z wyjściem 1PPS i NMEA (4 kroki montażu)',
+    fallback_desc: 'Otwórz stronę w Chrome/Edge lub wgraj firmware poleceniem CLI (rozwinięte poniżej).',
+    flash_boot_tip_ats: '<strong>BOOT (ATS-Mini V4):</strong> gdyby port nie reagował, przytrzymaj wciśnięte pokrętło enkodera (lub przycisk BOOT / GPIO0) przy włączaniu zasilania lub podłączaniu USB-C.',
+    flash_boot_tip_xiao: '<strong>BOOT (XIAO):</strong> gdyby port nie reagował, przytrzymaj przycisk <strong>BOOT (B)</strong> na XIAO, wciśnij i puść <strong>RESET (R)</strong>, a następnie puść <strong>BOOT</strong>.',
+    mon_title: 'Monitor na żywo',
+    mon_eyebrow: 'USB-C • 115200 baud • Web Serial',
+    mon_connect: 'Połącz przez USB',
     mon_disconnect: 'Rozłącz',
-    mon_demo: 'Tryb Demo (symulacja)',
+    mon_demo: 'Tryb Demo',
     mon_demo_stop: 'Zatrzymaj Demo',
     conn_disconnected: 'Rozłączono',
     conn_connected: 'Połączono (USB)',
@@ -94,58 +96,85 @@ const I18N = {
     clock_waiting: 'Oczekiwanie na sygnał 225 kHz…',
     clock_utc: 'UTC:',
     clock_age: 'Wiek ramki:',
-    leds_title: 'Diody statusowe (płytka MAIN)',
-    led_frm_desc: 'Ramka (D1)',
-    led_dcd_desc: 'Nośna (D2)',
-    led_fix_desc: 'Zegar OK (D3)',
-    led_pps_desc: 'Impuls 1 Hz (D4)',
-    sig_title: 'Jakość sygnału 225 kHz (strojenie pręta ferrytowego)',
-    sig_hint: 'Obracaj antenę ferrytową na biurku (prostopadle do kierunku na Solec Kujawski), aby uzyskać maksymalny CNR i jak najmniejszy szum fazy.',
+    prog_title: 'Minuta • ramka e-CzasPL co 3 s',
+    sig_title: 'Sygnał 225 kHz (CNR)',
+    sig_hint: 'Obracaj pręt ferrytowy prostopadle do kierunku na Solec Kujawski, aby uzyskać maksymalny CNR i najmniejszy szum fazy.',
     sig_none: 'Brak danych',
     sig_weak: 'Słaby — obróć antenę',
     sig_fair: 'Dostateczny',
     sig_good: 'Dobry',
     sig_great: 'Świetny',
     met_phase: 'Szum fazy RMS',
-    met_fif: 'Częstotliwość IF (cel 988,70 Hz)',
-    met_adc: 'Poziom ADC (RMS / zakres)',
-    met_last_frm: 'Ostatnia ramka (status / RS / D)',
-    prog_title: 'Postęp minuty i ramek e-CzasPL (0–59 s, ramka co 3 s)',
-    audio_eyebrow: 'Rev 2.2 • Jednoczesny odbiór Zegara 225 kHz + Polskiego Radia Jedynka AM',
-    audio_title: 'Polskie Radio Jedynka AM (225 kHz) — odsłuch i odszumianie',
-    audio_demo_start: 'Testuj odsłuch (Demo szumu 225 kHz)',
-    audio_demo_stop: 'Zatrzymaj test odsłuchu',
+    met_fif: 'IF (cel 988,70 Hz)',
+    met_adc: 'ADC RMS (min..max)',
+    met_last_frm: 'Ostatnia ramka',
+    tab_ats: '📻 ATS-Mini & Patch SSB',
+    tab_audio: '🎧 Audio & Odszumianie',
+    tab_wifi: '📶 Wi-Fi & Serwer NTP',
+    tab_diag: '🛠️ Diagnostyka (LED & Konsola)',
+    ats_card_title: 'Radio ATS-Mini V4 (SI4732)',
+    ats_card_eyebrow: 'SI4732-A10 (I2C) • LCD 320×170 (ST7789/GC9307) • ADC2 IO11',
+    ats_patch_none: 'Patch SSB: brak',
+    ats_patch_ok: 'Patch SSB: wgrany (NVS)',
+    ats_met_mode: 'Tryb / Częstotliwość',
+    ats_met_rf: 'SI4732 RSSI / SNR',
+    ats_met_bfo: 'BFO / Głośność / Głośnik',
+    ats_met_adc: 'Audio na IO11 (Pin 19)',
+    ats_btn_am: 'Jedynka 225 kHz AM',
+    ats_btn_eczas: 'e-CzasPL 224 kHz USB',
+    ats_btn_lw: 'Fale długie (LW)',
+    ats_btn_spk: 'Głośnik',
+    ats_patch_title: 'Opcjonalny patch SSB SI4732 (z własnego pliku lokalnego)',
+    ats_patch_hint: 'Polskie Radio Jedynka 225 kHz AM działa bez patcha. Aby włączyć tryb 224 kHz USB SSB (dekoder e-CzasPL), wskaż swój lokalny plik <code>patch_init.h</code> lub <code>.bin</code> — zostanie wysłany bezpośrednio do pamięci NVS Twojego ATS-Mini V4 przez Web Serial (żaden plik zastrzeżony nie jest hostowany w tym repozytorium).',
+    ats_patch_upload: 'Wgraj lokalny patch SSB (.h / .bin)',
+    ats_patch_clear: 'Usuń patch z NVS',
+    audio_title: 'Polskie Radio Jedynka AM — odsłuch i odszumianie',
+    audio_eyebrow: 'Zegar 225 kHz + Jedynka AM jednocześnie (Rev 2.2)',
+    audio_demo_start: '▶ Testuj odsłuch (Demo)',
+    audio_demo_stop: '■ Zatrzymaj test odsłuchu',
     rx_mode_label: 'Tryb odbioru (ESP32-S3)',
-    rx_ctrl_disconnected: 'Połącz przez USB-C, aby przełączać tryb odbioru i wyjścia audio na płytce XIAO ESP32-S3.',
-    rx_ctrl_connected: 'Sterowanie na żywo płytką XIAO ESP32-S3 przez komendy USB-Serial.',
+    rx_ctrl_disconnected: 'Połącz przez USB-C, aby przełączać tryb odbioru i wyjścia audio.',
+    rx_ctrl_connected: 'Sterowanie na żywo przez komendy USB-Serial.',
     mode_time: 'Zegar 225 kHz (wąskie IF)',
-    mode_radio: 'Zegar + Polskie Radio Jedynka AM (szerokie IF)',
-    sw_usb_label: 'Odsłuch na żywo przez USB (8 kHz G.711 µ-law → Web Audio)',
-    sw_usb_sub: 'Domyślnie WYŁ. Włączenie uruchamia strumień audio przez USB-C i przepuszcza go przez poniższe filtry Web Audio.',
-    sw_pin_label: 'Wyjście audio na pin D2 (GPIO3 / złącze J6 AUDIO_OUT)',
-    sw_pin_sub: 'Sprzętowy sygnał analogowy (312,5 kHz PWM + filtr RC R34/C31/C32) na płytce MAIN Rev 2.2.',
-    sw_esp_dnr_label: 'ESP32 Noise Blanker (DNR — tłumienie trzasków impulsowych)',
-    sw_esp_dnr_sub: 'Domyślnie WYŁ. Lekki filtr impulsowy w DSP ESP32-S3 na kanale AM 8 kHz (bez wpływu na kanał zegara).',
-    sw_dsp_label: 'Odszumianie DSP (DNR: filtr pasmowy mowy + Auto-Notch + redukcja szumu)',
-    sw_dsp_sub: 'Filtr 300–3100 Hz, automatyczne wycinanie brumu 100 Hz, gwizdu 989 Hz i pisku przetwornicy 4,2 kHz.',
-    sw_ai_label: 'Odszumianie AI mowy (eksperymentalne, po stronie przeglądarki — 0% obciążenia ESP32)',
-    sw_ai_sub: 'Widmowa bramka aktywności mowy i tłumienie szumu tła między sylabami w Web Audio API.',
-    audio_honest_note: '<strong>Rev 2.2 na żywo:</strong> Jednoczesny odbiór <strong>Polskiego Radia Program I (Jedynka, AM na 225 kHz)</strong> i <strong>zegara atomowego e-CzasPL (PM na 225 kHz)</strong> działa już na pojedynczym XIAO ESP32-S3! W trybie szerokopasmowym (LO = 215,05 kHz, IF = 9,95 kHz) DSP rozdziela kanał zegara (DDC → 988,7 Hz) oraz obwiednię AM 8 kHz (ortogonalną do modulacji fazy ±1 rad) na sprzętowe wyjście <code>J6 AUDIO_OUT (D2/GPIO3)</code> i opcjonalny strumień USB. Oba filtry Web Audio (DSP DNR i AI mowy) działają w 100% lokalnie w przeglądarce (domyślnie WYŁ, 0% obciążenia ESP32).',
-    wifi_eyebrow: 'Rdzeń 0 • Lokalny panel WWW, strumień /radio.wav i serwer NTP Stratum 1 (UDP:123)',
-    wifi_title: 'Serwer Wi-Fi, Web Radio i NTP (opcjonalny — domyślnie WYŁ)',
+    mode_radio: 'Zegar + Jedynka AM (szerokie IF)',
+    grp_device: 'Na urządzeniu (ESP32-S3)',
+    grp_browser: 'W przeglądarce (0% obciążenia ESP32)',
+    sw_usb_label: 'Odsłuch na żywo przez USB',
+    sw_usb_sub: '8 kHz G.711 µ-law → Web Audio. Domyślnie WYŁ.',
+    sw_pin_label: 'Wyjście audio J6 AUDIO_OUT (D2 / GPIO3)',
+    sw_pin_sub: 'Analogowe PWM 312,5 kHz + filtr RC na płytce MAIN Rev 2.2.',
+    sw_esp_dnr_label: 'ESP32 Noise Blanker (DNR)',
+    sw_esp_dnr_sub: 'Tłumi trzaski impulsowe na kanale AM 8 kHz. Domyślnie WYŁ.',
+    sw_dsp_label: 'Odszumianie DSP (DNR)',
+    sw_dsp_sub: 'Pasmo mowy 300–3100 Hz + Auto-Notch (100 Hz, 989 Hz, 4,2 kHz).',
+    sw_ai_label: 'Odszumianie AI mowy',
+    sw_ai_sub: 'Eksperymentalna widmowa bramka mowy w Web Audio API.',
+    details_tech: 'Szczegóły techniczne',
+    audio_honest_note: '<strong>Rev 2.2 na żywo:</strong> Jednoczesny odbiór <strong>Polskiego Radia Program I (Jedynka, AM na 225 kHz)</strong> i <strong>zegara atomowego e-CzasPL (PM na 225 kHz)</strong> działa na pojedynczym XIAO ESP32-S3. W trybie szerokopasmowym (LO = 215,05 kHz, IF = 9,95 kHz) DSP rozdziela kanał zegara (DDC → 988,7 Hz) oraz obwiednię AM 8 kHz (ortogonalną do modulacji fazy ±1 rad) na sprzętowe wyjście <code>J6 AUDIO_OUT (D2/GPIO3)</code> i opcjonalny strumień USB. Oba filtry Web Audio (DSP DNR i AI mowy) działają w 100% lokalnie w przeglądarce (domyślnie WYŁ, 0% obciążenia ESP32).',
+    wifi_title: 'Serwer Wi-Fi, Web Radio i NTP',
+    wifi_eyebrow: 'Opcjonalny • domyślnie WYŁ • HTTP + /radio.wav + NTP UDP:123',
     wifi_st_off: 'WYŁ',
     wifi_st_ap: 'AP',
     wifi_st_connecting: 'Łączenie…',
     wifi_st_connected: 'Połączono',
-    wifi_sw_label: 'Włącz serwer Wi-Fi (HTTP + /radio.wav + NTP UDP:123)',
-    wifi_sw_sub: 'Domyślnie WYŁ przy starcie dla ciszy RF na 225 kHz. Gdy brak zapisanej sieci, odbiornik uruchamia własny punkt dostępowy (ATS-Mini V4: <code>eczas-ats-mini-serwer</code>, XIAO: <code>eCzas-225kHz</code>).',
+    wifi_sw_label: 'Włącz serwer Wi-Fi',
+    wifi_sw_sub: 'Domyślnie WYŁ (cisza RF na 225 kHz). Bez zapisanej sieci startuje własny AP: <code>eczas-ats-mini-serwer</code> (XIAO: <code>eCzas-225kHz</code>).',
+    wifi_sync_info: '⏱️ ATS-Mini V4 co godzinę o <strong>xx:57</strong> wstrzymuje Wi-Fi i nasłuchuje e-CzasPL, a po zweryfikowanej ramce (CRC OK, najpóźniej o xx:00) wznawia HTTP i NTP.',
+    wifi_creds_title: 'Zapisz własną sieć Wi-Fi (SSID i hasło)',
     wifi_ssid_label: 'Nazwa sieci Wi-Fi (SSID)',
-    wifi_pass_label: 'Hasło Wi-Fi (puste = sieć otwarta)',
+    wifi_pass_label: 'Hasło (puste = sieć otwarta)',
     wifi_save_btn: 'Zapisz sieć i połącz',
     wifi_link_dash: 'Panel WWW (zegar i status)',
     wifi_link_radio: 'Strumień audio (telefon / VLC)',
     wifi_link_ntp: 'Serwer czasu NTP Stratum 1',
-    wifi_honest_note: '<strong>Cisza RF przede wszystkim:</strong> Moduł Wi-Fi jest <strong>domyślnie WYŁĄCZONY przy każdym starcie</strong>, a po włączeniu pracuje z obniżoną mocą nadajnika <strong>11 dBm</strong> na rdzeniu Core 0 (bez konfliktu z <code>ADC1_CH0 / GPIO1</code>). Dla najwyższego CNR na falach długich 225 kHz trzymaj płytkę antenową <code>HEAD</code> w odległości <strong>1–2 m</strong> od płytki <code>MAIN</code> z XIAO ESP32-S3.',
+    wifi_honest_note: '<strong>Cisza RF przede wszystkim:</strong> Wi-Fi jest <strong>domyślnie WYŁĄCZONE przy każdym starcie</strong>, a po włączeniu pracuje z obniżoną mocą <strong>11 dBm</strong> na rdzeniu Core 0 (bez konfliktu z <code>ADC1_CH0 / GPIO1</code>). Dla najwyższego CNR na falach długich 225 kHz trzymaj płytkę antenową <code>HEAD</code> w odległości <strong>1–2 m</strong> od płytki <code>MAIN</code> z XIAO ESP32-S3.',
+    leds_title: 'Diody statusowe',
+    leds_sub: 'D1–D4 płytki MAIN (odwzorowane z telemetrii)',
+    led_frm_desc: 'Ramka (D1)',
+    led_dcd_desc: 'Nośna (D2)',
+    led_fix_desc: 'Zegar OK (D3)',
+    led_pps_desc: 'Impuls 1 Hz (D4)',
+    cmd_send: 'Wyślij',
     state_off: 'WYŁ',
     state_on: 'WŁ',
     chain_bypass: 'Tor: Surowy (bypass)',
@@ -159,66 +188,104 @@ const I18N = {
     log_copy: 'Kopiuj',
     log_copied: 'Skopiowano!',
     log_clear: 'Wyczyść',
-    hw_eyebrow: 'Sprzęt • 2 drogi: gotowe ATS-Mini V4 (polecana) lub własna płytka DIY Rev 2.2',
-    hw_title: 'Jak zbudować odbiornik — wybierz swoją ścieżkę',
-    hw_docs_link: 'Pełna instrukcja JLCPCB i BOM',
-    step1_t: 'Cewka L1',
-    step1_d: 'Przylutuj 2 wyprowadzenia anteny ferrytowej (~1,5 mH z modułu DCF77) do padów <code>L1</code> na płytce <code>HEAD</code>. Trymer <code>CT1</code> nie jest wymagany (DNP).',
-    step2_t: 'Kabelek 3-pin HEAD↔MAIN',
-    step2_d: 'Połącz złącza <code>J1</code> ↔ <code>J2</code> kablem 3-żyłowym w ekranie (0,5–2 m: <code>+5V_HEAD</code>, sygnał, <code>GND</code>), aby odsunąć antenę od zakłóceń komputera.',
-    step3_t: 'XIAO ESP32-S3',
-    step3_d: 'Wlutuj 2 listwy żeńskie 1×7 w miejsce <code>U5</code> na płytce <code>MAIN</code> i wepnij moduł <strong>Seeed Studio XIAO ESP32-S3</strong> portem USB-C w stronę górnej krawędzi.',
-    step4_t: 'USB-C + 1 klik',
-    step4_d: 'Podłącz przewód USB-C do komputera, kliknij <strong>„Wgraj firmware (1 klik)”</strong> u góry strony i obróć pręt ferrytowy na najlepszy CNR.',
-    head_cap: 'Antena ferrytowa L1 + wtórnik JFET (9 SMD JLCPCB)',
-    main_cap: 'Odbiornik RF/IF 15,6 kHz + wyjście audio J6 + 4 LED + XIAO ESP32-S3 (50 SMD JLCPCB)',
-    dl_head_zip: 'Pobierz pakiet HEAD (JLCPCB PCBA)',
-    dl_main_zip: 'Pobierz pakiet MAIN (JLCPCB PCBA)',
-    dl_fw_bin: 'Pobierz firmware (.bin)',
+    hw_ats_link: 'Przewodnik ATS-Mini V4',
+    footer_hw: 'Sprzęt DIY (XIAO)',
     footer_left: 'Odbiornik czasu e-CzasPL 225 kHz (PCSK-225, GUM / Solec Kujawski) • Open Source',
     tz_winter: 'CET (zimowy UTC+1)',
     tz_summer: 'CEST (letni UTC+2)',
     clip_warn: 'PRZESTEROWANIE!',
   },
   en: {
-    brand_sub: 'Atomic Time Receiver (225 kHz Solec Kujawski) • ATS-Mini V4 (recommended) & XIAO ESP32-S3',
+    nav_flash: '⚡ Flash',
+    nav_monitor: '📡 USB Monitor',
+    nav_simulator: '🖥️ Simulator',
     nav_quickstart: '10-Min Start',
     nav_releases: 'Releases',
-    nav_simulator: '🖥️ Simulator',
-    flash_eyebrow: 'Step 1 • Zero-install browser flashing',
-    flash_title: 'Flash ATS-Mini V4 or XIAO ESP32-S3 firmware (1 click)',
-    board_recommended: 'Recommended (primary)',
-    board_diy: 'Custom DIY PCB',
-    board_ats_desc: 'Off-the-shelf pocket SDR + 1 wire to Pin 19 (IO11) • 320×170 LCD, rotary encoder, battery, Jedynka AM + e-CzasPL',
-    board_xiao_desc: 'Custom HEAD + MAIN boards (JLCPCB PCBA) • hardware 1PPS, NMEA UART, 4 LEDs, J6 analog audio out',
-    flash_step1_ats: 'Connect <strong>ATS-Mini V4</strong> via a data-capable USB-C cable and turn the power switch ON.',
-    flash_step1_xiao: 'Connect <strong>Seeed Studio XIAO ESP32-S3</strong> via a data-capable USB-C cable.',
-    flash_step2: 'Click <strong>“Flash firmware”</strong> and select <code>USB JTAG/serial debug unit</code>.',
-    flash_step3_ats: 'After flashing, the atomic clock/radio starts on the <strong>ATS-Mini V4</strong> LCD — click <strong>“Connect USB”</strong> below to inspect live telemetry or upload your own local SSB patch.',
-    flash_step3_xiao: 'After flashing, click <strong>“Connect USB”</strong> below to watch the live atomic clock and signal meter.',
+    board_recommended: 'Recommended',
+    board_diy: 'DIY',
+    board_ats_desc: 'Off-the-shelf radio + 1 wire',
+    board_xiao_desc: 'Custom HEAD + MAIN boards',
+    flash_eyebrow: 'Zero install • Chrome / Edge / Opera',
+    flash_title: 'e‑CzasPL atomic clock in 1 click',
+    hero_lead_ats: 'Turn the ATS-Mini V4 pocket radio into a clock disciplined by the 225 kHz signal from Solec Kujawski — Jedynka AM works out of the box.',
+    hero_lead_xiao: 'Flash the stationary XIAO ESP32-S3 receiver with 1PPS, NMEA output and 4 status LEDs.',
+    flash_step1_ats: 'Plug in <strong>ATS-Mini V4</strong> via USB-C',
+    flash_step1_xiao: 'Plug in <strong>XIAO</strong> via USB-C',
+    flash_step2: 'Pick the <code>USB JTAG/serial</code> port',
+    flash_step3_ats: '<strong>Done</strong> — clock on the LCD',
+    flash_step3_xiao: '<strong>Done</strong> — open USB Monitor',
     flash_btn: 'Flash firmware (1 click)',
     flash_unsupported: 'Your browser does not support Web Serial (use Chrome, Edge, Opera, or Brave, or the CLI scripts below).',
     flash_not_allowed: 'Browser flashing requires HTTPS (or localhost).',
-    flash_dl_bin: 'Download .bin (GitHub Releases)',
-    flash_ats_guide: 'ATS-Mini V4 Mod Guide',
+    flash_dl_bin: '↓ Download .bin',
+    flash_ats_guide: 'Step-by-step guide',
     flash_simulator: '🖥️ LCD Simulator',
-    ats_prev_title: 'ATS-Mini V4 Hardware Mod (1 wire to Pin 19 = IO11 / ADC2_CH0)',
+    show_ats_caption: 'The real firmware UI — rendered live',
+    show_ats_f1: '320×170 Polish LCD',
+    show_ats_f2: 'Jedynka AM + e-CzasPL',
+    show_ats_f3: 'Auto-sync :57',
+    show_ats_sim: 'Open 320×170 simulator →',
+    show_ats_wiring: 'Wiring diagram',
+    show_xiao_caption: 'Stationary HEAD + MAIN receiver (Rev 2.2)',
+    show_xiao_f1: '1PPS + NMEA UART',
+    show_xiao_f2: '4 status LEDs',
+    show_xiao_docs: 'Assembly & production files ↓',
+    ats_prev_title: 'ATS-Mini V4 hardware mod (1 wire to Pin 19 = IO11)',
+    disc_tag_15min: '~15 min',
     ats_prev_desc: 'Polskie Radio Jedynka 225 kHz AM works out-of-the-box without soldering. To decode e-CzasPL atomic time inside ESP32-S3, wire audio from the 3.5 mm jack (Variant A — large pads) or <strong>SI4732 Pin 1 (LOUT)</strong> via 1 kΩ (Variant B — 1 wire) to <strong>Pin 19 = IO11</strong> (5th bottom-edge pad from the left on ESP32-S3-WROOM-1). Click the diagram for full HD.',
-    ats_open_hd: 'Open HD Diagram (PNG)',
-    sim_cta_eyebrow: 'New • no hardware needed',
-    sim_cta_title: '🖥️ Try the interactive ATS-Mini V4 screen simulator',
-    sim_cta_desc: 'Turn the encoder with your mouse, browse the menu and the e-CzasPL tab, try scenarios (SYNCHR., Jedynka AM, xx:57 window, no SSB patch, Wi-Fi). The 320×170 screen is rendered pixel-exact by the same code as the firmware.',
-    sim_cta_btn: 'Open simulator →',
-    ats_open_pdf: 'KiCad 10 Schematic (PDF, 0/0 ERC)',
+    ats_open_hd: 'Open HD diagram (PNG)',
+    ats_open_pdf: 'KiCad 10 schematic (PDF, 0/0 ERC)',
+    hw_diy_title: 'Assemble the XIAO ESP32-S3 receiver (HEAD + MAIN, 4 steps)',
+    step1_t: 'L1 Ferrite Coil',
+    step1_d: 'Solder the 2 leads of the ~1.5 mH ferrite rod coil (e.g. from a DCF77 module) to <code>L1</code> on <code>HEAD</code>. Trimmer <code>CT1</code> is optional (DNP).',
+    step2_t: '3-pin HEAD↔MAIN Cable',
+    step2_d: 'Connect <code>J1</code> ↔ <code>J2</code> with a shielded 3-wire cable (0.5–2 m: <code>+5V_HEAD</code>, signal, <code>GND</code>) to keep the antenna away from PC noise.',
+    step3_t: 'XIAO ESP32-S3',
+    step3_d: 'Solder two 1×7 female headers into <code>U5</code> on <code>MAIN</code> and plug in <strong>Seeed Studio XIAO ESP32-S3</strong> with USB-C facing the top edge.',
+    step4_t: 'USB-C + 1 click',
+    step4_d: 'Plug in USB-C, click <strong>“Flash firmware (1 click)”</strong> at the top, and rotate the ferrite rod for peak CNR.',
+    head_cap: 'L1 ferrite tank + JFET follower (9 JLCPCB SMDs)',
+    main_cap: '15.6 kHz RF/IF frontend + J6 audio out + 4 LEDs + XIAO ESP32-S3 (50 JLCPCB SMDs)',
+    dl_head_zip: 'HEAD bundle (JLCPCB PCBA)',
+    dl_main_zip: 'MAIN bundle (JLCPCB PCBA)',
+    hw_docs_link: 'JLCPCB guide & BOM',
+    cli_title: 'Bootloader (BOOT) tips & flashing from the terminal (CLI)',
+    cli_desc: 'Flash the exact same <code>.bin</code> image with one command from the repository root:',
     fallback_title: 'Web Serial is unavailable in this browser (e.g. Firefox / Safari)',
-    fallback_desc: 'Open this page in Chrome/Edge, or flash the exact same merged image with one CLI command:',
-    flash_boot_tip_ats: 'Tip (ATS-Mini V4): if the port does not respond, hold the rotary encoder push-button (or BOOT / GPIO0) while powering on or plugging in USB-C.',
-    flash_boot_tip_xiao: 'Tip (XIAO): if the port does not respond, hold <strong>BOOT (B)</strong> on XIAO, press & release <strong>RESET (R)</strong>, then release <strong>BOOT</strong>.',
-    mon_eyebrow: 'Step 2 • Live USB-C diagnostics (115200 baud)',
-    mon_title: 'Live Web Serial Monitor & e-Czas 225 kHz Clock',
-    mon_connect: 'Connect USB (115200)',
-    ats_card_eyebrow: 'ATS-Mini V4 • SI4732-A10 (I2C) + 320×170 LCD (ST7789/GC9307) + ADC2 IO11',
-    ats_card_title: 'ATS-Mini V4 Radio Controls, Battery & Optional SSB Patch (NVS)',
+    fallback_desc: 'Open this page in Chrome/Edge, or flash with the CLI command (expanded below).',
+    flash_boot_tip_ats: '<strong>BOOT (ATS-Mini V4):</strong> if the port does not respond, hold the rotary encoder push-button (or BOOT / GPIO0) while powering on or plugging in USB-C.',
+    flash_boot_tip_xiao: '<strong>BOOT (XIAO):</strong> if the port does not respond, hold <strong>BOOT (B)</strong> on XIAO, press & release <strong>RESET (R)</strong>, then release <strong>BOOT</strong>.',
+    mon_title: 'Live Monitor',
+    mon_eyebrow: 'USB-C • 115200 baud • Web Serial',
+    mon_connect: 'Connect USB',
+    mon_disconnect: 'Disconnect',
+    mon_demo: 'Demo Mode',
+    mon_demo_stop: 'Stop Demo',
+    conn_disconnected: 'Disconnected',
+    conn_connected: 'Connected (USB)',
+    conn_demo: 'Demo Mode',
+    clock_local_label: 'Local time (Poland)',
+    clock_waiting: 'Waiting for 225 kHz signal…',
+    clock_utc: 'UTC:',
+    clock_age: 'Frame age:',
+    prog_title: 'Minute • e-CzasPL frame every 3 s',
+    sig_title: '225 kHz Signal (CNR)',
+    sig_hint: 'Rotate the ferrite rod perpendicular to Solec Kujawski to maximize CNR and minimize phase noise.',
+    sig_none: 'No data',
+    sig_weak: 'Weak — rotate antenna',
+    sig_fair: 'Fair',
+    sig_good: 'Good',
+    sig_great: 'Excellent',
+    met_phase: 'Phase RMS noise',
+    met_fif: 'IF (target 988.70 Hz)',
+    met_adc: 'ADC RMS (min..max)',
+    met_last_frm: 'Last frame',
+    tab_ats: '📻 ATS-Mini & SSB Patch',
+    tab_audio: '🎧 Audio & Denoising',
+    tab_wifi: '📶 Wi-Fi & NTP Server',
+    tab_diag: '🛠️ Diagnostics (LEDs & Console)',
+    ats_card_title: 'ATS-Mini V4 Radio (SI4732)',
+    ats_card_eyebrow: 'SI4732-A10 (I2C) • 320×170 LCD (ST7789/GC9307) • ADC2 IO11',
     ats_patch_none: 'SSB Patch: none',
     ats_patch_ok: 'SSB Patch: loaded (NVS)',
     ats_met_mode: 'Mode / Frequency',
@@ -229,80 +296,57 @@ const I18N = {
     ats_btn_eczas: 'e-CzasPL 224 kHz USB',
     ats_btn_lw: 'Long Wave (LW)',
     ats_btn_spk: 'Speaker',
-    ats_patch_title: 'Optional SI4732 SSB Patch (from your own local file only)',
+    ats_patch_title: 'Optional SI4732 SSB patch (from your own local file)',
     ats_patch_hint: 'Polskie Radio Jedynka 225 kHz AM works without any patch. To enable 224 kHz USB SSB (e-CzasPL decoder), select your own local <code>patch_init.h</code> or <code>.bin</code> file — it streams directly to your ATS-Mini V4 NVS over Web Serial (zero proprietary binaries hosted in this repo).',
     ats_patch_upload: 'Upload local SSB patch (.h / .bin)',
     ats_patch_clear: 'Clear patch from NVS',
-    hw_ats_link: 'ATS-Mini V4 Guide (Recommended)',
-    hw_ats_badge: 'Path 1 (Recommended, primary) — ATS-Mini V4 + 1 wire',
-    hw_ats_time: '~15 minutes • no PCB ordering',
-    hw_ats_intro: 'Start with an off-the-shelf <strong>ATS-Mini V4</strong> pocket SDR (ESP32-S3 + SI4732-A10 + 320×170 color LCD + rotary encoder + battery). Flash in 1 click above — <strong>Polskie Radio Jedynka 225 kHz AM</strong> works immediately, and soldering <strong>1 wire to Pin 19 (IO11)</strong> turns it into a standalone <strong>e-CzasPL 225 kHz</strong> atomic clock!',
-    hw_ats_guide_btn: 'Step-by-step ATS-Mini V4 Guide',
-    dl_ats_fw_bin: 'Download ATS-Mini V4 firmware (.bin)',
-    hw_diy_eyebrow: 'Path 2 (DIY / Stationary) • Rev 2.2 JLCPCB PCBA + Seeed Studio XIAO ESP32-S3',
-    hw_diy_title: 'Custom receiver with 1PPS & NMEA outputs (4-step assembly)',
-    mon_disconnect: 'Disconnect',
-    mon_demo: 'Demo Mode (simulation)',
-    mon_demo_stop: 'Stop Demo',
-    conn_disconnected: 'Disconnected',
-    conn_connected: 'Connected (USB)',
-    conn_demo: 'Demo Mode',
-    clock_local_label: 'Local time (Poland)',
-    clock_waiting: 'Waiting for 225 kHz signal…',
-    clock_utc: 'UTC:',
-    clock_age: 'Frame age:',
-    leds_title: 'Status LEDs (MAIN board)',
-    led_frm_desc: 'Frame (D1)',
-    led_dcd_desc: 'Carrier (D2)',
-    led_fix_desc: 'Time Lock (D3)',
-    led_pps_desc: '1 Hz Pulse (D4)',
-    sig_title: '225 kHz Signal Quality (ferrite rod alignment)',
-    sig_hint: 'Rotate the ferrite rod on your desk (perpendicular to Solec Kujawski) to maximize CNR and minimize phase noise.',
-    sig_none: 'No data',
-    sig_weak: 'Weak — rotate antenna',
-    sig_fair: 'Fair',
-    sig_good: 'Good',
-    sig_great: 'Excellent',
-    met_phase: 'Phase RMS noise',
-    met_fif: 'IF frequency (target 988.70 Hz)',
-    met_adc: 'ADC level (RMS / min..max)',
-    met_last_frm: 'Last frame (status / RS / D)',
-    prog_title: 'Minute & e-CzasPL frame progress (0–59 s, 1 frame every 3 s)',
-    audio_eyebrow: 'Rev 2.2 • Simultaneous 225 kHz Atomic Clock + Polskie Radio Jedynka AM',
-    audio_title: 'Polskie Radio Jedynka AM (225 kHz) — Live Audio & Denoising',
-    audio_demo_start: 'Test audio (225 kHz noise demo)',
-    audio_demo_stop: 'Stop audio test',
+    audio_title: 'Polskie Radio Jedynka AM — Live Audio & Denoising',
+    audio_eyebrow: '225 kHz clock + Jedynka AM simultaneously (Rev 2.2)',
+    audio_demo_start: '▶ Test audio (Demo)',
+    audio_demo_stop: '■ Stop audio test',
     rx_mode_label: 'Receiver mode (ESP32-S3)',
-    rx_ctrl_disconnected: 'Connect over USB-C to switch receiver mode and audio outputs on XIAO ESP32-S3.',
-    rx_ctrl_connected: 'Live control of XIAO ESP32-S3 via USB-Serial commands.',
+    rx_ctrl_disconnected: 'Connect over USB-C to switch receiver mode and audio outputs.',
+    rx_ctrl_connected: 'Live control via USB-Serial commands.',
     mode_time: '225 kHz Clock (narrow IF)',
-    mode_radio: 'Clock + Polskie Radio Jedynka AM (wide IF)',
-    sw_usb_label: 'Live USB Audio stream (8 kHz G.711 µ-law → Web Audio)',
-    sw_usb_sub: 'OFF by default. Streams live 8 kHz AM audio over USB-C through the browser Web Audio filters below.',
-    sw_pin_label: 'Hardware audio output on D2 (GPIO3 / J6 AUDIO_OUT)',
-    sw_pin_sub: 'Analog audio output (312.5 kHz PWM + R34/C31/C32 RC filter) on MAIN Rev 2.2.',
-    sw_esp_dnr_label: 'ESP32 Noise Blanker (DNR — impulse crackle suppressor)',
-    sw_esp_dnr_sub: 'OFF by default. Lightweight impulse clamp on the 8 kHz AM channel inside ESP32-S3 DSP.',
-    sw_dsp_label: 'DSP Denoising (DNR: speech bandpass + Auto-Notch + noise reduction)',
-    sw_dsp_sub: '300–3100 Hz speech bandpass plus auto-notch for 100 Hz hum, 989 Hz IF whistle, and 4.2 kHz PSU whine.',
-    sw_ai_label: 'AI Speech Denoising (experimental, browser-side — 0% ESP32 load)',
-    sw_ai_sub: 'Spectral voice-activity gate attenuating inter-syllable hiss in Web Audio API.',
-    audio_honest_note: '<strong>Live in Rev 2.2:</strong> Simultaneous reception of <strong>Polskie Radio Program I (Jedynka, AM on 225 kHz)</strong> and the <strong>e-CzasPL atomic clock (PM on 225 kHz)</strong> now runs on a single XIAO ESP32-S3! In wideband mode (LO = 215.05 kHz, IF = 9.95 kHz), the DSP separates the clock channel (DDC → 988.7 Hz) and the 8 kHz AM envelope (orthogonal to ±1 rad PM) to both hardware <code>J6 AUDIO_OUT (D2/GPIO3)</code> and opt-in USB audio. Both browser Web Audio filters (DSP DNR & AI speech) remain OFF by default with 0% ESP32 CPU load.',
-    wifi_eyebrow: 'Core 0 • Local Web Dashboard, /radio.wav Stream & Stratum-1 NTP Server (UDP:123)',
-    wifi_title: 'Wi-Fi, Web Radio & NTP Server (opt-in — OFF by default)',
+    mode_radio: 'Clock + Jedynka AM (wide IF)',
+    grp_device: 'On the device (ESP32-S3)',
+    grp_browser: 'In the browser (0% ESP32 load)',
+    sw_usb_label: 'Live USB audio',
+    sw_usb_sub: '8 kHz G.711 µ-law → Web Audio. OFF by default.',
+    sw_pin_label: 'J6 AUDIO_OUT (D2 / GPIO3)',
+    sw_pin_sub: 'Analog 312.5 kHz PWM + RC filter on MAIN Rev 2.2.',
+    sw_esp_dnr_label: 'ESP32 Noise Blanker (DNR)',
+    sw_esp_dnr_sub: 'Suppresses impulse crackle on the 8 kHz AM channel. OFF by default.',
+    sw_dsp_label: 'DSP Denoising (DNR)',
+    sw_dsp_sub: '300–3100 Hz speech band + Auto-Notch (100 Hz, 989 Hz, 4.2 kHz).',
+    sw_ai_label: 'AI Speech Denoising',
+    sw_ai_sub: 'Experimental spectral voice gate in Web Audio API.',
+    details_tech: 'Technical details',
+    audio_honest_note: '<strong>Live in Rev 2.2:</strong> Simultaneous reception of <strong>Polskie Radio Program I (Jedynka, AM on 225 kHz)</strong> and the <strong>e-CzasPL atomic clock (PM on 225 kHz)</strong> runs on a single XIAO ESP32-S3. In wideband mode (LO = 215.05 kHz, IF = 9.95 kHz), the DSP separates the clock channel (DDC → 988.7 Hz) and the 8 kHz AM envelope (orthogonal to ±1 rad PM) to both hardware <code>J6 AUDIO_OUT (D2/GPIO3)</code> and opt-in USB audio. Both browser Web Audio filters (DSP DNR & AI speech) remain OFF by default with 0% ESP32 CPU load.',
+    wifi_title: 'Wi-Fi, Web Radio & NTP Server',
+    wifi_eyebrow: 'Opt-in • OFF by default • HTTP + /radio.wav + NTP UDP:123',
     wifi_st_off: 'OFF',
     wifi_st_ap: 'AP',
     wifi_st_connecting: 'Connecting…',
     wifi_st_connected: 'Connected',
-    wifi_sw_label: 'Enable Wi-Fi server (HTTP + /radio.wav + NTP UDP:123)',
-    wifi_sw_sub: 'OFF by default at boot for maximum 225 kHz RF silence. If no SSID is saved, the receiver starts its own SoftAP (ATS-Mini V4: <code>eczas-ats-mini-serwer</code>, XIAO: <code>eCzas-225kHz</code>).',
-    wifi_ssid_label: 'Wi-Fi Network Name (SSID)',
-    wifi_pass_label: 'Wi-Fi Password (blank = open network)',
+    wifi_sw_label: 'Enable Wi-Fi server',
+    wifi_sw_sub: 'OFF by default (225 kHz RF silence). Without a saved network it starts its own AP: <code>eczas-ats-mini-serwer</code> (XIAO: <code>eCzas-225kHz</code>).',
+    wifi_sync_info: '⏱️ Every hour at <strong>xx:57</strong> the ATS-Mini V4 pauses Wi-Fi to listen for e-CzasPL, then resumes HTTP and NTP after a verified frame (CRC OK, at the latest by xx:00).',
+    wifi_creds_title: 'Save your own Wi-Fi network (SSID & password)',
+    wifi_ssid_label: 'Wi-Fi network name (SSID)',
+    wifi_pass_label: 'Password (blank = open network)',
     wifi_save_btn: 'Save network & connect',
     wifi_link_dash: 'Web Dashboard (clock & status)',
     wifi_link_radio: 'Audio stream (phone / VLC)',
     wifi_link_ntp: 'Stratum-1 NTP Time Server',
     wifi_honest_note: '<strong>RF silence first:</strong> Wi-Fi is <strong>OFF by default on every boot</strong>, and runs at reduced <strong>11 dBm</strong> TX power on Core 0 when enabled (zero conflict with <code>ADC1_CH0 / GPIO1</code>). For best 225 kHz long-wave CNR, keep the <code>HEAD</code> ferrite antenna <strong>1–2 m</strong> away from the <code>MAIN</code> board.',
+    leds_title: 'Status LEDs',
+    leds_sub: 'MAIN board D1–D4 (mirrored from telemetry)',
+    led_frm_desc: 'Frame (D1)',
+    led_dcd_desc: 'Carrier (D2)',
+    led_fix_desc: 'Time Lock (D3)',
+    led_pps_desc: '1 Hz Pulse (D4)',
+    cmd_send: 'Send',
     state_off: 'OFF',
     state_on: 'ON',
     chain_bypass: 'Chain: Raw (bypass)',
@@ -316,22 +360,8 @@ const I18N = {
     log_copy: 'Copy',
     log_copied: 'Copied!',
     log_clear: 'Clear',
-    hw_eyebrow: 'Hardware • 2 paths: off-the-shelf ATS-Mini V4 (recommended) or custom DIY PCB Rev 2.2',
-    hw_title: 'How to build your receiver — choose your path',
-    hw_docs_link: 'Full JLCPCB guide & BOM',
-    step1_t: 'L1 Ferrite Coil',
-    step1_d: 'Solder the 2 leads of the ~1.5 mH ferrite rod coil (e.g. from a DCF77 module) to <code>L1</code> on <code>HEAD</code>. Trimmer <code>CT1</code> is optional (DNP).',
-    step2_t: '3-pin HEAD↔MAIN Cable',
-    step2_d: 'Connect <code>J1</code> ↔ <code>J2</code> with a shielded 3-wire cable (0.5–2 m: <code>+5V_HEAD</code>, signal, <code>GND</code>) to keep the antenna away from PC noise.',
-    step3_t: 'XIAO ESP32-S3',
-    step3_d: 'Solder two 1×7 female headers into <code>U5</code> on <code>MAIN</code> and plug in <strong>Seeed Studio XIAO ESP32-S3</strong> with USB-C facing the top edge.',
-    step4_t: 'USB-C + 1 click',
-    step4_d: 'Plug in USB-C, click <strong>“Flash firmware (1 click)”</strong> at the top, and rotate the ferrite rod for peak CNR.',
-    head_cap: 'L1 ferrite tank + JFET follower (9 JLCPCB SMDs)',
-    main_cap: '15.6 kHz RF/IF frontend + J6 audio out + 4 LEDs + XIAO ESP32-S3 (50 JLCPCB SMDs)',
-    dl_head_zip: 'Download HEAD bundle (JLCPCB PCBA)',
-    dl_main_zip: 'Download MAIN bundle (JLCPCB PCBA)',
-    dl_fw_bin: 'Download firmware (.bin)',
+    hw_ats_link: 'ATS-Mini V4 Guide',
+    footer_hw: 'DIY hardware (XIAO)',
     footer_left: 'e-CzasPL 225 kHz Time Receiver (PCSK-225, GUM / Solec Kujawski) • Open Source',
     tz_winter: 'CET (winter UTC+1)',
     tz_summer: 'CEST (summer UTC+2)',
@@ -344,6 +374,8 @@ const MAX_LOG_ENTRIES = 500;
 const state = {
   lang: localStorage.getItem('eczas_lang') === 'en' ? 'en' : 'pl',
   board: 'ats-mini', // Domyślnie główna polecana płytka: ATS-Mini V4
+  view: 'flash',
+  monTab: 'ats',
   serialPort: null,
   serialReader: null,
   serialWriter: null,
@@ -436,11 +468,17 @@ function applyBoardSelection(reloadVersion = true) {
   if (step3) step3.innerHTML = t(isAts ? 'flash_step3_ats' : 'flash_step3_xiao');
   const tip = $('flash-boot-tip');
   if (tip) tip.innerHTML = t(isAts ? 'flash_boot_tip_ats' : 'flash_boot_tip_xiao');
+  const lead = $('hero-lead');
+  if (lead) lead.textContent = t(isAts ? 'hero_lead_ats' : 'hero_lead_xiao');
 
   const preview = $('ats-wiring-preview');
   if (preview) preview.classList.toggle('hidden', !isAts);
   const guideBtn = $('btn-ats-guide');
   if (guideBtn) guideBtn.classList.toggle('hidden', !isAts);
+  $('xiao-hw-details')?.classList.toggle('hidden', isAts);
+  $('showcase-ats')?.classList.toggle('hidden', !isAts);
+  $('showcase-xiao')?.classList.toggle('hidden', isAts);
+  syncLcdPreview();
 
   const cliPs = $('cli-ps-cmd');
   if (cliPs) cliPs.textContent = cfg.cliPs;
@@ -481,7 +519,8 @@ async function loadManifestVersion() {
     if (!res.ok) return;
     const data = await res.json();
     if (data && data.version) {
-      $('fw-version-pill').textContent = `firmware: ${data.version}`;
+      const v = String(data.version);
+      $('fw-version-pill').textContent = /^\d/.test(v) ? `v${v}` : v;
     }
   } catch {
     // Lokalny podgląd file:// lub brak manifestu
@@ -629,6 +668,7 @@ function cssClassForEntry(entry) {
   if (entry.type === 'EVT') return entry.kind === 'warn' ? 'log-evt-warn' : 'log-evt';
   if (entry.type === 'NET') return 'log-evt';
   if (entry.type === 'NMEA_RMC' || entry.type === 'NMEA_ZDA') return 'log-nmea';
+  if (entry.type === 'TX') return 'log-tx';
   return 'log-esp';
 }
 
@@ -802,6 +842,17 @@ function updateConnectionUi() {
   }
 
   btnDemo.textContent = state.demoTimer !== null ? t('mon_demo_stop') : t('mon_demo');
+
+  const liveDot = $('nav-live-dot');
+  if (liveDot) {
+    liveDot.classList.toggle('live', Boolean(state.serialPort));
+    liveDot.classList.toggle('demo', !state.serialPort && state.demoTimer !== null);
+  }
+  const cmdInput = $('inp-serial-cmd');
+  if (cmdInput) cmdInput.disabled = !state.serialPort;
+  const cmdSend = $('btn-serial-send');
+  if (cmdSend) cmdSend.disabled = !state.serialPort;
+
   updateRadioControlsUi();
   updateWifiUi();
   updateAtsUi();
@@ -1099,7 +1150,7 @@ async function disconnectSerial() {
 
 async function connectSerial() {
   if (!('serial' in navigator)) {
-    $('no-webserial-box').classList.remove('hidden');
+    showNoWebSerial(true);
     return;
   }
   stopDemo();
@@ -1264,6 +1315,187 @@ function updateAudioUi() {
   }
 }
 
+// --- Widoki (Wgrywanie / Monitor USB), podzakładki monitora i rozwijane sekcje ---
+const VIEWS = ['flash', 'monitor'];
+const MON_TABS = ['ats', 'audio', 'wifi', 'diag'];
+
+function setView(view, { updateHash = true } = {}) {
+  const next = VIEWS.includes(view) ? view : 'flash';
+  state.view = next;
+  VIEWS.forEach((v) => {
+    const panel = $(`view-${v}`);
+    if (panel) panel.hidden = v !== next;
+    const tab = $(`nav-tab-${v}`);
+    if (tab) {
+      tab.classList.toggle('active', v === next);
+      tab.setAttribute('aria-selected', v === next ? 'true' : 'false');
+      tab.tabIndex = v === next ? 0 : -1;
+    }
+  });
+  if (updateHash) {
+    const hash = next === 'flash' ? '' : `#${next}`;
+    if (window.location.hash !== hash) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${hash}`);
+    }
+  }
+  syncLcdPreview();
+}
+
+function setMonitorTab(tab, focus = false) {
+  const next = MON_TABS.includes(tab) ? tab : 'ats';
+  state.monTab = next;
+  try {
+    localStorage.setItem('eczas_mon_tab', next);
+  } catch {
+    // Prywatny tryb przeglądarki bez localStorage
+  }
+  MON_TABS.forEach((k) => {
+    const btn = $(`mon-tab-${k}`);
+    const panel = $(`mon-panel-${k}`);
+    const on = k === next;
+    if (panel) panel.hidden = !on;
+    if (btn) {
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      btn.tabIndex = on ? 0 : -1;
+      if (on && focus) btn.focus();
+    }
+  });
+}
+
+function viewFromHash() {
+  const h = window.location.hash.replace('#', '');
+  return VIEWS.includes(h) ? h : 'flash';
+}
+
+function openDetails(id, scroll = true) {
+  const el = $(id);
+  if (!el) return;
+  el.open = true;
+  if (scroll) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function showNoWebSerial(reveal = false) {
+  $('no-webserial-box')?.classList.remove('hidden');
+  const cli = $('cli-details');
+  if (cli) cli.open = true;
+  if (reveal) {
+    setView('flash');
+    $('no-webserial-box')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+// Strzałki ←/→ przełączają zakładki (wzorzec WAI-ARIA tabs)
+function bindArrowKeys(selector, activate) {
+  const tabs = () => Array.from(document.querySelectorAll(selector));
+  tabs().forEach((tab) => {
+    tab.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft') return;
+      const list = tabs();
+      const idx = list.indexOf(tab);
+      const nextIdx = (idx + (ev.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length;
+      ev.preventDefault();
+      activate(list[nextIdx]);
+    });
+  });
+}
+
+// --- Podgląd ekranu ATS-Mini V4 na żywo (ten sam renderer co symulator / firmware) ---
+const lcd = { mod: null, ui: null, tel: null, frame: null, image: null, ctx: null, timer: null, loading: false };
+
+function lcdPreviewWanted() {
+  return state.board !== 'xiao' && state.view === 'flash' && Boolean($('lcd-preview'));
+}
+
+function drawLcdPreview(force = false) {
+  if (document.hidden && !force) return;
+  const m = lcd.mod;
+  const tm = m.polishLocalTime(Date.now() / 1000);
+  Object.assign(lcd.tel, tm);
+  m.renderFrameRgb565(lcd.ui, lcd.tel, lcd.frame);
+  m.rgb565ToImageData(lcd.frame, lcd.image.data, false, 100);
+  lcd.ctx.putImageData(lcd.image, 0, 0);
+  $('lcd-preview').classList.add('ready');
+}
+
+function syncLcdPreview() {
+  if (!lcdPreviewWanted()) {
+    if (lcd.timer !== null) {
+      window.clearInterval(lcd.timer);
+      lcd.timer = null;
+    }
+    return;
+  }
+  if (lcd.timer !== null) return;
+  if (!lcd.mod) {
+    if (lcd.loading) return;
+    lcd.loading = true;
+    import('./ats_sim.js')
+      .then((m) => {
+        const canvas = $('lcd-preview');
+        lcd.ctx = canvas.getContext('2d');
+        lcd.image = lcd.ctx.createImageData(m.ATS_LCD_W, m.ATS_LCD_H);
+        lcd.frame = new Uint16Array(m.ATS_LCD_W * m.ATS_LCD_H);
+        lcd.ui = m.createSimState();
+        lcd.tel = Object.assign(m.createDefaultTelemetry(), {
+          has_time: true,
+          fix_ok: true,
+          frame_sync: true,
+          cnr_db: Math.fround(24.6),
+          f_if_hz: Math.fround(988.7),
+          rssi_dbuv: 44,
+          snr_db: 21,
+          adc_rms_pct: 34,
+          vbat_mv: 4080,
+          patch_loaded: true,
+        });
+        lcd.mod = m;
+        lcd.loading = false;
+        syncLcdPreview();
+      })
+      .catch(() => {
+        // Bez renderera zostaje statyczny podgląd CSS
+        lcd.loading = false;
+      });
+    return;
+  }
+  drawLcdPreview(true);
+  lcd.timer = window.setInterval(drawLcdPreview, 1000);
+}
+
+function initLayout() {
+  document.querySelectorAll('[data-nav-view]').forEach((btn) => {
+    btn.addEventListener('click', () => setView(btn.getAttribute('data-nav-view')));
+  });
+  bindArrowKeys('[data-nav-view]', (tab) => {
+    setView(tab.getAttribute('data-nav-view'));
+    tab.focus();
+  });
+
+  document.querySelectorAll('[data-mon-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => setMonitorTab(btn.getAttribute('data-mon-tab')));
+  });
+  bindArrowKeys('[data-mon-tab]', (tab) => setMonitorTab(tab.getAttribute('data-mon-tab'), true));
+
+  document.querySelectorAll('[data-open-details]').forEach((btn) => {
+    btn.addEventListener('click', () => openDetails(btn.getAttribute('data-open-details')));
+  });
+
+  window.addEventListener('hashchange', () => setView(viewFromHash(), { updateHash: false }));
+  document.addEventListener('visibilitychange', () => {
+    if (lcd.timer !== null) drawLcdPreview();
+  });
+
+  let savedTab = 'ats';
+  try {
+    savedTab = localStorage.getItem('eczas_mon_tab') || 'ats';
+  } catch {
+    // brak localStorage
+  }
+  setMonitorTab(savedTab);
+  setView(viewFromHash(), { updateHash: false });
+}
+
 function initEvents() {
   // Przełącznik języka PL / EN
   $('lang-toggle').addEventListener('click', () => {
@@ -1373,6 +1605,17 @@ function initEvents() {
   $('btn-log-clear').addEventListener('click', () => {
     state.logs = [];
     $('serial-log').innerHTML = '';
+  });
+
+  // Ręczna komenda USB-Serial (np. STATUS, ATS, WIFI ON)
+  $('serial-cmd-form')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const inp = $('inp-serial-cmd');
+    const cmd = (inp?.value || '').trim();
+    if (!cmd || !state.serialWriter) return;
+    appendLog({ type: 'TX', raw: `> ${cmd}` });
+    inp.value = '';
+    await sendSerialCommand(cmd);
   });
 
   // Przełączniki audio — ZAWSZE oba Web Audio + USB + ESP DNR WYŁĄCZONE przy załadowaniu strony
@@ -1501,12 +1744,13 @@ function initEvents() {
 }
 
 // Start
-if (!('serial' in navigator)) {
-  $('no-webserial-box').classList.remove('hidden');
-}
 initMinuteSlots();
 initImageFallbacks();
+initLayout();
 initEvents();
+if (!('serial' in navigator)) {
+  showNoWebSerial();
+}
 applyTranslations();
 renderFrameCounters();
 loadManifestVersion();

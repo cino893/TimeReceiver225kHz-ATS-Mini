@@ -8,21 +8,24 @@
     name="description"
     content="Interaktywny symulator ekranu LCD 320×170 i enkodera ATS-Mini V4 z firmware e-CzasPL 225 kHz. Renderowanie RGB565 piksel w piksel identyczne z kodem C (sprawdzane w CI)."
   />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%23070b14%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%276%27 fill=%27%2338bdf8%27/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
   <link rel="stylesheet" href="./simulator.css" />
 </head>
 <body class="sim-page">
   <header class="topbar">
     <div class="container topbar-inner">
-      <div class="brand">
-        <div class="brand-dot" aria-hidden="true"></div>
-        <div>
-          <h1 class="brand-title">Symulator ATS-Mini V4</h1>
-          <p class="brand-sub">Ekran LCD 320×170 RGB565 + enkoder • firmware e-CzasPL 225 kHz uruchomiony w przeglądarce</p>
-        </div>
-      </div>
+      <a class="brand" href="./index.html" aria-label="e-CzasPL 225 kHz — Web Flasher i Monitor">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <h1 class="brand-title">e-CzasPL <span class="brand-freq">225 kHz</span></h1>
+        <span class="pill pill-version">ATS-Mini V4</span>
+      </a>
+      <nav class="nav-tabs" aria-label="Nawigacja">
+        <a class="nav-tab" href="./index.html#flash">⚡ Wgrywanie</a>
+        <a class="nav-tab" href="./index.html#monitor">📡 Monitor USB</a>
+        <a class="nav-tab active" href="./simulator.html" aria-current="page">🖥️ Symulator</a>
+      </nav>
       <div class="topbar-actions">
-        <a class="btn btn-outline btn-sm" href="./index.html">← Web Flasher i Monitor</a>
         <a
           class="btn btn-ghost btn-sm"
           href="https://github.com/cino893/TimeReceiver225kHz-ATS-Mini/blob/main/doc/ATS_MINI.md"
