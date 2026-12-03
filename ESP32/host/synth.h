@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Host synthesizer for the post-mixer e-CzasPL audio tone.
+/* Host synthesizer for the post-mixer PCSK-225 audio tone.
  *
  * Phase (plan §3.2): idle is bit "1" at 0 rad. Bit "0" is -D relative to
  * idle (D default 36°, distance between states is D). invert_phase flips

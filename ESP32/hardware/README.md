@@ -1,4 +1,4 @@
-# Odbiornik czasu e-CzasPL i Polskiego Radia Jedynka (225 kHz) — dokumentacja sprzętu
+# Odbiornik czasu PCSK-225 i Polskiego Radia Jedynka (225 kHz) — dokumentacja sprzętu
 
 Projekt udostępnia **dwie w pełni zweryfikowane ścieżki sprzętowe (KiCad 10, 0/0 ERC)**:
 
@@ -7,11 +7,11 @@ Projekt udostępnia **dwie w pełni zweryfikowane ścieżki sprzętowe (KiCad 10
 ## ⭐ Ścieżka główna (polecana dla początkujących): Modyfikacja 1-przewodowa **ATS-Mini V4** (`ats_mini/`)
 
 > **Zaczynasz od zera i nie chcesz zamawiać płytek PCB w JLCPCB?**
-> Gotowe kieszonkowe radio **ATS-Mini V4** (`ESP32-S3-WROOM-1` + `SI4732-A10` + ekran LCD `320×170` + akumulator) wymaga **tylko 1 przewodu** (do wolnego **Pin 19 = `IO11` / `ADC2_CH0`** — 5. pad od lewej na dolnej krawędzi modułu ESP32-S3-WROOM-1), aby podać sygnał audio do dekodera zegara atomowego **e-CzasPL 225 kHz**!
+> Gotowe kieszonkowe radio **ATS-Mini V4** (`ESP32-S3-WROOM-1` + `SI4732-A10` + ekran LCD `320×170` + akumulator) wymaga **tylko 1 przewodu** (do wolnego **Pin 19 = `IO11` / `ADC2_CH0`** — 5. pad od lewej na dolnej krawędzi modułu ESP32-S3-WROOM-1), aby podać sygnał audio do dekodera zegara atomowego **PCSK-225**!
 >
 > 👉 **Pełny przewodnik krok po kroku:** [`doc/ATS_MINI.md`](../../doc/ATS_MINI.md)
 
-![Schemat podłączenia modyfikacji e-CzasPL na ATS-Mini V4 (Pin 19 = IO11)](ats_mini/ats_mini_v4_wiring_render.png)
+![Schemat podłączenia modyfikacji PCSK-225 na ATS-Mini V4 (Pin 19 = IO11)](ats_mini/ats_mini_v4_wiring_render.png)
 
 | Plik w `ESP32/hardware/ats_mini/` | Zawartość |
 | --- | --- |
@@ -25,7 +25,7 @@ Projekt udostępnia **dwie w pełni zweryfikowane ścieżki sprzętowe (KiCad 10
 
 ## Ścieżka 2 (DIY / stacjonarna z 1PPS i NMEA): płytki Rev 2.2 (`HEAD` + `MAIN`, KiCad 10 + JLCPCB PCBA)
 
-Dwie niezależne 2-warstwowe płytki PCB zaprojektowane z myślą o **maksymalnej dostępności części i montażu fabrycznym JLCPCB PCBA (SMT)** oraz **jednoczesnym odbiorze zegara atomowego e-CzasPL (PM) i Polskiego Radia Program I (Jedynka, AM na 225 kHz)**:
+Dwie niezależne 2-warstwowe płytki PCB zaprojektowane z myślą o **maksymalnej dostępności części i montażu fabrycznym JLCPCB PCBA (SMT)** oraz **jednoczesnym odbiorze zegara atomowego PCSK-225 (PM) i Polskiego Radia Program I (Jedynka, AM na 225 kHz)**:
 
 - **`head/`** (`45 × 28 mm`, PCB 2-warstwowe): antena ferrytowa `L1` z obwodem rezonansowym 225 kHz (`C1`, `C2`, opcjonalny trymer `CT1` = **DNP**) oraz wtórnik źródłowy JFET `MMBFJ310` (`Q1`). Pod cewką `L1` (`x = 0..13,5 mm`) znajduje się pełna strefa wykluczenia miedzi (`NO GND`), aby nie tłumić dobroci pręta ferrytowego.
 - **`main/`** (`94 × 56 mm`, PCB 2-warstwowe): wzmacniacz i inwerter RF `MCP6022` (`U1`), mieszacz synchroniczny `74HC4053D` (`U2`), **szerokopasmowy filtr dolnoprzepustowy 15,6 kHz MFB** (przepuszcza płasko zarówno wąskie `IF = 989 Hz`, jak i szerokie `IF = 9,95 kHz ± 4,5 kHz` dla mowy AM Jedynki) + regulacja wzmocnienia `MCP6022` (`U3` + potencjometr SMD `RV1` `TC33X`), **sprzętowe wyjście audio `J6 AUDIO_OUT`** z pinu `D2/GPIO3` przez filtr RC `R34/C31/C32`, analogowy stabilizator `+3.3VA` `XC6206P332MR` (`U4`), 4 diody statusowe LED (`D1–D4`), złącze wyjściowe `1PPS`/`NMEA` (`J5`) oraz gniazdo pod **Seeed Studio XIAO ESP32-S3** (`U5`).

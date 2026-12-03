@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 /* Pure-C simultaneous Polskie Radio Program I (Jedynka, AM on 225 kHz) and
- * e-CzasPL atomic clock (PM on 225 kHz) DSP front-end.
+ * PCSK-225 atomic clock (PM on 225 kHz) DSP front-end.
  *
  * Zero ESP-IDF or FreeRTOS dependencies so the exact same code builds and
  * runs on ESP32-S3 and on Host CTest (GCC/Clang/ASan/UBSan/cppcheck).

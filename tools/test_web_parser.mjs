@@ -363,10 +363,10 @@ test('H1: USB Audio toggle never sends MODE RADIO on ATS-Mini V4, keeps XIAO beh
 });
 
 test('USB Plug & Play: status / switch / bootloader lines, CFG + ATS usb_mode', () => {
-  const st = parseSerialLine('USB mode=radio_time pid=0x4004 vid=0x303A profile=UAC1+CDC-IAD cdc=1 uac=1 product="e-CzasPL 225kHz Radio+Czas"');
+  const st = parseSerialLine('USB mode=radio_time pid=0x4004 vid=0x303A profile=UAC1+CDC-IAD cdc=1 uac=1 product="PCSK-225 Radio+Czas"');
   assert.equal(st.type, 'USB');
   assert.deepEqual([st.mode, st.pid, st.vid, st.profile, st.cdc, st.uac, st.product],
-    ['radio_time', 0x4004, 0x303a, 'UAC1+CDC-IAD', true, true, 'e-CzasPL 225kHz Radio+Czas']);
+    ['radio_time', 0x4004, 0x303a, 'UAC1+CDC-IAD', true, true, 'PCSK-225 Radio+Czas']);
 
   const auto = parseSerialLine('USB MODE TIME (auto after patch; rebooting)\r');
   assert.deepEqual([auto.type, auto.mode, auto.rebooting, auto.autoAfterPatch, auto.already], ['USB_SWITCH', 'time', true, true, false]);

@@ -129,7 +129,7 @@ static int test_status_line(void)
     size_t n = usb_mode_format_status(buf, sizeof buf, USB_MODE_RADIO_TIME);
 
     if (n == 0u || strcmp(buf, "USB mode=radio_time pid=0x4004 vid=0x303A profile=UAC1+CDC-IAD "
-                               "cdc=1 uac=1 product=\"e-CzasPL 225kHz Radio+Czas\"") != 0) {
+                               "cdc=1 uac=1 product=\"PCSK-225 Radio+Czas\"") != 0) {
         fprintf(stderr, "%s\n", buf);
         return fail("status line");
     }

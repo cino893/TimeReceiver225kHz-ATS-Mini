@@ -22,7 +22,7 @@ extern "C" {
 #define ATS_ECZAS_VISIBLE_ROWS   4
 
 typedef enum {
-    ATS_MODE_ECZAS_SSB = 0,  /* 224 kHz USB + BFO -> e-CzasPL 225 kHz atomic time */
+    ATS_MODE_ECZAS_SSB = 0,  /* 224 kHz USB + BFO -> PCSK-225 atomic time */
     ATS_MODE_JEDYNKA_AM = 1, /* 225 kHz AM -> Polskie Radio Jedynka (no patch needed) */
     ATS_MODE_LW_TUNE = 2,    /* 153..279 kHz manual Longwave AM tuner */
     ATS_MODE_COUNT = 3
@@ -33,13 +33,13 @@ typedef enum {
     ATS_VIEW_RADIO = 1,      /* Ekran 2: PR Jedynka 225 kHz AM + streaming */
     ATS_VIEW_ANTENNA = 2,    /* Ekran 3: Strojenie Anteny + diagnostyka IO11 */
     ATS_VIEW_MENU = 3,       /* Ekran 4: Menu Projektu */
-    ATS_VIEW_ECZAS_TAB = 4,  /* Zakładka e-CzasPL: podgląd + checkboxy HTTP/DNR/Głośnik + Tryb USB */
+    ATS_VIEW_ECZAS_TAB = 4,  /* Zakładka PCSK-225: podgląd + checkboxy HTTP/DNR/Głośnik + Tryb USB */
     ATS_VIEW_LIVE_COUNT = 3,
     ATS_VIEW_COUNT = 5
 } ats_screen_view_t;
 
 typedef enum {
-    ATS_MENU_ECZAS_TAB = 0,  /* Zakładka e-CzasPL -> */
+    ATS_MENU_ECZAS_TAB = 0,  /* Zakładka PCSK-225 -> */
     ATS_MENU_MODE = 1,       /* Tryb pracy */
     ATS_MENU_WIFI = 2,       /* Serwer HTTP + Wi-Fi (checkbox) */
     ATS_MENU_DNR = 3,        /* Filtr szumów USB (checkbox) */
@@ -123,13 +123,13 @@ typedef struct {
     uint8_t eczas_cursor;
     uint8_t eczas_scroll;
     bool menu_editing;
-    bool eczas_editing;      /* Zakładka e-CzasPL: Tryb USB selection in progress */
+    bool eczas_editing;      /* Zakładka PCSK-225: Tryb USB selection in progress */
     uint8_t usb_mode;        /* active eczas_usb_mode_t (NVS key "usb_mode", not in ats_mini_prefs_t) */
     uint8_t usb_mode_sel;    /* Tryb USB value shown while editing (applied on click) */
     uint16_t lw_freq_khz;    /* 153..279 kHz when mode == ATS_MODE_LW_TUNE */
     int16_t bfo_hz;          /* -200..+200 Hz in UI, default -11 Hz */
     uint8_t volume;          /* 0..63, default 45 */
-    bool speaker_on;         /* internal speaker amp (IO10); default true in AM, false in e-CzasPL */
+    bool speaker_on;         /* internal speaker amp (IO10); default true in AM, false in PCSK-225 */
     uint8_t backlight_pct;   /* 10..100%, default 80 */
     bool rotate_180;         /* false = 0°, true = 180° LCD rotation */
     bool enc_half_step;      /* false = full-step (±4), true = half-step (±2) */
@@ -194,10 +194,10 @@ typedef struct {
     uint8_t usb_reboot;      /* ats_usb_reboot_t: LCD notice before esp_restart() */
 } ats_ui_telemetry_t;
 
-/* Automatic hourly e-CzasPL time-listen window for ATS-Mini V4 (ADC2/IO11 and
+/* Automatic hourly PCSK-225 time-listen window for ATS-Mini V4 (ADC2/IO11 and
  * Wi-Fi are mutually exclusive on ESP32-S3). While the user keeps Wi-Fi ON, the
  * Wi-Fi + HTTP/NTP server pauses at xx:57:00 and resumes on the first new
- * verified e-CzasPL fix or at xx:00:00 (never more than 180 s off). Without a
+ * verified PCSK-225 fix or at xx:00:00 (never more than 180 s off). Without a
  * time base, a 180 s window opens after 57 min of continuous Wi-Fi runtime. */
 #define ATS_SYNC_WIN_START_MIN   57u
 #define ATS_SYNC_WIN_DUR_S       180u
@@ -223,7 +223,7 @@ typedef struct {
     uint8_t minute;          /* local == UTC minute/second (whole-hour offsets) */
     uint8_t second;
     uint32_t mono_s;         /* monotonic uptime seconds */
-    uint32_t fix_seq;        /* changes on every verified e-CzasPL fix (0 = never) */
+    uint32_t fix_seq;        /* changes on every verified PCSK-225 fix (0 = never) */
     uint32_t fix_age_s;      /* seconds since last verified fix (ATS_SYNC_FIX_AGE_NONE = never) */
 } ats_sync_input_t;
 
@@ -256,7 +256,7 @@ uint32_t ats_ui_on_rotate(ats_ui_state_t *ui, int8_t delta);
 uint32_t ats_ui_on_button(ats_ui_state_t *ui, ats_btn_event_t ev);
 uint32_t ats_ui_take_actions(ats_ui_state_t *ui);
 uint16_t ats_ui_effective_freq_khz(const ats_ui_state_t *ui);
-/* Frequency the SI4732 is really tuned to: e-CzasPL mode without an active
+/* Frequency the SI4732 is really tuned to: PCSK-225 mode without an active
  * SSB patch falls back to 225 kHz AM (never 224 kHz in AM). */
 uint16_t ats_ui_tuned_freq_khz(const ats_ui_state_t *ui, bool ssb_active);
 

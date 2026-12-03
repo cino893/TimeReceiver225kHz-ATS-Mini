@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Symulator ekranu ATS-Mini V4 — e-CzasPL 225 kHz (piksel w piksel z firmware)</title>
+  <title>Symulator ekranu ATS-Mini V4 — PCSK-225 (piksel w piksel z firmware)</title>
   <meta
     name="description"
-    content="Interaktywny symulator ekranu LCD 320×170 i enkodera ATS-Mini V4 z firmware e-CzasPL 225 kHz. Renderowanie RGB565 piksel w piksel identyczne z kodem C (sprawdzane w CI)."
+    content="Interaktywny symulator ekranu LCD 320×170 i enkodera ATS-Mini V4 z firmware PCSK-225. Renderowanie RGB565 piksel w piksel identyczne z kodem C (sprawdzane w CI)."
   />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%23070b14%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%276%27 fill=%27%2338bdf8%27/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
@@ -15,9 +15,9 @@
 <body class="sim-page">
   <header class="topbar">
     <div class="container topbar-inner">
-      <a class="brand" href="./index.html" aria-label="e-CzasPL 225 kHz — Web Flasher i Monitor">
+      <a class="brand" href="./index.html" aria-label="PCSK-225 — Web Flasher i Monitor">
         <span class="brand-dot" aria-hidden="true"></span>
-        <h1 class="brand-title">e-CzasPL <span class="brand-freq">225 kHz</span></h1>
+        <h1 class="brand-title">PCSK-225 <span class="brand-freq">225 kHz</span></h1>
         <span class="pill pill-version">ATS-Mini V4</span>
       </a>
       <nav class="nav-tabs" aria-label="Nawigacja">
@@ -51,7 +51,7 @@
           <p class="muted-sm">
             Ten sam kod interfejsu co w radiu: czcionka 5×10 z polskimi znakami, maszyna stanów enkodera, menu
             i wszystkie 5 ekranów (<strong>ZEGAR ATOMOWY</strong>, <strong>PR JEDYNKA 225 kHz</strong>,
-            <strong>STROJENIE ANTENY</strong>, <strong>MENU PROJEKTU</strong>, <strong>Zakładka e-CzasPL</strong>).
+            <strong>STROJENIE ANTENY</strong>, <strong>MENU PROJEKTU</strong>, <strong>Zakładka PCSK-225</strong>).
             CI kompiluje prawdziwe <code>ats_mini_render.c</code> i porównuje każdą klatkę z tym symulatorem —
             <strong>0 / 54 400 różnych pikseli</strong>.
           </p>
@@ -145,7 +145,7 @@
           <button class="chip-btn" type="button" data-view="1">Jedynka</button>
           <button class="chip-btn" type="button" data-view="2">Antena</button>
           <button class="chip-btn" type="button" data-view="3">Menu</button>
-          <button class="chip-btn" type="button" data-view="4">Zakładka e-CzasPL</button>
+          <button class="chip-btn" type="button" data-view="4">Zakładka PCSK-225</button>
         </div>
 
         <details class="kbd-help" open>
@@ -164,7 +164,7 @@
           <span class="eyebrow">1 klik</span>
           <h2 id="presets-heading" class="sim-h2">Scenariusze (presety)</h2>
           <div class="preset-grid" id="preset-grid">
-            <button class="preset" type="button" data-preset="sync"><strong>🟢 e-CzasPL SYNCHR. (14 dB)</strong><span>Silny sygnał, zegar CET/CEST na żywo, IO11 ~55%, patch SSB</span></button>
+            <button class="preset" type="button" data-preset="sync"><strong>🟢 PCSK-225 SYNCHR. (14 dB)</strong><span>Silny sygnał, zegar CET/CEST na żywo, IO11 ~55%, patch SSB</span></button>
             <button class="preset" type="button" data-preset="jedynka"><strong>📻 PR Jedynka 225 kHz AM</strong><span>Ekran radia, S-metr na żywo, głośnik WŁ</span></button>
             <button class="preset" type="button" data-preset="antenna"><strong>📡 Strojenie anteny (słaby sygnał)</strong><span>Niski CNR/RSSI — obracaj BFO i patrz na paski</span></button>
             <button class="preset" type="button" data-preset="noio11"><strong>🔌 Bez lutu IO11 (samo flashowanie)</strong><span>ADC IO11 = 0% (BRAK IO11), AM działa</span></button>
@@ -172,14 +172,14 @@
             <button class="preset" type="button" data-preset="wifi"><strong>📶 Wi-Fi WŁ (Serwer HTTP + NTP)</strong><span>Łączenie → 192.168.1.42, ADC2 (IO11) wstrzymany, nasłuch czasu o xx:57</span></button>
             <button class="preset" type="button" data-preset="okno57"><strong>🕒 Okno xx:57 (Nasłuch czasu)</strong><span>Zegar 14:57:30, Wi-Fi WŁ → NASŁUCH CZASU i odliczanie 2:30 → 0:00; o 15:00:00 (lub po ramce) Wi-Fi wraca</span></button>
           </div>
-          <button class="chip-btn sim-fix-btn" type="button" id="btn-fix">✅ Symuluj ramkę e-CzasPL (CRC OK)</button>
+          <button class="chip-btn sim-fix-btn" type="button" id="btn-fix">✅ Symuluj ramkę PCSK-225 (CRC OK)</button>
         </section>
 
         <section class="card" aria-labelledby="signal-heading">
           <span class="eyebrow">Sygnał i sprzęt (na żywo)</span>
           <h2 id="signal-heading" class="sim-h2">Panel sterowania</h2>
           <div class="slider-list">
-            <label class="slider-row"><span>CNR e-CzasPL</span><input type="range" id="sl-cnr" min="0" max="20" step="0.5" /><output id="out-cnr">—</output></label>
+            <label class="slider-row"><span>CNR PCSK-225</span><input type="range" id="sl-cnr" min="0" max="20" step="0.5" /><output id="out-cnr">—</output></label>
             <label class="slider-row"><span>Wejście IO11 ADC</span><input type="range" id="sl-adc" min="0" max="100" step="1" /><output id="out-adc">—</output></label>
             <label class="slider-row"><span>SI4732 RSSI</span><input type="range" id="sl-rssi" min="0" max="75" step="1" /><output id="out-rssi">—</output></label>
             <label class="slider-row"><span>SI4732 SNR</span><input type="range" id="sl-snr" min="0" max="40" step="1" /><output id="out-snr">—</output></label>

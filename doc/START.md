@@ -1,6 +1,6 @@
-# Start w 10 minut — poradnik dla początkujących (e-CzasPL 225 kHz)
+# Start w 10 minut — poradnik dla początkujących (PCSK-225)
 
-Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego czasu urzędowego e-CzasPL (225 kHz, Solec Kujawski)** oraz **Polskiego Radia Program I (Jedynka, 225 kHz AM)**.
+Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego czasu urzędowego PCSK-225 (225 kHz, Solec Kujawski)** oraz **Polskiego Radia Program I (Jedynka, 225 kHz AM)**.
 
 - **⭐ Część I (Ścieżka główna, polecana — start w 10 minut):** gotowe kieszonkowe radio **ATS-Mini V4** (`ESP32-S3` + `SI4732` + ekran LCD `320×170` + akumulator) — **1 kliknięcie w przeglądarce** i tylko **1 przewód lutowany**!
 - **Część II (Alternatywa DIY / stacjonarna z 1PPS i NMEA):** własne płytki **Rev 2.2 (`HEAD` + `MAIN`)** zamawiane w JLCPCB + moduł **Seeed Studio XIAO ESP32-S3**.
@@ -10,16 +10,16 @@ Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego 
 # Część I (Główna — polecana): Start w 10 minut na **ATS-Mini V4**
 
 > **Zero projektowania PCB, zero lutowania SMD i zero instalowania programów na komputerze.**
-> Kupujesz gotowe radio **ATS-Mini V4**, wgrywasz nasz firmware **1 kliknięciem w przeglądarce** (**Polskie Radio Jedynka 225 kHz AM** działa od razu z głośnika i słuchawek!), a dla dekodera zegara atomowego **e-CzasPL 225 kHz** dolutowujesz tylko **1 przewód do Pin 19 (`IO11`)**.
+> Kupujesz gotowe radio **ATS-Mini V4**, wgrywasz nasz firmware **1 kliknięciem w przeglądarce** (**Polskie Radio Jedynka 225 kHz AM** działa od razu z głośnika i słuchawek!), a dla dekodera zegara atomowego **PCSK-225** dolutowujesz tylko **1 przewód do Pin 19 (`IO11`)**.
 
-![Schemat podłączenia modyfikacji e-CzasPL na ATS-Mini V4 (Pin 19 = IO11)](../ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png)
+![Schemat podłączenia modyfikacji PCSK-225 na ATS-Mini V4 (Pin 19 = IO11)](../ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png)
 
 > 👉 **Szczegółowy przewodnik sprzętowo-programowy ATS-Mini V4:** [`doc/ATS_MINI.md`](ATS_MINI.md) · **Schemat KiCad 10 (`0/0 ERC`):** [`ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf`](../ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf)
 
 ### Krok 1 — Co potrzebujesz?
 1. **Radio ATS-Mini V4** (`ESP32-S3-WROOM-1` + `SI4732-A10` + ekran LCD `320×170` + enkoder + bateria).
 2. **Kabel USB-C z transmisją danych** (uwaga: kable od powerbanków często mają tylko żyły zasilania!).
-3. **Do dekodera zegara atomowego e-CzasPL (1 kabelek do `IO11`):**
+3. **Do dekodera zegara atomowego PCSK-225 (1 kabelek do `IO11`):**
    - **Wariant A (najprostszy lut — duże pady gniazda 3,5 mm):** `C1 = 100 nF`, `R1 = 10 kΩ` (do `+3V3`), `R2 = 10 kΩ` (do `GND`), `R3 = 1 kΩ` (do Pin 19 `IO11`), **albo**
    - **Wariant B (minimum części — 1 kabelek + 1 rezystor):** `R4 = 1 kΩ` między **`SI4732-A10` Pin 1 (`LOUT`, przy kropce Pin 1)** a **ESP32-S3 Pin 19 (`IO11`)** *(⚠️ Pin 13 SI4732 to zegar `RCLK 32,768 kHz` — NIE lutuj tam audio!)*.
 4. **Prosta antena ferrytowa 225 kHz na wtyku SMA Male** — antena teleskopowa słabo odbiera fale długie; najlepszy odbiór w mieszkaniu daje pręt ferrytowy (`~330–500 µH` + kondensator `1–1,5 nF` albo gotowa cewka LW/DCF77 `1,5 mH` + `330 pF` — przepis w [`doc/ATS_MINI.md`](ATS_MINI.md#4-krok-3--prosta-antena-ferrytowa-225-khz-na-złącze-sma)).
@@ -31,7 +31,7 @@ Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego 
 2. Karta **ATS-Mini V4 (ESP32-S3 + SI4732)** jest już **zaznaczona domyślnie** — od razu pod nią masz podgląd schematu lutowania.
 3. Podłącz **ATS-Mini V4** kablem USB-C i włącz zasilanie radia.
 4. Kliknij **„Wgraj firmware (1 klik)”**, wybierz port `USB JTAG/serial debug unit` i poczekaj ~20 s.
-5. Ekran LCD radia sam rozpozna sterownik (`ST7789` lub `GC9307`) i uruchomi interfejs **e-CzasPL / Jedynka 225 kHz**!
+5. Ekran LCD radia sam rozpozna sterownik (`ST7789` lub `GC9307`) i uruchomi interfejs **PCSK-225 / Jedynka 225 kHz**!
 
 #### Lub 1 komendą z terminala (domyślnie wgrywa ATS-Mini V4)
 - **Windows (PowerShell):** `.\tools\flash.ps1`
@@ -39,25 +39,25 @@ Ten poradnik pokazuje, jak najszybciej uruchomić własny odbiornik **atomowego 
 
 *(Wymaga tylko `esptool`: `pip install esptool`. Jeśli bootloader nie startuje automatycznie, przytrzymaj `BOOT / GPIO0` podczas włączania radia. Na radiu z firmware `v2.2.0+` najpierw wybierz w `MENU PROJEKTU` **`Tryb wgrywania (BOOT)`** — radio zgłosi się jako `USB JTAG/serial debug unit` i dopiero ten port wybierz do wgrywania.)*
 
-### Krok 3 — Szybka obsługa polskiego ekranu LCD, zakładki `e-CzasPL` i enkodera
+### Krok 3 — Szybka obsługa polskiego ekranu LCD, zakładki `PCSK-225` i enkodera
 - **Obrót pokrętłem na ekranie głównym (`Zegar Atomowy` / `PR Jedynka`):** płynna regulacja głośności (`0..63`); na ekranie **`Strojenie Anteny`** reguluje `BFO ±10 Hz` (lub `LW ±1 kHz`).
-- **Krótkie kliknięcie enkodera (`< 650 ms`):** otwiera polskie **`MENU PROJEKTU`** z dedykowaną **`Zakładką e-CzasPL`** na górze — w środku znajdziesz podgląd sygnału `e-CzasPL` oraz graficzne checkboxy `[✓]` / `[ ]` przełączane 1 kliknięciem:
+- **Krótkie kliknięcie enkodera (`< 650 ms`):** otwiera polskie **`MENU PROJEKTU`** z dedykowaną **`Zakładką PCSK-225`** na górze — w środku znajdziesz podgląd sygnału `PCSK-225` oraz graficzne checkboxy `[✓]` / `[ ]` przełączane 1 kliknięciem:
   - `[ ]` **`Serwer HTTP + Wi-Fi`** (domyślnie WYŁ — uruchamia Wi-Fi + panel WWW + `/radio.wav` + serwer czasu NTP Stratum 1, bezpiecznie pauzując/wznawiając `ADC2`),
   - `[ ]` **`Wycinanie szumów (DNR)`** (domyślnie WYŁ — filtr DSP),
   - `•` **`Tryb USB`** — `Monitor` (domyślny, dla Web Monitora), `Czas (NMEA)` (zegar dla `gpsd`/`chrony`/Meinberg NTP), `Radio (Audio)` (mikrofon USB 16 kHz) lub `Radio+Czas` (oba naraz); klik → obrót → klik zapisuje i restartuje USB, szczegóły w [`ATS_MINI.md`, punkt 6b](ATS_MINI.md#6b-tryby-usb-plug--play-tinyusb-linux--windows-bez-sterowników),
   - `[✓]` **`Głośnik wewnętrzny`** (`IO10`),
-  - oraz ustawienia radia: `Tryb pracy` (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), `Głośność`, `Strojenie BFO`, `Częstotliwość LW`, `Jasność ekranu`.
+  - oraz ustawienia radia: `Tryb pracy` (`PCSK-225` / `Jedynka AM` / `Fale Długie`), `Głośność`, `Strojenie BFO`, `Częstotliwość LW`, `Jasność ekranu`.
 - **Długie przytrzymanie enkodera (`>= 650 ms`):** przełącza 3 ekrany robocze (**`Zegar Atomowy` → `PR Jedynka 225 kHz` → `Strojenie Anteny`**), a w menu/zakładce natychmiast wraca krok wstecz.
-- **Patch SSB SI4732 (wymagany do działania zegara e-CzasPL `224 kHz USB`):**
-  - Bez tego patcha **nie działa funkcja zegara e-CzasPL** (działa wyłącznie zwykłe radio **Polskie Radio Jedynka 225 kHz AM**).
+- **Patch SSB SI4732 (wymagany do działania zegara PCSK-225 (`224 kHz USB`)):**
+  - Bez tego patcha **nie działa funkcja zegara PCSK-225** (działa wyłącznie zwykłe radio **Polskie Radio Jedynka 225 kHz AM**).
   - Pobierz plik **[`patch_full.h`](https://raw.githubusercontent.com/pu2clr/SI4735/700ca41a033bb93f5f9c4cca68d2746d627c8e8a/src/patch_full.h)** (`Ctrl+S`), a następnie w zakładce **[⚡ Wgrywanie](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/#flash)** w sekcji **Patch SSB SI4732** kliknij **„Połącz przez USB”** i przeciągnij pobrany plik na pole upuszczania — przeglądarka zapisze go do pamięci **NVS** (`ssb_patch`), a radio samo uruchomi zegar i przełączy się w Plug & Play **`Czas (NMEA)`**.
-- **Wskazówka o Wi-Fi na ATS-Mini V4:** opcjonalne Wi-Fi + serwer HTTP/NTP są domyślnie **WYŁĄCZONE (`[ ]`)** przy starcie — włączysz je jednym kliknięciem enkodera w **`Zakładce e-CzasPL`** (lub komendą `WIFI ON`). Ze względu na sprzętowe ograniczenie `ADC2` w ESP32-S3, włączenie Wi-Fi bezpiecznie wstrzymuje próbkowanie `IO11`, a wyłączenie natychmiast je wznawia.
+- **Wskazówka o Wi-Fi na ATS-Mini V4:** opcjonalne Wi-Fi + serwer HTTP/NTP są domyślnie **WYŁĄCZONE (`[ ]`)** przy starcie — włączysz je jednym kliknięciem enkodera w **`Zakładce PCSK-225`** (lub komendą `WIFI ON`). Ze względu na sprzętowe ograniczenie `ADC2` w ESP32-S3, włączenie Wi-Fi bezpiecznie wstrzymuje próbkowanie `IO11`, a wyłączenie natychmiast je wznawia.
 
 ---
 
 # Część II (Alternatywa DIY / stacjonarna): własne płytki Rev 2.2 (`HEAD` + `MAIN`) + Seeed Studio XIAO ESP32-S3
 
-Poniższy poradnik krok po kroku opisuje budowę dedykowanego stacjonarnego **odbiornika atomowego czasu urzędowego e-CzasPL (z wyjściem 1PPS i NMEA) i Polskiego Radia Program I (Jedynka, 225 kHz, Solec Kujawski)** opartego o **Seeed Studio XIAO ESP32-S3** i dwie gotowe płytki **Rev 2.2** (`HEAD` + `MAIN`).
+Poniższy poradnik krok po kroku opisuje budowę dedykowanego stacjonarnego **odbiornika atomowego czasu urzędowego PCSK-225 (z wyjściem 1PPS i NMEA) i Polskiego Radia Program I (Jedynka, 225 kHz, Solec Kujawski)** opartego o **Seeed Studio XIAO ESP32-S3** i dwie gotowe płytki **Rev 2.2** (`HEAD` + `MAIN`).
 
 > **Zero lutowania SMD i zero instalowania programów na komputerze.**
 > Płytki zamawiasz gotowe (zmontowane fabrycznie w JLCPCB), w domu wykonujesz tylko **4 proste połączenia**, a oprogramowanie wgrywasz **1 kliknięciem** w przeglądarce Chrome lub Edge (wybierając w Web Flasherze kartę **Seeed Studio XIAO ESP32-S3**)!
@@ -166,9 +166,9 @@ Jeśli wolisz konsolę, repozytorium ma gotowe skrypty, które same pobierają n
 
 ## 4. Strojenie anteny w mieszkaniu krok po kroku
 
-Nadajnik Polskiego Radia Jedynka (**225 kHz**, sygnał czasu **e-CzasPL / PCSK-225**) nadaje z **Solca Kujawskiego** (koło Bydgoszczy) i pokrywa całą Polskę oraz sąsiednie kraje.
+Nadajnik Polskiego Radia Jedynka (**225 kHz**, sygnał czasu **PCSK-225**) nadaje z **Solca Kujawskiego** (koło Bydgoszczy) i pokrywa całą Polskę oraz sąsiednie kraje.
 
-1. Na stronie **[Web Flashera](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/)** przewiń do sekcji **„Monitor na żywo i zegar e-Czas 225 kHz”** i kliknij **„Połącz z XIAO (115200)”** (wybierz ten sam port USB).
+1. Na stronie **[Web Flashera](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/)** przewiń do sekcji **„Monitor na żywo”** i kliknij **„Połącz z XIAO (115200)”** (wybierz ten sam port USB).
 2. **Odsuń płytkę `HEAD`** (dzięki kabelkowi 0,5–2 m) z dala od komputera, monitora, zasilaczy laptopowych, ładowarek USB i lamp LED — to główne źródła zakłóceń na falach długich. Najlepiej postawić ją na parapecie lub na końcu biurka.
 3. **Obracaj powoli pręt ferrytowy na płasko.** Antena ferrytowa odbiera najsilniej, gdy **oś pręta jest prostopadła** do kierunku na **Solec Kujawski** (czyli pręt ustawiony „bokiem” do Solca Kujawskiego, a nie końcem w jego stronę).
 4. **Obserwuj pasek `CNR (dB)` w monitorze na żywo:**

@@ -26,7 +26,7 @@ static const char *const PL_WEEKDAYS[7] = {
 
 /* Top-level Polish MENU PROJEKTU item labels in Flash .rodata */
 static const char *const PL_MENU_LABELS[ATS_MENU_COUNT] = {
-    "Zakładka e-CzasPL",
+    "Zakładka PCSK-225",
     "Tryb pracy",
     "Serwer HTTP + Wi-Fi",
     "Filtr szumów USB",
@@ -42,7 +42,7 @@ static const char *const PL_MENU_LABELS[ATS_MENU_COUNT] = {
     "Powrót"
 };
 
-/* Dedicated e-CzasPL tab items (checkboxes + quick views) in Flash .rodata */
+/* Dedicated PCSK-225 tab items (checkboxes + quick views) in Flash .rodata */
 static const char *const PL_ECZAS_TAB_LABELS[ATS_ECZAS_TAB_COUNT] = {
     "Serwer HTTP + Wi-Fi",
     "Odszumianie (USB/PCM)",
@@ -313,7 +313,7 @@ static uint32_t handle_menu_click(ats_ui_state_t *ui)
             return (uint32_t)ATS_ACT_NONE;
         case ATS_MENU_MODE:
             ui->mode = (ats_radio_mode_t)(((int)ui->mode + 1) % ATS_MODE_COUNT);
-            /* H2: Default speaker OFF when entering e-CzasPL mode to keep RF quiet */
+            /* H2: Default speaker OFF when entering PCSK-225 mode to keep RF quiet */
             if (ui->mode == ATS_MODE_ECZAS_SSB) {
                 ui->speaker_on = false;
             }
@@ -519,7 +519,7 @@ const char *ats_mode_name(ats_radio_mode_t mode)
 const char *ats_mode_label_pl(ats_radio_mode_t mode)
 {
     switch (mode) {
-        case ATS_MODE_ECZAS_SSB:  return "e-CzasPL 225";
+        case ATS_MODE_ECZAS_SSB:  return "PCSK-225";
         case ATS_MODE_JEDYNKA_AM: return "Jedynka AM";
         case ATS_MODE_LW_TUNE:    return "Fale Długie";
         default:                  return "Jedynka AM";

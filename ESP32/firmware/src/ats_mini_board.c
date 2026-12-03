@@ -924,7 +924,7 @@ static void ats_ui_task(void *arg)
                 (void)eczas_hal_diag_write_line("PATCH ok saved_and_active\n");
                 /* Web Serial is no longer needed after a verified patch: Monitor
                  * switches itself to Plug & Play Czas (NMEA); any other mode the
-                 * user picked stays. Prefs (e-CzasPL 225) are saved before reboot. */
+                 * user picked stays. Prefs (PCSK-225) are saved before reboot. */
                 eczas_usb_mode_t next = usb_mode_after_patch(usb_dev_mode(), true);
                 if (next != usb_dev_mode()) {
                     (void)prefs_save_to_nvs(&ui_snap);

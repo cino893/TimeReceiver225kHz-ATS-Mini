@@ -59,7 +59,7 @@ extern "C" {
 #define SI4732_ECZAS_AM_KHZ      225u
 #define SI4732_ECZAS_SSB_KHZ     224u
 #define SI4732_ECZAS_BFO_DEFAULT (-11) /* 1000 + (-11) = 989 Hz ≈ 988.70 Hz beat at 224 kHz USB */
-#define SI4732_ECZAS_FIXED_VOL   58u   /* Calibrated LOUT level driving IO11 ADC in e-CzasPL mode */
+#define SI4732_ECZAS_FIXED_VOL   58u   /* Calibrated LOUT level driving IO11 ADC in PCSK-225 mode */
 #define SI4732_BFO_MIN_HZ        (-16000)
 #define SI4732_BFO_MAX_HZ        (16000)
 #define SI4732_VOL_MAX           63u

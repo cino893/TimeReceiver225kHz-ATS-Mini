@@ -192,8 +192,8 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
     case STRID_MANUFACTURER: str = ECZAS_USB_MANUFACTURER; break;
     case STRID_PRODUCT:      str = s_info->product; break;
     case STRID_SERIAL:       str = s_serial; break;
-    case STRID_CDC:          str = s_info->cdc_is_nmea ? "e-CzasPL NMEA 0183" : "e-CzasPL Monitor CLI"; break;
-    case STRID_AUDIO:        str = "e-CzasPL Radio 16 kHz"; break;
+    case STRID_CDC:          str = s_info->cdc_is_nmea ? "PCSK-225 NMEA 0183" : "PCSK-225 Monitor CLI"; break;
+    case STRID_AUDIO:        str = "PCSK-225 Radio 16 kHz"; break;
     default:                 return NULL;
     }
     n = strlen(str);

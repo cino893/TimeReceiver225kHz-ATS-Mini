@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Jednokomendowy skrypt wgrywania firmware e-CzasPL 225 kHz na ATS-Mini V4 (domyślnie)
+# Jednokomendowy skrypt wgrywania firmware PCSK-225 na ATS-Mini V4 (domyślnie)
 # lub Seeed Studio XIAO ESP32-S3 (alternatywa dla przeglądarek bez Web Serial).
 
 set -euo pipefail
@@ -22,7 +22,7 @@ usage() {
     cat <<'EOF'
 Użycie: ./tools/flash.sh [opcje]
 
-Wgrywa gotowy pojedynczy obraz firmware e-CzasPL 225 kHz (offset 0x0)
+Wgrywa gotowy pojedynczy obraz firmware PCSK-225 (offset 0x0)
 na ATS-Mini V4 (domyślnie — główna polecana metoda) lub Seeed Studio XIAO ESP32-S3.
 
 Opcje:
@@ -135,7 +135,7 @@ validate_bin() {
     echo "Zweryfikowano obraz: ${file} (${size} bajtów, nagłówek 0xE9 OK)."
 }
 
-echo "=== e-CzasPL 225 kHz — wgrywanie firmware na ${BOARD_LABEL} ==="
+echo "=== PCSK-225 — wgrywanie firmware na ${BOARD_LABEL} ==="
 
 ESPTOOL_CMD=()
 if ! find_esptool; then
@@ -186,5 +186,5 @@ if ! "${ESPTOOL_CMD[@]}" "${FLASH_ARGS[@]}"; then
 fi
 
 echo ""
-echo "Gotowe! Firmware e-CzasPL 225 kHz został wgrany poprawnie."
+echo "Gotowe! Firmware PCSK-225 został wgrany poprawnie."
 echo "Podgląd zegara i jakości sygnału na żywo (115200 baud): ${WEB_FLASHER_URL}"

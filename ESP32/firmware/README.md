@@ -31,10 +31,10 @@ Przypięta wersja platformy: **`espressif32@6.13.0`**, która dostarcza `framewo
   Tablica partycji [`partitions.csv`](partitions.csv) rezerwuje **2 MB** na partycję aplikacyjną `factory` (w 8 MB flash XIAO ESP32-S3) oraz 24 KB `nvs` do zapamiętywania poświadczeń Wi-Fi. Pin `PIN_ADC = GPIO1` należy do **`ADC1_CHANNEL_0`**, dzięki czemu nie występuje żaden konflikt sprzętowy z Wi-Fi na ESP32-S3. Komenda `WIFI OFF` zatrzymuje serwer NTP/HTTP i całkowicie wyłącza radio Wi-Fi.
 
 - **Moduły specyficzne dla ATS-Mini V4 (`BOARD_ATS_MINI_V4=1`):**
-  - `si4732_proto.{h,c}`, `ats_mini_font.{h,c}`, `ats_mini_ui.{h,c}` oraz `ats_mini_render.c` — czysty kod C bez zależności od ESP-IDF (w 100% testowany na hoście w `test_ats_mini.c` z ASan/UBSan, Clang `-Werror` i `cppcheck`): kodowanie komend `SI4732-A10`, parser `AM_RSQ_STATUS`, walidator `CRC-32` patcha SSB, wbudowana polska czcionka UTF-8 we Flash `.rodata` (pełne znaki `ĄĆĘŁŃÓŚŹŻąćęłńóśźż`), maszyna stanów enkodera dla 4 ekranów + dedykowanej **`Zakładki e-CzasPL`** z graficznymi checkboxami (`Serwer HTTP + Wi-Fi`, `DNR`, `Audio USB`, `Głośnik`), krzywa LiPo i renderer paskowy RGB565 `320×170`.
+  - `si4732_proto.{h,c}`, `ats_mini_font.{h,c}`, `ats_mini_ui.{h,c}` oraz `ats_mini_render.c` — czysty kod C bez zależności od ESP-IDF (w 100% testowany na hoście w `test_ats_mini.c` z ASan/UBSan, Clang `-Werror` i `cppcheck`): kodowanie komend `SI4732-A10`, parser `AM_RSQ_STATUS`, walidator `CRC-32` patcha SSB, wbudowana polska czcionka UTF-8 we Flash `.rodata` (pełne znaki `ĄĆĘŁŃÓŚŹŻąćęłńóśźż`), maszyna stanów enkodera dla 4 ekranów + dedykowanej **`Zakładki PCSK-225`** z graficznymi checkboxami (`Serwer HTTP + Wi-Fi`, `DNR`, `Audio USB`, `Głośnik`), krzywa LiPo i renderer paskowy RGB565 `320×170`.
   - `ats_mini_si4732.{h,c}` — sterownik I2C dla `SI4732-A10` (`0x11` z fallbackiem `0x63`), strojenie 225 kHz AM / 224 kHz USB SSB z BFO oraz bezpieczny zapis/odczyt wymaganego do zegara lokalnego patcha SSB w NVS (`ssb_patch`, bez żadnych zastrzeżonych binariów w repozytorium).
   - `ats_mini_lcd.{h,c}` — sterownik 8-bit i80 `esp_lcd_panel_io_i80` z automatycznym rozpoznawaniem panelu przez `RDDID (0x04)` (`GC9307`, `ST7789-HG`, `ST7789V`), podświetleniem PWM LEDC (`GPIO38`) i niskim zużyciem RAM dzięki renderowaniu w paskach `320×17` (zero wymagań PSRAM).
-  - `ats_mini_board.{h,c}` — inicjalizacja zasilania (`GPIO15`), obsługa enkodera (`IO1/IO2/IO21`), pomiar baterii (`adc_oneshot` na `GPIO4 / ADC1_CH3`), odświeżanie LCD na Core 0 oraz koordynacja `ADC2_CH0` (`GPIO11`) z opcjonalnym Wi-Fi (`WIFI ON` czysto wstrzymuje `ADC2`, a `WIFI OFF` wznawia `40 kS/s` DMA). Czysto-C planista `ats_sync_sched_*` (testowany na hoście i w parytecie C-vs-JS) co godzinę o `xx:57:00` na maks. 180 s wstrzymuje Wi-Fi + HTTP/NTP, wznawia `ADC2 (IO11)` i przywraca Wi-Fi po nowej zweryfikowanej ramce e-CzasPL lub o `xx:00:00`.
+  - `ats_mini_board.{h,c}` — inicjalizacja zasilania (`GPIO15`), obsługa enkodera (`IO1/IO2/IO21`), pomiar baterii (`adc_oneshot` na `GPIO4 / ADC1_CH3`), odświeżanie LCD na Core 0 oraz koordynacja `ADC2_CH0` (`GPIO11`) z opcjonalnym Wi-Fi (`WIFI ON` czysto wstrzymuje `ADC2`, a `WIFI OFF` wznawia `40 kS/s` DMA). Czysto-C planista `ats_sync_sched_*` (testowany na hoście i w parytecie C-vs-JS) co godzinę o `xx:57:00` na maks. 180 s wstrzymuje Wi-Fi + HTTP/NTP, wznawia `ADC2 (IO11)` i przywraca Wi-Fi po nowej zweryfikowanej ramce PCSK-225 lub o `xx:00:00`.
 
 ### Tryby USB (TinyUSB USB-OTG) — od `v2.2.0`
 
@@ -42,10 +42,10 @@ Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętr
 
 | Tryb | PID (`VID 0x303A`, `bcdDevice 0x0220`) | Deskryptor | Strumień |
 | --- | --- | --- | --- |
-| `MONITOR` (0) | `0x4001` „e-CzasPL 225kHz Monitor” | CDC-ACM (IAD, itf 0+1, EP `0x81`/`0x02`/`0x82`) | CLI + telemetria + `ESP_LOG` + `AUD` |
-| `TIME` (1) | `0x4002` „e-CzasPL 225kHz Czas NMEA” | CDC-ACM (IAD, itf 0+1) | tylko `$GPZDA` (ważny FIX) + `$GPRMC` + odpowiedzi na jawne komendy |
-| `RADIO` (2) | `0x4003` „e-CzasPL 225kHz Radio” | UAC1 mikrofon (AC itf 0 + AS itf 1, ISO IN `0x83`, 34 B) | 16 kHz / 16 bit / mono |
-| `RADIO_TIME` (3) | `0x4004` „e-CzasPL 225kHz Radio+Czas” | IAD{UAC1 0+1} + IAD{CDC 2+3} | audio + NMEA |
+| `MONITOR` (0) | `0x4001` „PCSK-225 Monitor” | CDC-ACM (IAD, itf 0+1, EP `0x81`/`0x02`/`0x82`) | CLI + telemetria + `ESP_LOG` + `AUD` |
+| `TIME` (1) | `0x4002` „PCSK-225 Czas NMEA” | CDC-ACM (IAD, itf 0+1) | tylko `$GPZDA` (ważny FIX) + `$GPRMC` + odpowiedzi na jawne komendy |
+| `RADIO` (2) | `0x4003` „PCSK-225 Radio” | UAC1 mikrofon (AC itf 0 + AS itf 1, ISO IN `0x83`, 34 B) | 16 kHz / 16 bit / mono |
+| `RADIO_TIME` (3) | `0x4004` „PCSK-225 Radio+Czas” | IAD{UAC1 0+1} + IAD{CDC 2+3} | audio + NMEA |
 
 - Callback TX audio TinyUSB 0.21 (`tud_audio_tx_done_isr`) działa w **przerwaniu USB-OTG** (ścieżka `xfer_isr` sterownika audio), nie w zadaniu TinyUSB: kopiuje próbki z bufora lock-free (producent: zadanie DSP) do FIFO EP IN, bez sterty i bez blokowania.
 - `BOOTLOADER`, 1200 baud (spadek DTR przy 1200), w trybie `MONITOR` także sekwencja esptool (DTR=0/RTS=1 → DTR=1/RTS=0 w < 1 s) i `Tryb wgrywania (BOOT)` w menu ATS-Mini: `tud_disconnect()`, powrót PHY do USB-Serial/JTAG (`RTC_CNTL_USB_CONF_REG`), `RTC_CNTL_FORCE_DOWNLOAD_BOOT`, `esp_restart()` → ROM `303A:1001`.
@@ -59,13 +59,13 @@ Konsola USB-Serial/JTAG jest wyłączona (`CONFIG_ESP_CONSOLE_NONE=y`): wewnętr
 | --- | --- |
 | `ATS` | Wypisuje pełną linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... vol=... spk=... vbat=... pct=... patch=... panel=... adc=... wifi_pause=... sync_win=0\|1 sync_rem=<s> usb_mode=monitor\|time\|radio\|radio_time` |
 | `RADIO AM` | Przełączenie na **Polskie Radio Jedynka 225 kHz AM** (działa od razu bez patcha SSB) |
-| `RADIO ECZAS` | Przełączenie na tryb **e-CzasPL 224 kHz USB** + BFO (wymaga własnego lokalnego patcha SSB w NVS) |
+| `RADIO ECZAS` | Przełączenie na tryb **PCSK-225 (224 kHz USB)** + BFO (wymaga własnego lokalnego patcha SSB w NVS) |
 | `RADIO LW [kHz]` | Ręczne strojenie fal długich LW (`153..279 kHz`) |
 | `BFO <Hz>` | Ustawienie odstrojenia BFO (`-2000..+2000 Hz`, domyślnie `+11 Hz`) |
 | `VOL <0..63>` | Ustawienie głośności `SI4732-A10` |
 | `SPK ON\|OFF` | Włączenie / wyłączenie wzmacniacza wbudowanego głośnika (`GPIO10`) |
 | `BL <10..100>` | Jasność podświetlenia ekranu LCD (`GPIO38`, PWM w procentach) |
-| `VIEW [CLOCK\|RADIO\|ANT\|ECZAS\|MENU]` | Przełączenie ekranu LCD (`Zegar Atomowy`, `PR Jedynka`, `Strojenie Anteny`, `Zakładka e-CzasPL`, `Menu Projektu`) |
+| `VIEW [CLOCK\|RADIO\|ANT\|ECZAS\|MENU]` | Przełączenie ekranu LCD (`Zegar Atomowy`, `PR Jedynka`, `Strojenie Anteny`, `Zakładka PCSK-225`, `Menu Projektu`) |
 | `PATCH BEGIN <size> <crc32_hex>` / `PATCH DATA <hex>` / `PATCH END` | Strumieniowe wgranie lokalnego patcha SSB użytkownika do partycji NVS (`ssb_patch`) z walidacją CRC-32 (wykorzystywane przez przycisk w Web Monitorze) |
 | `PATCH STATUS` / `PATCH CLEAR` | Sprawdzenie statusu lub usunięcie patcha SSB z NVS |
 
@@ -144,7 +144,7 @@ Skrypt [`scripts/merge_bin.py`](scripts/merge_bin.py) odczytuje dokładne offset
 
 ### Zmiana prędkości NMEA (`ECZAS_NMEA_BAUD`)
 
-Prędkość portu NMEA (`115200`, `9600` lub `4800`) ustawisz przez `pio run -e seeed_xiao_esp32s3 -t menuconfig` w menu **„e-CzasPL receiver”** (lub makro preprocesora `ECZAS_NMEA_BAUD`). Natywna konsola diagnostyczna USB-Serial/JTAG działa niezależnie od wybranej prędkości NMEA.
+Prędkość portu NMEA (`115200`, `9600` lub `4800`) ustawisz przez `pio run -e seeed_xiao_esp32s3 -t menuconfig` w menu **„PCSK-225 receiver”** (lub makro preprocesora `ECZAS_NMEA_BAUD`). Natywna konsola diagnostyczna USB-Serial/JTAG działa niezależnie od wybranej prędkości NMEA.
 
 ---
 

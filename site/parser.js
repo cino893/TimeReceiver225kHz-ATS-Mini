@@ -1,5 +1,5 @@
 /**
- * Parser diagnostyki USB-Serial/JTAG oraz ramek NMEA dla odbiornika e-CzasPL 225 kHz.
+ * Parser diagnostyki USB-Serial/JTAG oraz ramek NMEA dla odbiornika PCSK-225.
  *
  * Formaty linii pochodzą bezpośrednio z kodu firmware:
  *   - ESP32/app/src/diag.c:
@@ -121,7 +121,7 @@ export function verifyNmeaChecksum(line) {
 }
 
 /**
- * Rozpakowuje pola ramki czasu e-CzasPL z 24-znakowego ciągu HEX z linii FRM.
+ * Rozpakowuje pola ramki czasu PCSK-225 z 24-znakowego ciągu HEX z linii FRM.
  * Zgodne z eczas_unpack_fields() i fill_fields() w ESP32/core/src/frame.c.
  */
 export function decodeOnAirFrameHex(hex24) {
@@ -542,7 +542,7 @@ function parseAudLine(line) {
  *   ATS mode=eczas|am|lw freq=224 bfo=-11 rssi=42 snr=18 vol=42 spk=0
  *       vbat=4050 pct=85 patch=1 panel=ST7789 adc=28 wifi_pause=0 sync_win=0 sync_rem=0
  *   (freq= to rzeczywiste strojenie SI4732: 224 kHz USB z aktywnym patchem SSB,
- *    225 kHz AM w trybie e-CzasPL bez działającego patcha; sync_win=1 oznacza
+ *    225 kHz AM w trybie PCSK-225 bez działającego patcha; sync_win=1 oznacza
  *    okno nasłuchu czasu xx:57–xx:00, sync_rem= sekundy do wznowienia Wi-Fi)
  */
 export function parseAtsLine(line) {

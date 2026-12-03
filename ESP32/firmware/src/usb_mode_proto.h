@@ -33,7 +33,7 @@ typedef enum {
 #define ECZAS_USB_PID_RADIO     0x4003u
 #define ECZAS_USB_PID_RADIO_TIME 0x4004u
 #define ECZAS_USB_BCD_DEVICE    0x0220u /* v2.2.0: also keeps clear of TinyUSB examples (0x0100) */
-#define ECZAS_USB_MANUFACTURER  "cino893 e-CzasPL"
+#define ECZAS_USB_MANUFACTURER  "cino893 PCSK-225"
 
 /* UAC1 stream: 16 kHz, 16-bit signed PCM, mono. Nominal 32 B per 1 ms frame;
  * wMaxPacketSize 34 B leaves room for the +1 sample async flow control. */
@@ -42,7 +42,7 @@ typedef enum {
 #define ECZAS_UAC_EP_SIZE       34u
 #define ECZAS_AUDIO_IN_RATE_HZ  8000u
 
-/* e-CzasPL 225 kHz carrier after the SI4732 224 kHz USB demod (BFO -11 Hz). */
+/* PCSK-225 carrier after the SI4732 224 kHz USB demod (BFO -11 Hz). */
 #define ECZAS_NOTCH_HZ          988.7f
 #define ECZAS_NOTCH_Q           4.0f
 

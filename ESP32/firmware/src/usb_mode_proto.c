@@ -6,13 +6,13 @@
 #include <string.h>
 
 static const eczas_usb_mode_info_t USB_MODES[USB_MODE_COUNT] = {
-    { USB_MODE_MONITOR,    "monitor",    "MONITOR",    "Monitor",       "e-CzasPL 225kHz Monitor",
+    { USB_MODE_MONITOR,    "monitor",    "MONITOR",    "Monitor",       "PCSK-225 Monitor",
       "CDC-ACM",           ECZAS_USB_PID_MONITOR,    true,  false, false },
-    { USB_MODE_TIME_NMEA,  "time",       "TIME",       "Czas (NMEA)",   "e-CzasPL 225kHz Czas NMEA",
+    { USB_MODE_TIME_NMEA,  "time",       "TIME",       "Czas (NMEA)",   "PCSK-225 Czas NMEA",
       "CDC-ACM-NMEA",      ECZAS_USB_PID_TIME,       true,  false, true  },
-    { USB_MODE_RADIO_UAC,  "radio",      "RADIO",      "Radio (Audio)", "e-CzasPL 225kHz Radio",
+    { USB_MODE_RADIO_UAC,  "radio",      "RADIO",      "Radio (Audio)", "PCSK-225 Radio",
       "UAC1",              ECZAS_USB_PID_RADIO,      false, true,  false },
-    { USB_MODE_RADIO_TIME, "radio_time", "RADIO_TIME", "Radio+Czas",    "e-CzasPL 225kHz Radio+Czas",
+    { USB_MODE_RADIO_TIME, "radio_time", "RADIO_TIME", "Radio+Czas",    "PCSK-225 Radio+Czas",
       "UAC1+CDC-IAD",    ECZAS_USB_PID_RADIO_TIME, true,  true,  true  },
 };
 

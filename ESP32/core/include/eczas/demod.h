@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Streaming e-CzasPL demodulator (plan §4.3).
+/* Streaming PCSK-225 demodulator (plan §4.3).
  *
  * No heap traffic after eczas_demod_init. The hot path is float; the sample
  * clock is int64_t. double is used only while designing filters and when a

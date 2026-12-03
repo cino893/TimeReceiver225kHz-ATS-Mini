@@ -272,12 +272,12 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     ats_ui_init(&ui);
     (void)ats_ui_take_actions(&ui);
 
-    /* Short click from Clock opens MENU PROJEKTU at item 0 (Zakładka e-CzasPL) */
+    /* Short click from Clock opens MENU PROJEKTU at item 0 (Zakładka PCSK-225) */
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.view == ATS_VIEW_MENU);
     CHECK(ui.menu_cursor == ATS_MENU_ECZAS_TAB);
 
-    /* Short click opens dedicated ZAKŁADKA e-CzasPL */
+    /* Short click opens dedicated ZAKŁADKA PCSK-225 */
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.view == ATS_VIEW_ECZAS_TAB);
     CHECK(ui.eczas_cursor == ATS_ECZAS_HTTP_WIFI);
@@ -348,7 +348,7 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.view == ATS_VIEW_ANTENNA);
 
-    /* Re-enter Menu -> e-CzasPL tab -> Long press exits back to MENU */
+    /* Re-enter Menu -> PCSK-225 tab -> Long press exits back to MENU */
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.view == ATS_VIEW_MENU);
     (void)ats_ui_on_button(&ui, ATS_BTN_SHORT);
@@ -356,7 +356,7 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     (void)ats_ui_on_button(&ui, ATS_BTN_LONG);
     CHECK(ui.view == ATS_VIEW_MENU);
 
-    /* In MENU: cycle Tryb pracy (AM -> LW -> e-CzasPL defaults speaker OFF — H2!) */
+    /* In MENU: cycle Tryb pracy (AM -> LW -> PCSK-225 defaults speaker OFF — H2!) */
     (void)ats_ui_on_rotate(&ui, 1); /* ATS_MENU_MODE */
     ui.speaker_on = true;
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
@@ -365,7 +365,7 @@ static void test_eczas_tab_and_menu_checkboxes(void)
     CHECK((act & ATS_ACT_MODE_CHANGED) != 0u);
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
     CHECK(ui.mode == ATS_MODE_ECZAS_SSB);
-    CHECK(ui.speaker_on == false); /* H2: entering e-CzasPL turns speaker off by default */
+    CHECK(ui.speaker_on == false); /* H2: entering PCSK-225 turns speaker off by default */
 
     (void)ats_ui_on_rotate(&ui, 1); /* ATS_MENU_WIFI */
     act = ats_ui_on_button(&ui, ATS_BTN_SHORT);
@@ -587,7 +587,7 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     uint32_t h_rot_180 = render_full_frame_checksum(&ui, &tel, false, &non_bg);
     CHECK(h_rot_0 != h_rot_180);
 
-    /* Screen 5: Zakładka e-CzasPL (verify checkbox toggle changes rendered frame!) */
+    /* Screen 5: Zakładka PCSK-225 (verify checkbox toggle changes rendered frame!) */
     ui.view = ATS_VIEW_ECZAS_TAB;
     ui.dnr_on = false;
     uint32_t h_tab_dnr_off = render_full_frame_checksum(&ui, &tel, false, &non_bg);
@@ -633,7 +633,7 @@ static void test_strip_renderer_all_views_and_telemetry(void)
     CHECK(len > 60u);
     CHECK(strstr(line, "rot=0") != NULL);
 
-    /* H4: e-CzasPL mode without an active SSB patch reports the real 225 kHz AM tuning */
+    /* H4: PCSK-225 mode without an active SSB patch reports the real 225 kHz AM tuning */
     tel.ssb_active = false;
     len = ats_format_telemetry_line(line, sizeof(line), &ui, &tel);
     CHECK(len > 60u);
@@ -921,7 +921,7 @@ static void test_sync_window_lcd_and_hostname(void)
     tel.wifi_sync_window = true;
     tel.wifi_sync_rem_s = 165u;
 
-    /* Header pill: cyan with a 2 px amber frame on every live screen and the e-CzasPL tab */
+    /* Header pill: cyan with a 2 px amber frame on every live screen and the PCSK-225 tab */
     const ats_screen_view_t views[] = {ATS_VIEW_CLOCK, ATS_VIEW_RADIO, ATS_VIEW_ANTENNA, ATS_VIEW_ECZAS_TAB};
     uint32_t sums[4];
     for (int i = 0; i < 4; ++i) {

@@ -274,7 +274,7 @@ static void render_header(strip_ctx_t *ctx, const ats_ui_state_t *ui, const ats_
         return;
     }
     if (ui->view == ATS_VIEW_ECZAS_TAB) {
-        draw_text(ctx, 8, 2, "e-CzasPL", 2, COL_CYAN);
+        draw_text(ctx, 8, 2, "PCSK-225", 2, COL_CYAN);
         draw_sync_pill(ctx, 118, ui, tel);
         draw_battery_widget(ctx, tel);
         return;
@@ -333,13 +333,13 @@ static void render_clock_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, cons
         fill_rect(ctx, 14 + 219, 83, 1, 7, COL_BG);
     } else {
         draw_text_centered(ctx, ATS_LCD_W / 2, 26, "--:--:--", 4, COL_MUTED);
-        const char *msg = "Oczekiwanie na ramkę e-CzasPL...";
+        const char *msg = "Oczekiwanie na ramkę PCSK-225...";
         uint16_t msg_col = COL_CYAN;
         if (tel->wifi_paused_adc) {
             msg = "Wi-Fi WŁ — odbiór ADC2 (IO11) wstrzymany";
             msg_col = COL_PURPLE;
         } else if (ui->mode != ATS_MODE_ECZAS_SSB) {
-            msg = "Tryb AM — czas e-CzasPL wymaga patcha SSB";
+            msg = "Tryb AM — czas PCSK-225 wymaga patcha SSB";
             msg_col = COL_AMBER;
         } else if (!tel->patch_loaded) {
             msg = "Brak patcha SSB — wgraj w Web Monitorze";
@@ -466,7 +466,7 @@ static void render_antenna_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, co
     snprintf(line, sizeof(line), "LCD: %s", tel->panel_name[0] ? tel->panel_name : "AUTO");
     draw_text_right(ctx, 312, 27, line, 1, COL_MUTED);
 
-    draw_text(ctx, 8, 40, "Jakość e-CzasPL (CNR)", 1, COL_TEXT);
+    draw_text(ctx, 8, 40, "Jakość PCSK-225 (CNR)", 1, COL_TEXT);
     snprintf(line, sizeof(line), "%+5.1f dB", (double)tel->cnr_db);
     uint16_t cnr_col = tel->cnr_db >= 14.0f ? COL_GREEN : (tel->cnr_db >= 6.0f ? COL_AMBER : COL_RED);
     draw_text_right(ctx, 312, 40, line, 1, cnr_col);
@@ -548,7 +548,7 @@ static void render_eczas_tab_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, 
 {
     char line[64];
 
-    /* Compact live e-CzasPL view header card (y=26..58) */
+    /* Compact live PCSK-225 view header card (y=26..58) */
     fill_rect(ctx, 4, 26, 312, 32, COL_CARD);
     draw_rect_frame(ctx, 4, 26, 312, 32, COL_BORDER);
 
@@ -677,7 +677,7 @@ static void render_menu_screen(strip_ctx_t *ctx, const ats_ui_state_t *ui, const
                 draw_text_right(ctx, 304, ry + 6, "OTWÓRZ →", 1, COL_CYAN);
             } else if (item == ATS_MENU_MODE) {
                 const char *mlbl = (ui->mode == ATS_MODE_ECZAS_SSB && !tel->patch_loaded)
-                                       ? "e-CzasPL (brak patcha)"
+                                       ? "PCSK-225 (brak patcha)"
                                        : ats_mode_label_pl(ui->mode);
                 uint16_t mcol = (ui->mode == ATS_MODE_ECZAS_SSB && tel->patch_loaded)
                                     ? COL_CYAN : COL_AMBER;

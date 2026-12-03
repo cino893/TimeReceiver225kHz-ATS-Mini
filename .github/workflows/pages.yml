@@ -101,7 +101,7 @@ jobs:
 
           manifests = {
               "_site/manifest-ats-mini.json": {
-                  "name": "e-CzasPL 225 kHz (ATS-Mini V4)",
+                  "name": "PCSK-225 (ATS-Mini V4)",
                   "version": version,
                   "new_install_prompt_erase": True,
                   "builds": [
@@ -117,7 +117,7 @@ jobs:
                   ],
               },
               "_site/manifest.json": {
-                  "name": "e-CzasPL 225 kHz (XIAO ESP32-S3)",
+                  "name": "PCSK-225 (XIAO ESP32-S3)",
                   "version": version,
                   "new_install_prompt_erase": True,
                   "builds": [

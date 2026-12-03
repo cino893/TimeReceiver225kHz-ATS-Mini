@@ -1,4 +1,4 @@
-# ESP32 e-CzasPL receiver
+# ESP32 PCSK-225 receiver
 
 Host-tested receiver for the Polish long-wave time service (PCSK-225, 225 kHz).
 The on-air frame is 12 bytes at 50 bit/s, phase-modulated on the AM carrier.
@@ -230,6 +230,7 @@ Official protocol and reference receiver PDFs are archived in [`doc/spec/`](../d
 
 - Frame, CRC, RS, and on-air vectors: checked against the PCSK-225 PDFs as well as sp5wwp/e-Czas `4f3d056` and sp6hfe/e-CzasPL `01c450fc`. The reference decoders were not copied.
 - Modulation and the 1PPS instant: Sadowski, Metrol. Meas. Syst. 32(4) 2025, and the GUM PCSK-225 specifications.
+- Service quality and transmitter emission drift: Sadowski et al., IEEE Access 14, 2026, doi:10.1109/ACCESS.2026.3710428 ([`doc/spec/`](../doc/spec/Evaluation_of_the_e-Czas_Radio_Time_Dissemination_Service_Quality_Based_on_Real_Measurements.pdf), CC BY-NC-ND 4.0). Same 40 Hz baseband LPF and preamble-triangle correlation as `core/`. Their reference receivers measured a slow emission-time drift (−3.8 ms in July 2025 to +8.1 ms in March 2026), which `ECZAS_T0_OFFSET_US` cannot follow; only a GPS 1PPS comparison shows it.
 - NMEA sentences: `$GPRMC` UTC output matching the original e-Czas receiver format.
 - Recordings: `tools/fetch_samples.sh` (GPL-3.0 upstream, not committed).
 - Front end: Rev 2.1 KiCad 10 design in [`hardware/README.md`](hardware/README.md), ferrite data from J-K-Kowalski PCSK225-Antenna.

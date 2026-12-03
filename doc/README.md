@@ -1,6 +1,6 @@
-# Dokumentacja projektu e-CzasPL 225 kHz
+# Dokumentacja projektu PCSK-225
 
-Centralny spis poradników, dokumentacji technicznej oraz oficjalnych specyfikacji systemu nadawania czasu urzędowego **e-CzasPL (PCSK-225, 225 kHz, Solec Kujawski)**.
+Centralny spis poradników, dokumentacji technicznej oraz oficjalnych specyfikacji sygnału czasu urzędowego **PCSK-225 (225 kHz, Solec Kujawski)**, nadawanego przez Główny Urząd Miar w ramach projektu **e-CzasPL** (usługa **e-Czas Radio**).
 
 ## Szybkie linki
 
@@ -26,7 +26,7 @@ Centralny spis poradników, dokumentacji technicznej oraz oficjalnych specyfikac
 | `ESP32/hardware/ats_mini/` | **⭐ Główny projekt sprzętowy:** generator i schemat KiCad 10 modyfikacji **ATS-Mini V4** (`ats_mini_eczas_mod.kicad_sch`, `0/0 ERC`, PDF/SVG) oraz render lutowania HD `2400×1500` (`ats_mini_v4_wiring_render.png`). |
 | `ESP32/hardware/head/`, `main/` | Alternatywny projekt DIY (Rev 2.2, KiCad 10 `0/0 ERC`, `0/0 DRC`) i gotowe pakiety JLCPCB PCBA dla **Seeed Studio XIAO ESP32-S3**. |
 | `ESP32/firmware/` | Firmware ESP-IDF 5.5.3 dla **`[env:ats_mini_esp32s3]`** (cel główny) oraz **`[env:seeed_xiao_esp32s3]`** (cel DIY). |
-| `ESP32/core/`, `ESP32/app/` | Przenośny silnik DSP i dekoder ramki czasu e-CzasPL 225 kHz w czystym C (wspólny dla obu płytek i testów hosta). |
+| `ESP32/core/`, `ESP32/app/` | Przenośny silnik DSP i dekoder ramki czasu PCSK-225 w czystym C (wspólny dla obu płytek i testów hosta). |
 | `site/` | Polski **Web Flasher (1 klik, ATS-Mini V4 domyślnie)** + Monitor na żywo + klient-side uploader lokalnego patcha SSB do NVS (GitHub Pages). |
 | `tools/` | Skrypty wgrywania CLI (`flash.ps1`, `flash.sh` — domyślnie `ats-mini`, opcjonalnie `-Board xiao` / `--board xiao`) oraz testy parsera WWW (`test_web_parser.mjs`). |
 
@@ -35,9 +35,16 @@ Centralny spis poradników, dokumentacji technicznej oraz oficjalnych specyfikac
 Wszystkie 4 oryginalne dokumenty PDF opisujące protokół PCSK-225 oraz referencyjny moduł odbiorczy zostały uporządkowane w katalogu [`doc/spec/`](spec/):
 
 ### Wersja polska
-- [**`e-CzasPL-Opis-ramki-czasu-e-Czas-Radio.pdf`**](spec/e-CzasPL-Opis-ramki-czasu-e-Czas-Radio.pdf) — oficjalny opis struktury 12-bajtowej ramki czasu e-CzasPL (PCSK-225), kodowania korekcyjnego, scramblingu, pól czasu UTC/CET/CEST i sekund przestępnych.
+- [**`e-CzasPL-Opis-ramki-czasu-e-Czas-Radio.pdf`**](spec/e-CzasPL-Opis-ramki-czasu-e-Czas-Radio.pdf) — oficjalny opis struktury 12-bajtowej ramki czasu PCSK-225 (225 kHz), kodowania korekcyjnego, scramblingu, pól czasu UTC/CET/CEST i sekund przestępnych.
 - [**`e-CzasPL-Opis-projektu-przykladowego-modulu-odbiorczego-e-Czas-Radio.pdf`**](spec/e-CzasPL-Opis-projektu-przykladowego-modulu-odbiorczego-e-Czas-Radio.pdf) — opis referencyjnego modułu odbiorczego e-Czas Radio (parametry modulacji fazowej na fali 225 kHz, wyjścia 1PPS/NMEA i wymagania odbiornika).
 
 ### English version
 - [**`PCSK-225 - Distribution of official time on long waves.pdf`**](spec/PCSK-225%20-%20Distribution%20of%20official%20time%20on%20long%20waves.pdf) — angielskojęzyczna specyfikacja struktury ramki czasu, transmisji fazowej na nośnej 225 kHz Programu Pierwszego Polskiego Radia i znaczenia poszczególnych pól danych.
 - [**`Simple Time Receiver for PCSK-225.pdf`**](spec/Simple%20Time%20Receiver%20for%20PCSK-225.pdf) — angielskojęzyczna dokumentacja przykładowego prostego odbiornika sygnału czasu PCSK-225.
+
+### Pomiary jakości sygnału (artykuł naukowy)
+- [**`Evaluation_of_the_e-Czas_Radio_Time_Dissemination_Service_Quality_Based_on_Real_Measurements.pdf`**](spec/Evaluation_of_the_e-Czas_Radio_Time_Dissemination_Service_Quality_Based_on_Real_Measurements.pdf) — J. Sadowski, P. Rajchowski, P. Skokowski, J. Stefański, *„Evaluation of the ‘e-Czas Radio’ Time Dissemination Service Quality Based on Real Measurements”*, IEEE Access, vol. 14, pp. 101429–101444, 2026, doi: [10.1109/ACCESS.2026.3710428](https://doi.org/10.1109/ACCESS.2026.3710428). Licencja [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) — plik dołączony bez zmian. Pomiary trzema odbiornikami (28, 152 i 262 km od Solca Kujawskiego, VI 2025 – III 2026), w skrócie:
+  - po korekcie dryfu nadajnika 90% pomiarów momentu odbioru ramki mieści się w ±100 µs (deklaracja GUM: ±10 ms);
+  - **dryf nadajnika:** ramki wychodziły ok. 3,8 ms za wcześnie (VII 2025), a ok. 8,1 ms za późno (III 2026) — ok. 1 ms na 21,5 dnia; odbiornik bez zewnętrznego wzorca (GPS 1PPS) nie może tego skorygować;
+  - ramki czasu nadawane są nieregularnie, **co najmniej jedna na minutę** (pozostałe sloty 3 s służą też innym transmisjom);
+  - straty ramek: ≤ 0,1% średnio, do 5% podczas burzy; w nocy powyżej ~250 km rozrzut rośnie przez falę przestrzenną.

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Wgrywa gotowy obraz firmware e-CzasPL 225 kHz na ATS-Mini V4 (domyślnie) lub Seeed Studio XIAO ESP32-S3.
+    Wgrywa gotowy obraz firmware PCSK-225 na ATS-Mini V4 (domyślnie) lub Seeed Studio XIAO ESP32-S3.
 
 .DESCRIPTION
     Alternatywa wiersza poleceń dla użytkowników bez przeglądarki Chrome/Edge.
@@ -112,7 +112,7 @@ function Test-MergedBinary {
     Write-Host "Zweryfikowano obraz: $($info.FullName) ($($info.Length) bajtów, nagłówek 0xE9 OK)." -ForegroundColor Green
 }
 
-Write-Host "=== e-CzasPL 225 kHz — wgrywanie firmware na $BoardLabel ===" -ForegroundColor Cyan
+Write-Host "=== PCSK-225 — wgrywanie firmware na $BoardLabel ===" -ForegroundColor Cyan
 
 $esptoolCmd = Find-Esptool
 if (-not $esptoolCmd) {
@@ -176,7 +176,7 @@ try {
     }
 
     Write-Host ""
-    Write-Host "Gotowe! Firmware e-CzasPL 225 kHz został wgrany poprawnie." -ForegroundColor Green
+    Write-Host "Gotowe! Firmware PCSK-225 został wgrany poprawnie." -ForegroundColor Green
     Write-Host "Podgląd zegara i jakości sygnału na żywo (115200 baud): $WebFlasherUrl" -ForegroundColor Cyan
 } finally {
     if (-not [string]::IsNullOrWhiteSpace($tempFile) -and (Test-Path -LiteralPath $tempFile)) {

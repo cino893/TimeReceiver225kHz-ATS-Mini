@@ -1,4 +1,4 @@
-/* On-air and synthetic e-CzasPL frames from the plan, section 3.10. */
+/* On-air and synthetic PCSK-225 frames from the plan, section 3.10. */
 #ifndef ECZAS_TEST_VECTORS_FRAMES_H
 #define ECZAS_TEST_VECTORS_FRAMES_H
 

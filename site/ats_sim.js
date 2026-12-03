@@ -1,6 +1,6 @@
 /*
  * ATS-Mini V4 (ESP32-S3 + SI4732) — pixel-exact JavaScript port of the
- * e-CzasPL 225 kHz firmware LCD UI (320×170 RGB565) and rotary encoder logic.
+ * PCSK-225 firmware LCD UI (320×170 RGB565) and rotary encoder logic.
  *
  * Ground truth (1:1 ports, verified pixel-by-pixel against the real C code in CI):
  *   ESP32/firmware/src/ats_mini_font.{h,c}   — 5×10 UTF-8 bitmap font (Polish diacritics)
@@ -64,10 +64,10 @@ export const USB_REBOOT = Object.freeze({ NONE: 0, MODE: 1, BOOTLOADER: 2 });
 export const USB_MODE = Object.freeze({ MONITOR: 0, TIME_NMEA: 1, RADIO_UAC: 2, RADIO_TIME: 3, COUNT: 4 });
 export const ECZAS_USB_VID = 0x303a;
 export const USB_MODES = Object.freeze([
-  Object.freeze({ mode: 0, token: 'monitor', cmd: 'MONITOR', label_pl: 'Monitor', product: 'e-CzasPL 225kHz Monitor', profile: 'CDC-ACM', pid: 0x4001, has_cdc: true, has_uac: false, cdc_is_nmea: false }),
-  Object.freeze({ mode: 1, token: 'time', cmd: 'TIME', label_pl: 'Czas (NMEA)', product: 'e-CzasPL 225kHz Czas NMEA', profile: 'CDC-ACM-NMEA', pid: 0x4002, has_cdc: true, has_uac: false, cdc_is_nmea: true }),
-  Object.freeze({ mode: 2, token: 'radio', cmd: 'RADIO', label_pl: 'Radio (Audio)', product: 'e-CzasPL 225kHz Radio', profile: 'UAC1', pid: 0x4003, has_cdc: false, has_uac: true, cdc_is_nmea: false }),
-  Object.freeze({ mode: 3, token: 'radio_time', cmd: 'RADIO_TIME', label_pl: 'Radio+Czas', product: 'e-CzasPL 225kHz Radio+Czas', profile: 'UAC1+CDC-IAD', pid: 0x4004, has_cdc: true, has_uac: true, cdc_is_nmea: true }),
+  Object.freeze({ mode: 0, token: 'monitor', cmd: 'MONITOR', label_pl: 'Monitor', product: 'PCSK-225 Monitor', profile: 'CDC-ACM', pid: 0x4001, has_cdc: true, has_uac: false, cdc_is_nmea: false }),
+  Object.freeze({ mode: 1, token: 'time', cmd: 'TIME', label_pl: 'Czas (NMEA)', product: 'PCSK-225 Czas NMEA', profile: 'CDC-ACM-NMEA', pid: 0x4002, has_cdc: true, has_uac: false, cdc_is_nmea: true }),
+  Object.freeze({ mode: 2, token: 'radio', cmd: 'RADIO', label_pl: 'Radio (Audio)', product: 'PCSK-225 Radio', profile: 'UAC1', pid: 0x4003, has_cdc: false, has_uac: true, cdc_is_nmea: false }),
+  Object.freeze({ mode: 3, token: 'radio_time', cmd: 'RADIO_TIME', label_pl: 'Radio+Czas', product: 'PCSK-225 Radio+Czas', profile: 'UAC1+CDC-IAD', pid: 0x4004, has_cdc: true, has_uac: true, cdc_is_nmea: true }),
 ]);
 
 export const usbModeSanitize = (m) => (Number.isInteger(m) && m >= 0 && m < USB_MODE.COUNT ? m : USB_MODE.MONITOR);
@@ -779,7 +779,7 @@ export function describeActions(acts) {
 const PL_WEEKDAYS = ['Niedziela', 'Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota'];
 
 export const PL_MENU_LABELS = Object.freeze([
-  'Zakładka e-CzasPL', 'Tryb pracy', 'Serwer HTTP + Wi-Fi', 'Filtr szumów USB', 'Tryb USB',
+  'Zakładka PCSK-225', 'Tryb pracy', 'Serwer HTTP + Wi-Fi', 'Filtr szumów USB', 'Tryb USB',
   'Głośnik wewnętrzny', 'Głośność', 'Strojenie BFO', 'Częstotliwość LW', 'Jasność ekranu',
   'Obrót ekranu', 'Enkoder', 'Tryb wgrywania (BOOT)', 'Powrót',
 ]);
@@ -796,7 +796,7 @@ export function effectiveFreqKhz(ui) {
   return ui.lw_freq_khz;
 }
 
-/** e-CzasPL mode without an active SSB patch falls back to 225 kHz AM (never 224 kHz AM). */
+/** PCSK-225 mode without an active SSB patch falls back to 225 kHz AM (never 224 kHz AM). */
 export function tunedFreqKhz(ui, ssbActive) {
   if (ui && ui.mode === MODE.ECZAS_SSB && !ssbActive) return SI4732_ECZAS_AM_KHZ;
   return effectiveFreqKhz(ui);
@@ -807,7 +807,7 @@ export function modeName(mode) {
 }
 
 export function modeLabelPl(mode) {
-  return ['e-CzasPL 225', 'Jedynka AM', 'Fale Długie'][mode] || 'Jedynka AM';
+  return ['PCSK-225', 'Jedynka AM', 'Fale Długie'][mode] || 'Jedynka AM';
 }
 
 export function viewName(view) {
@@ -1292,7 +1292,7 @@ function renderHeader(ctx, ui, tel) {
     return;
   }
   if (ui.view === VIEW.ECZAS_TAB) {
-    drawText(ctx, 8, 2, 'e-CzasPL', 2, COL.CYAN);
+    drawText(ctx, 8, 2, 'PCSK-225', 2, COL.CYAN);
     drawSyncPill(ctx, 118, ui, tel);
     drawBatteryWidget(ctx, tel);
     return;
@@ -1349,13 +1349,13 @@ function renderClockScreen(ctx, ui, tel) {
     fillRect(ctx, 14 + 219, 83, 1, 7, COL.BG);
   } else {
     drawTextCentered(ctx, ATS_LCD_W / 2, 26, '--:--:--', 4, COL.MUTED);
-    let msg = 'Oczekiwanie na ramkę e-CzasPL...';
+    let msg = 'Oczekiwanie na ramkę PCSK-225...';
     let msgCol = COL.CYAN;
     if (tel.wifi_paused_adc) {
       msg = 'Wi-Fi WŁ — odbiór ADC2 (IO11) wstrzymany';
       msgCol = COL.PURPLE;
     } else if (ui.mode !== MODE.ECZAS_SSB) {
-      msg = 'Tryb AM — czas e-CzasPL wymaga patcha SSB';
+      msg = 'Tryb AM — czas PCSK-225 wymaga patcha SSB';
       msgCol = COL.AMBER;
     } else if (!tel.patch_loaded) {
       msg = 'Brak patcha SSB — wgraj w Web Monitorze';
@@ -1476,7 +1476,7 @@ function renderAntennaScreen(ctx, ui, tel) {
   line = snprintf(64, 'LCD: %s', panel.length ? panel : 'AUTO');
   drawTextRight(ctx, 312, 27, line, 1, COL.MUTED);
 
-  drawText(ctx, 8, 40, 'Jakość e-CzasPL (CNR)', 1, COL.TEXT);
+  drawText(ctx, 8, 40, 'Jakość PCSK-225 (CNR)', 1, COL.TEXT);
   line = snprintf(64, '%+5.1f dB', cnr);
   const cnrCol = cnr >= 14 ? COL.GREEN : cnr >= 6 ? COL.AMBER : COL.RED;
   drawTextRight(ctx, 312, 40, line, 1, cnrCol);
@@ -1661,7 +1661,7 @@ function renderMenuScreen(ctx, ui, tel) {
       if (item === MENU.ECZAS_TAB) {
         drawTextRight(ctx, 304, ry + 6, 'OTWÓRZ →', 1, COL.CYAN);
       } else if (item === MENU.MODE) {
-        const mlbl = ui.mode === MODE.ECZAS_SSB && !tel.patch_loaded ? 'e-CzasPL (brak patcha)' : modeLabelPl(ui.mode);
+        const mlbl = ui.mode === MODE.ECZAS_SSB && !tel.patch_loaded ? 'PCSK-225 (brak patcha)' : modeLabelPl(ui.mode);
         const mcol = ui.mode === MODE.ECZAS_SSB && tel.patch_loaded ? COL.CYAN : COL.AMBER;
         drawTextRight(ctx, 304, ry + 6, mlbl, 1, mcol);
       } else if (item === MENU.ROTATION) {

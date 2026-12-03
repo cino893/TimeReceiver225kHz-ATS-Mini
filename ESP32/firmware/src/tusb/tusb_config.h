@@ -1,7 +1,7 @@
 #ifndef ECZAS_TUSB_CONFIG_H
 #define ECZAS_TUSB_CONFIG_H
 
-/* TinyUSB configuration for the e-CzasPL 225 kHz receiver (ESP32-S3 USB-OTG,
+/* TinyUSB configuration for the PCSK-225 receiver (ESP32-S3 USB-OTG,
  * internal full-speed PHY on GPIO19/20). Injected into the espressif/tinyusb
  * component's include path by src/CMakeLists.txt. One firmware serves four
  * descriptor sets (usb_device.c), so CDC and UAC1 are both compiled in. */

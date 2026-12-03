@@ -15,7 +15,7 @@
 
 typedef struct wifi_time_update {
     int64_t posix_us;           /* UTC POSIX microseconds (0 if unset) */
-    int64_t ref_unix_sec;       /* Last valid e-CzasPL frame unix_sec */
+    int64_t ref_unix_sec;       /* Last valid PCSK-225 frame unix_sec */
     int64_t local_us_at_update; /* eczas_hal_read_us() at capture */
     int has_fix;
     uint8_t leap_ind;           /* 0=none, 1=+1s, 2=-1s */

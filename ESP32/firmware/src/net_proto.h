@@ -42,8 +42,8 @@ typedef struct net_ntp_clock {
     uint32_t unix_usec;       /* 0..999999 */
     int has_fix;              /* 1 = atomic lock (Stratum 1), 0 = unsync (Stratum 16) */
     uint8_t leap_ind;         /* 0=none, 1=+1s, 2=-1s (forced to 3 when !has_fix) */
-    int64_t ref_unix_sec;     /* Last valid e-CzasPL frame unix_sec (<=0 uses unix_sec) */
-    uint32_t holdover_age_s;  /* Seconds since last verified e-CzasPL fix (0=auto from ref) */
+    int64_t ref_unix_sec;     /* Last valid PCSK-225 frame unix_sec (<=0 uses unix_sec) */
+    uint32_t holdover_age_s;  /* Seconds since last verified PCSK-225 fix (0=auto from ref) */
 } net_ntp_clock_t;
 
 typedef struct pcm_ringbuf {
@@ -92,7 +92,7 @@ typedef struct net_wifi_cmd {
     char pass[NET_WIFI_PASS_MAX + 1u];
 } net_wifi_cmd_t;
 
-/* Compute effective holdover age (seconds since last verified e-CzasPL fix). */
+/* Compute effective holdover age (seconds since last verified PCSK-225 fix). */
 uint32_t net_proto_ntp_holdover_age(const net_ntp_clock_t *clk);
 
 /* Returns 1 if NTP clock is synchronized (Stratum 1), 0 if unsync / expired holdover. */

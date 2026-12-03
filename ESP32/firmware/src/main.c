@@ -359,7 +359,7 @@ static void ats_wifi_apply(int enable, const char *ssid, const char *pass)
     wifi_server_emit_status();
 }
 
-/* app_task, ~4 Hz: run the pure-C xx:57 scheduler on the e-CzasPL clock. */
+/* app_task, ~4 Hz: run the pure-C xx:57 scheduler on the PCSK-225 clock. */
 static void ats_sync_poll(void)
 {
     int64_t now_local = eczas_hal_read_us();
@@ -713,7 +713,7 @@ static void drain_adc(void)
 #ifdef BOARD_ATS_MINI_V4
         else if (audio_usb || uac) {
             /* C1: ATS-Mini ADC2 runs natively at 8 kS/s — 1:1 audio without 5:1 decimation!
-             * buf[] itself stays untouched: the e-CzasPL phase demodulator always gets
+             * buf[] itself stays untouched: the PCSK-225 phase demodulator always gets
              * the raw IO11 samples; only the UAC1 copy is notch-filtered. */
             static ats_audio_decim_t s_ats_dec;
             static usb_notch_t s_notch;
@@ -727,7 +727,7 @@ static void drain_adc(void)
             for (int i = 0; i < n; i++) {
                 int16_t pcm = ats_audio_process_8k_sample(&s_ats_dec, buf[i], dnr != 0);
                 if (uac) {
-                    /* e-CzasPL 224 kHz USB: remove the 988.7 Hz carrier whistle for listening */
+                    /* PCSK-225 (224 kHz USB): remove the 988.7 Hz carrier whistle for listening */
                     usb_dev_uac_push_8k(ssb ? usb_notch_process(&s_notch, pcm) : pcm);
                 }
                 if (audio_usb) {

@@ -1,4 +1,4 @@
-menu "e-CzasPL receiver"
+menu "PCSK-225 receiver"
 
 choice ECZAS_NMEA_BAUD
     prompt "NMEA UART baud rate"
@@ -27,7 +27,7 @@ choice ECZAS_DEFAULT_RX_MODE
     help
         Narrowband (LO 225.9887 kHz, IF 988.70 Hz) maximizes indoor atomic-clock
         sensitivity. Wideband Radio (LO 215.0538 kHz, IF 9946.24 Hz) receives
-        Polskie Radio Program I (Jedynka AM) and e-CzasPL clock simultaneously.
+        Polskie Radio Program I (Jedynka AM) and PCSK-225 clock simultaneously.
         Can be switched live at runtime via USB commands (MODE TIME / MODE RADIO).
 
 config ECZAS_DEFAULT_RX_MODE_NARROWBAND

@@ -1,5 +1,5 @@
 {
-  "name": "e-CzasPL 225 kHz (XIAO ESP32-S3)",
+  "name": "PCSK-225 (XIAO ESP32-S3)",
   "version": "dev",
   "new_install_prompt_erase": true,
   "builds": [

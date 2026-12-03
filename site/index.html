@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#070b14" />
-  <title>e-CzasPL 225 kHz (PCSK-225) — Wgrywanie firmware i monitor zegara (ATS-Mini V4 &amp; XIAO ESP32-S3)</title>
+  <title>PCSK-225 (225 kHz) — Wgrywanie firmware i monitor zegara (ATS-Mini V4 &amp; XIAO ESP32-S3)</title>
   <meta
     name="description"
-    content="Wgraj firmware odbiornika czasu atomowego e-CzasPL (sygnał czasu PCSK-225, 225 kHz) na kieszonkowe radio ATS-Mini V4 (główna metoda) lub Seeed Studio XIAO ESP32-S3 jednym kliknięciem w przeglądarce."
+    content="Wgraj firmware odbiornika czasu atomowego sygnału czasu PCSK-225 (225 kHz) na kieszonkowe radio ATS-Mini V4 (główna metoda) lub Seeed Studio XIAO ESP32-S3 jednym kliknięciem w przeglądarce."
   />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%23070b14%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%276%27 fill=%27%2338bdf8%27/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
@@ -19,9 +19,9 @@
 <body>
   <header class="topbar">
     <div class="container topbar-inner">
-      <a class="brand" href="./index.html" aria-label="e-CzasPL 225 kHz — strona główna" data-i18n-attr="aria-label:a_home">
+      <a class="brand" href="./index.html" aria-label="PCSK-225 — strona główna" data-i18n-attr="aria-label:a_home">
         <span class="brand-dot" aria-hidden="true"></span>
-        <h1 class="brand-title">e-CzasPL <span class="brand-freq">225 kHz</span></h1>
+        <h1 class="brand-title">PCSK-225 <span class="brand-freq">225 kHz</span></h1>
         <span id="fw-version-pill" class="pill pill-version" title="Wersja firmware (manifest ESP Web Tools)" data-i18n-attr="title:a_fw_version">—</span>
       </a>
 
@@ -99,7 +99,7 @@
           </div>
 
           <span class="eyebrow" data-i18n="flash_eyebrow">Bez instalacji • Chrome / Edge / Opera</span>
-          <h2 id="flasher-heading" class="hero-title" data-i18n="flash_title">Zegar atomowy e‑CzasPL w 1 klik</h2>
+          <h2 id="flasher-heading" class="hero-title" data-i18n="flash_title">Zegar atomowy PCSK‑225 w 1 klik</h2>
           <p id="hero-lead" class="hero-lead" data-i18n="hero_lead_ats">
             Zamień kieszonkowe radio ATS-Mini V4 w zegar synchronizowany sygnałem czasu PCSK-225 (225 kHz) z Solca Kujawskiego — Jedynka AM działa od razu.
           </p>
@@ -137,7 +137,7 @@
           <ol class="steps-strip" aria-label="3 kroki" data-i18n-attr="aria-label:a_steps">
             <li><span class="step-n">1</span><span id="flash-step1" data-i18n="flash_step1_ats">Podłącz <strong>ATS-Mini V4</strong> i wgraj firmware</span></li>
             <li><span class="step-n">2</span><span id="flash-step2" data-i18n="flash_step2_ats">Wgraj <strong>Patch SSB</strong> poniżej (wymagany!)</span></li>
-            <li><span class="step-n">3</span><span id="flash-step3" data-i18n="flash_step3_ats"><strong>Gotowe</strong> — zegar e-CzasPL działa</span></li>
+            <li><span class="step-n">3</span><span id="flash-step3" data-i18n="flash_step3_ats"><strong>Gotowe</strong> — zegar PCSK-225 działa</span></li>
           </ol>
 
           <p class="muted-sm flash-boot-note" data-i18n="flash_boot_note">
@@ -157,14 +157,14 @@
               <canvas id="lcd-preview" class="lcd-canvas" width="320" height="170" aria-hidden="true"></canvas>
               <span class="lcd-fallback" aria-hidden="true">
                 <span class="lcd-fb-time">12:34:56</span>
-                <span class="lcd-fb-sub">ZEGAR ATOMOWY • e-CzasPL</span>
+                <span class="lcd-fb-sub">ZEGAR ATOMOWY • PCSK-225</span>
               </span>
             </a>
             <div class="showcase-meta">
               <span class="showcase-caption" data-i18n="show_ats_caption">Prawdziwy interfejs firmware — renderowany na żywo</span>
               <ul class="feature-pills">
                 <li data-i18n="show_ats_f1">Ekran 320×170 PL</li>
-                <li data-i18n="show_ats_f2">Jedynka AM + e-CzasPL</li>
+                <li data-i18n="show_ats_f2">Jedynka AM + PCSK-225</li>
                 <li data-i18n="show_ats_f3">Auto-synchr. :57</li>
               </ul>
               <div class="showcase-actions">
@@ -217,7 +217,7 @@
               <span class="pill pill-warn" data-i18n="ats_patch_required_badge">Wymagany do zegara</span>
             </div>
             <p class="patch-required-alert" data-i18n="ats_patch_required_desc">
-              <strong>Bardzo ważne:</strong> bez tego patcha <strong>nie działa funkcja zegara e-CzasPL (225 kHz)</strong> — radio odbiera wtedy tylko zwykłe AM (Jedynka 225 kHz).
+              <strong>Bardzo ważne:</strong> bez tego patcha <strong>nie działa funkcja zegara PCSK-225 (225 kHz)</strong> — radio odbiera wtedy tylko zwykłe AM (Jedynka 225 kHz).
             </p>
           </div>
           <div class="panel-pills">
@@ -289,7 +289,7 @@
           <div class="disclosure-body ats-preview-box">
             <div class="ats-preview-text">
               <p data-i18n="ats_prev_desc">
-                Polskie Radio Jedynka 225 kHz AM działa od razu bez lutowania. Aby odbierać czas atomowy e-CzasPL w ESP32-S3, podłącz audio z gniazda 3,5 mm (Wariant A — duże pady) lub z <strong>SI4732 Pin 1 (LOUT)</strong> przez 1 kΩ (Wariant B — 1 kabelek) do <strong>Pin 19 = IO11</strong> (5. pad od lewej na dolnej krawędzi ESP32-S3-WROOM-1). Kliknij rysunek, aby otworzyć go w pełnej rozdzielczości HD.
+                Polskie Radio Jedynka 225 kHz AM działa od razu bez lutowania. Aby odbierać czas atomowy PCSK-225 w ESP32-S3, podłącz audio z gniazda 3,5 mm (Wariant A — duże pady) lub z <strong>SI4732 Pin 1 (LOUT)</strong> przez 1 kΩ (Wariant B — 1 kabelek) do <strong>Pin 19 = IO11</strong> (5. pad od lewej na dolnej krawędzi ESP32-S3-WROOM-1). Kliknij rysunek, aby otworzyć go w pełnej rozdzielczości HD.
               </p>
               <div class="ats-preview-links">
                 <a
@@ -308,7 +308,7 @@
               <img
                 src="./assets/ats_mini_v4_wiring_render.png"
                 data-fallback="https://raw.githubusercontent.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/main/ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png"
-                alt="Schemat podłączenia modyfikacji e-CzasPL na płycie ATS-Mini V4 (Pin 19 IO11)" data-i18n-attr="alt:a_img_wiring"
+                alt="Schemat podłączenia modyfikacji PCSK-225 na płycie ATS-Mini V4 (Pin 19 IO11)" data-i18n-attr="alt:a_img_wiring"
                 loading="lazy"
               />
             </a>
@@ -464,7 +464,7 @@
 
           <div class="minute-block">
             <div class="minute-head">
-              <span class="metric-label" data-i18n="prog_title">Minuta • ramka e-CzasPL co 3 s</span>
+              <span class="metric-label" data-i18n="prog_title">Minuta • ramka PCSK-225 co 3 s</span>
               <span id="minute-sec-label" class="mono-xs">-- / 60 s</span>
             </div>
             <div class="minute-track">
@@ -561,7 +561,7 @@
           <div class="ctrl-row">
             <div class="mode-segmented" role="group" aria-label="Tryb radia ATS-Mini V4" data-i18n-attr="aria-label:a_ats_mode">
               <button id="btn-ats-am" class="mode-btn" type="button" disabled data-i18n="ats_btn_am">Jedynka 225 kHz AM</button>
-              <button id="btn-ats-eczas" class="mode-btn" type="button" disabled data-i18n="ats_btn_eczas">e-CzasPL 224 kHz USB</button>
+              <button id="btn-ats-eczas" class="mode-btn" type="button" disabled data-i18n="ats_btn_eczas">PCSK-225 (224 kHz USB)</button>
               <button id="btn-ats-lw" class="mode-btn" type="button" disabled data-i18n="ats_btn_lw">Fale długie (LW)</button>
             </div>
             <div class="mode-segmented" role="group" aria-label="BFO i głośność ATS-Mini V4" data-i18n-attr="aria-label:a_ats_bfo_vol">
@@ -575,7 +575,7 @@
 
           <div id="ats-patch-shortcut" class="ats-patch-shortcut">
             <span class="muted-sm" data-i18n="ats_patch_moved_note">
-              Patch SSB SI4732 (wymagany do działania zegara e-CzasPL) wgrywasz bezpośrednio w zakładce <strong>⚡ Wgrywanie</strong>.
+              Patch SSB SI4732 (wymagany do działania zegara PCSK-225) wgrywasz bezpośrednio w zakładce <strong>⚡ Wgrywanie</strong>.
             </span>
             <button class="btn btn-secondary btn-sm" type="button" data-goto-patch data-i18n="ats_goto_flash_patch">
               ⚡ Wgraj Patch SSB →
@@ -734,7 +734,7 @@
             <summary><span class="disc-title" data-i18n="details_tech">Szczegóły techniczne</span></summary>
             <div class="disclosure-body">
               <p class="audio-note" data-i18n="audio_honest_note">
-                <strong>Rev 2.2 na żywo:</strong> Jednoczesny odbiór <strong>Polskiego Radia Program I (Jedynka, AM na 225 kHz)</strong> i <strong>zegara atomowego e-CzasPL (PM na 225 kHz)</strong> działa na pojedynczym XIAO ESP32-S3. W trybie szerokopasmowym (LO = 215,05 kHz, IF = 9,95 kHz) DSP rozdziela kanał zegara (DDC → 988,7 Hz) oraz obwiednię AM 8 kHz (ortogonalną do modulacji fazy ±1 rad) na sprzętowe wyjście <code>J6 AUDIO_OUT (D2/GPIO3)</code> i opcjonalny strumień USB. Oba filtry Web Audio (DSP DNR i AI mowy) działają w 100% lokalnie w przeglądarce (domyślnie WYŁ, 0% obciążenia ESP32).
+                <strong>Rev 2.2 na żywo:</strong> Jednoczesny odbiór <strong>Polskiego Radia Program I (Jedynka, AM na 225 kHz)</strong> i <strong>zegara atomowego PCSK-225 (PM na 225 kHz)</strong> działa na pojedynczym XIAO ESP32-S3. W trybie szerokopasmowym (LO = 215,05 kHz, IF = 9,95 kHz) DSP rozdziela kanał zegara (DDC → 988,7 Hz) oraz obwiednię AM 8 kHz (ortogonalną do modulacji fazy ±1 rad) na sprzętowe wyjście <code>J6 AUDIO_OUT (D2/GPIO3)</code> i opcjonalny strumień USB. Oba filtry Web Audio (DSP DNR i AI mowy) działają w 100% lokalnie w przeglądarce (domyślnie WYŁ, 0% obciążenia ESP32).
               </p>
             </div>
           </details>
@@ -769,7 +769,7 @@
           </div>
 
           <p class="info-line" data-i18n="wifi_sync_info">
-            ⏱️ ATS-Mini V4 co godzinę o <strong>xx:57</strong> wstrzymuje Wi-Fi i nasłuchuje e-CzasPL, a po zweryfikowanej ramce (CRC OK, najpóźniej o xx:00) wznawia HTTP i NTP.
+            ⏱️ ATS-Mini V4 co godzinę o <strong>xx:57</strong> wstrzymuje Wi-Fi i nasłuchuje PCSK-225, a po zweryfikowanej ramce (CRC OK, najpóźniej o xx:00) wznawia HTTP i NTP.
           </p>
 
           <div id="wifi-links-box" class="wifi-links-grid hidden">
@@ -892,7 +892,7 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <span data-i18n="footer_left">Odbiornik czasu e-CzasPL 225 kHz (PCSK-225, GUM / Solec Kujawski) • Open Source</span>
+      <span data-i18n="footer_left">Odbiornik czasu PCSK-225 (225 kHz, GUM / Solec Kujawski) • Open Source</span>
       <nav class="footer-links" aria-label="Dokumentacja" data-i18n-attr="aria-label:a_docs">
         <a
           href="https://github.com/cino893/odbiornik-czasu-polskiego-225khz-ats-mini/blob/main/doc/START.md"

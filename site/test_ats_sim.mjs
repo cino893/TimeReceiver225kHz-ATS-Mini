@@ -330,7 +330,7 @@ test('menu scroll, numeric edit bounds and checkbox toggles', () => {
   ui.mode = MODE.LW_TUNE;
   assert.equal(uiButton(ui, BTN.SHORT), ACT.RADIO_APPLY | ACT.MODE_CHANGED);
   assert.equal(ui.mode, MODE.ECZAS_SSB);
-  assert.equal(ui.speaker_on, false, 'entering e-CzasPL mode mutes the speaker (H2)');
+  assert.equal(ui.speaker_on, false, 'entering PCSK-225 mode mutes the speaker (H2)');
 
   goto(MENU.BACK);
   uiButton(ui, BTN.SHORT);
@@ -349,7 +349,7 @@ test('antenna screen rotation tunes BFO ±100 Hz (or LW kHz in LW mode)', () => 
   assert.equal(ui.lw_freq_khz, 224);
 });
 
-test('Zakładka e-CzasPL: scroll, checkbox toggles, quick views and back', () => {
+test('Zakładka PCSK-225: scroll, checkbox toggles, quick views and back', () => {
   const ui = createSimState();
   uiStep(ui, 0, BTN.SHORT);
   uiStep(ui, 0, BTN.SHORT);
@@ -539,7 +539,7 @@ test('sync window LCD texts fit 320×170 and telemetry line exposes sync_win/syn
   const w = (s) => sim.fontMeasurePx(s, 1);
   assert.equal(w('NASŁUCH CZASU 225 kHz (Wi-Fi za 2:45)'), 221);
   assert.ok(12 + w('NASŁUCH CZASU 225 kHz (Wi-Fi za 3:00)') <= 306, 'Zegar Atomowy net line');
-  assert.ok(10 + w('NASŁUCH CZASU (Wi-Fi za 3:00)') <= 310, 'Zakładka e-CzasPL header');
+  assert.ok(10 + w('NASŁUCH CZASU (Wi-Fi za 3:00)') <= 310, 'Zakładka PCSK-225 header');
   assert.ok(169 + w('NASŁUCH CZASU') <= 312 && 169 + w('Wi-Fi za 3:00') <= 312, 'PR Jedynka tile');
   assert.ok(w('NASŁUCH') <= 66, 'header pill');
   assert.ok(185 + w('za 3:00') <= 237, 'header Wi-Fi pill');

@@ -5,9 +5,9 @@ static const char ECZAS_DASHBOARD_HTML[] =
     "<!DOCTYPE html><html lang=\"pl\"><head><meta charset=\"utf-8\">"
     "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
 #ifdef BOARD_ATS_MINI_V4
-    "<title>eczas-ats-mini-serwer — e-CzasPL 225 kHz, NTP Stratum 1</title>"
+    "<title>eczas-ats-mini-serwer — PCSK-225, NTP Stratum 1</title>"
 #else
-    "<title>eczas-225khz-serwer — e-CzasPL 225 kHz, Radio i NTP</title>"
+    "<title>eczas-225khz-serwer — PCSK-225, Radio i NTP</title>"
 #endif
     "<style>"
     "body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#0b101b;color:#e8eef9;padding:16px}"
@@ -28,10 +28,10 @@ static const char ECZAS_DASHBOARD_HTML[] =
     "code{background:rgba(56,189,248,.14);color:#bae6fd;padding:2px 6px;border-radius:5px;font-size:.85rem}"
     "</style></head><body><div class=\"wrap\">"
 #ifdef BOARD_ATS_MINI_V4
-    "<div class=\"card\"><h1>e-CzasPL 225 kHz • ATS-Mini V4 (SI4732)</h1>"
+    "<div class=\"card\"><h1>PCSK-225 • ATS-Mini V4 (SI4732)</h1>"
     "<p class=\"sub\">Urządzenie: <code id=\"host\">eczas-ats-mini-serwer</code> · zegar atomowy (Solec Kujawski) i lokalny serwer NTP</p>"
 #else
-    "<div class=\"card\"><h1>e-CzasPL 225 kHz • Seeed Studio XIAO ESP32-S3</h1>"
+    "<div class=\"card\"><h1>PCSK-225 • Seeed Studio XIAO ESP32-S3</h1>"
     "<p class=\"sub\">Urządzenie: <code id=\"host\">eczas-225khz-serwer</code> · zegar atomowy (Solec Kujawski), Polskie Radio Jedynka AM i lokalny serwer NTP Stratum 1</p>"
 #endif
     "<div id=\"clk\" class=\"clk\">--:--:--</div>"
@@ -51,7 +51,7 @@ static const char ECZAS_DASHBOARD_HTML[] =
 #ifdef BOARD_ATS_MINI_V4
     "<div class=\"card\"><h2>Automatyczny nasłuch czasu co godzinę (xx:57–xx:00)</h2>"
     "<p class=\"sub\" id=\"sync\">Przy włączonym Wi-Fi odbiornik o <code>xx:57:00</code> wstrzymuje Wi-Fi oraz serwer HTTP/NTP na maks. 3 minuty, "
-    "nasłuchuje na <code>IO11</code> świeżej ramki e-CzasPL 225 kHz i wznawia Wi-Fi zaraz po zweryfikowanej ramce (CRC OK) lub o <code>xx:00:00</code>. "
+    "nasłuchuje na <code>IO11</code> świeżej ramki PCSK-225 i wznawia Wi-Fi zaraz po zweryfikowanej ramce (CRC OK) lub o <code>xx:00:00</code>. "
     "Dzięki temu NTP Stratum 1 pozostaje stale zsynchronizowany.</p></div>"
     "<div class=\"card\"><h2>Strumień audio (/radio.wav) — niedostępny na ATS-Mini V4 podczas Wi-Fi</h2>"
     "<p class=\"sub\">W odbiorniku ATS-Mini V4 wejście <code>ADC2 (IO11)</code> jest wstrzymywane podczas pracy Wi-Fi (ograniczenie sprzętowe ESP32-S3). "
@@ -68,7 +68,7 @@ static const char ECZAS_DASHBOARD_HTML[] =
     "</div></div><script>"
     "const $=i=>document.getElementById(i);"
     "async function poll(){try{const r=await fetch('/api/status',{cache:'no-store'});const d=await r.json();"
-    "if(d.hostname){$('host').textContent=d.hostname;document.title=d.hostname+' — e-CzasPL 225 kHz';}"
+    "if(d.hostname){$('host').textContent=d.hostname;document.title=d.hostname+' — PCSK-225';}"
     "$('m-utc').textContent=d.time_utc||'-';"
     "if(d.time_utc&&d.time_utc.length>=19){const dt=new Date(d.time_utc);"
     "$('clk').textContent=dt.toLocaleTimeString('pl-PL',{hour12:false});}else{$('clk').textContent='--:--:--';}"

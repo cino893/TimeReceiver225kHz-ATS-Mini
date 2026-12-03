@@ -170,7 +170,7 @@ static bool si4732_boot_ssb(const uint8_t *patch_buf, size_t patch_len)
         }
     }
     delay_ms(20u);
-    /* Disable AFC and enable 2.2 kHz audio BW for phase-stable 225 kHz e-CzasPL */
+    /* Disable AFC and enable 2.2 kHz audio BW for phase-stable 225 kHz PCSK-225 */
     n = si4732_build_ssb_mode(cmd, 1u, true, true);
     (void)si4732_send_cmd(cmd, n, 100u);
     n = si4732_build_am_avc_max_gain(cmd, SI4732_AM_AVC_MAX_GAIN_LW);
@@ -340,7 +340,7 @@ int ats_si4732_apply(const ats_ui_state_t *ui, const uint8_t *patch_buf, size_t 
         (void)si4732_send_cmd(cmd, n, 80u);
     }
 
-    /* H2: Pin RX_VOLUME to calibrated level (58/63) in active e-CzasPL SSB mode
+    /* H2: Pin RX_VOLUME to calibrated level (58/63) in active PCSK-225 SSB mode
      * so turning down listening volume cannot starve LOUT -> IO11 ADC. */
     uint8_t rx_vol = (ui->mode == ATS_MODE_ECZAS_SSB && s_ssb_active)
                          ? SI4732_ECZAS_FIXED_VOL

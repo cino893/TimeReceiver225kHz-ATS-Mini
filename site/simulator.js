@@ -45,7 +45,7 @@ import {
 
 const $ = (id) => document.getElementById(id);
 
-const VIEW_NAMES = ['ZEGAR ATOMOWY', 'PR JEDYNKA 225 kHz', 'STROJENIE ANTENY', 'MENU PROJEKTU', 'ZAKŁADKA e-CzasPL'];
+const VIEW_NAMES = ['ZEGAR ATOMOWY', 'PR JEDYNKA 225 kHz', 'STROJENIE ANTENY', 'MENU PROJEKTU', 'ZAKŁADKA PCSK-225'];
 const WIFI_IP = '192.168.1.42';
 /* Plug-and-Play driver each TinyUSB mode binds on the host (no INF / driver install). */
 const USB_HOST_DRIVERS = [
@@ -358,15 +358,15 @@ const monoS = () => Math.floor(performance.now() / 1000);
 const nowPosix = () => Date.now() / 1000 + sim.clockOffsetS;
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-/** One verified e-CzasPL frame (CRC OK) — exactly what ends the xx:57 listen window. */
+/** One verified PCSK-225 frame (CRC OK) — exactly what ends the xx:57 listen window. */
 function verifiedFrame(manual = false) {
   sim.fixSeq = (sim.fixSeq + 1) >>> 0;
   sim.lastFixPosix = nowPosix();
   if (!sim.timeSet) {
     sim.timeSet = true;
-    log('hw', 'Dekoder e-CzasPL: ramka OK → zegar ustawiony (SYNCHR.)');
+    log('hw', 'Dekoder PCSK-225: ramka OK → zegar ustawiony (SYNCHR.)');
   } else if (manual) {
-    log('hw', 'Dekoder e-CzasPL: zweryfikowana ramka (CRC OK) → zegar dosynchronizowany');
+    log('hw', 'Dekoder PCSK-225: zweryfikowana ramka (CRC OK) → zegar dosynchronizowany');
   }
 }
 
@@ -389,7 +389,7 @@ function runSyncScheduler(t) {
     log('net', `NASŁUCH CZASU (xx:57): Wi-Fi + HTTP/NTP wstrzymane, ADC2 (IO11) nasłuchuje 225 kHz — Wi-Fi za ${mmss(s.rem_s)}`);
   } else if (ev === SYNC_EV.EXIT_FIX || ev === SYNC_EV.EXIT_TIMEOUT) {
     log('net', ev === SYNC_EV.EXIT_FIX
-      ? 'Okno nasłuchu: nowa ramka e-CzasPL (CRC OK) → Wi-Fi + HTTP/NTP wznowione (Stratum 1)'
+      ? 'Okno nasłuchu: nowa ramka PCSK-225 (CRC OK) → Wi-Fi + HTTP/NTP wznowione (Stratum 1)'
       : 'Okno nasłuchu: pełna godzina (xx:00:00) → Wi-Fi + HTTP/NTP wznowione');
     startWifi();
   } else if (ev === SYNC_EV.CANCEL) {
@@ -446,7 +446,7 @@ function updateTelemetry(dtS) {
   tel.snr_db = clamp(Math.round(Math.min(params.snr, tel.rssi_dbuv) + nz.snr), 0, 40);
   tel.adc_rms_pct = params.adc > 0 ? clamp(Math.round(params.adc + nz.adc), 0, 100) : 0;
 
-  // e-CzasPL decoder: needs SSB patch, IO11 audio and ADC2 running; BFO detuning costs CNR
+  // PCSK-225 decoder: needs SSB patch, IO11 audio and ADC2 running; BFO detuning costs CNR
   const decoding = tel.ssb_active && !tel.wifi_paused_adc && tel.adc_rms_pct >= 5;
   const bfoOff = ui.bfo_hz - SI4732_ECZAS_BFO_DEFAULT;
   let cnr;
@@ -464,7 +464,7 @@ function updateTelemetry(dtS) {
   sim.acq = clamp(sim.acq + (good ? dtS : fair ? 0 : -2 * dtS), 0, 8);
   tel.frame_sync = fair && sim.acq >= 2;
   tel.fix_ok = good && sim.acq >= 5;
-  // e-CzasPL sends a verified frame every few seconds while the decoder holds FIX
+  // PCSK-225 sends a verified frame every few seconds while the decoder holds FIX
   if (tel.fix_ok && now >= sim.nextFrameMs) {
     sim.nextFrameMs = now + 3000;
     verifiedFrame();
@@ -500,7 +500,7 @@ function screenHint() {
         ? `MENU PROJEKTU • EDYCJA ${focusLabel()}: obrót zmienia wartość • Klik: OK`
         : `MENU PROJEKTU • ${focusLabel()} • Obrót: wybór • Klik: otwórz/zaznacz • Długi: powrót`;
     default:
-      return `ZAKŁADKA e-CzasPL • ${focusLabel()} • Klik: zaznacz [✓]/[ ] lub otwórz • Długi: Menu`;
+      return `ZAKŁADKA PCSK-225 • ${focusLabel()} • Klik: zaznacz [✓]/[ ] lub otwórz • Długi: Menu`;
   }
 }
 
@@ -550,7 +550,7 @@ function updateInspector() {
     row('ADC2 IO11', tel.wifi_sync_window ? `NASŁUCH CZASU • 8 kS/s • ${tel.adc_rms_pct}%`
       : tel.wifi_paused_adc ? 'WSTRZYMANY (Wi-Fi)' : `AKTYWNY • 8 kS/s • ${tel.adc_rms_pct}%`,
     tel.wifi_sync_window ? 'ok' : tel.wifi_paused_adc ? 'purple' : tel.adc_rms_pct >= 15 ? 'ok' : tel.adc_rms_pct >= 5 ? 'warn' : 'bad'),
-    row('Dekoder e-CzasPL', `${dec[0]} • CNR ${tel.cnr_db.toFixed(1)} dB${tel.f_if_hz > 100 ? ` • IF ${tel.f_if_hz.toFixed(1)} Hz` : ''}`, dec[1]),
+    row('Dekoder PCSK-225', `${dec[0]} • CNR ${tel.cnr_db.toFixed(1)} dB${tel.f_if_hz > 100 ? ` • IF ${tel.f_if_hz.toFixed(1)} Hz` : ''}`, dec[1]),
     row('Wi-Fi / HTTP / NTP', wifiTxt, tel.wifi_sync_window ? 'warn' : tel.wifi_state === WIFI.CONNECTED ? 'purple' : ui.wifi_on ? 'warn' : ''),
     row('Nasłuch czasu xx:57', syncTxt, tel.wifi_sync_window ? 'ok' : ''),
     row('Nazwa w sieci', `${ATS_DEFAULT_HOSTNAME} (DHCP / SoftAP)`),
@@ -625,7 +625,7 @@ function loop(now) {
 
 const PRESETS = {
   sync: {
-    name: 'e-CzasPL SYNCHR. (14 dB)',
+    name: 'PCSK-225 SYNCHR. (14 dB)',
     ui: { mode: MODE.ECZAS_SSB, view: VIEW.CLOCK, wifi_on: false, speaker_on: false, bfo_hz: SI4732_ECZAS_BFO_DEFAULT },
     params: { cnr: 14.5, adc: 55, rssi: 48, snr: 22, patch: true, live: true },
     acq: 8, timeSet: true,
@@ -647,14 +647,14 @@ const PRESETS = {
     ui: { mode: MODE.ECZAS_SSB, view: VIEW.ANTENNA, wifi_on: false, speaker_on: false },
     params: { cnr: 14, adc: 0, rssi: 46, snr: 20, patch: true },
     acq: 0, timeSet: false,
-    note: 'Jedynka AM gra bez lutowania; dekoder e-CzasPL nie widzi sygnału na IO11 (BRAK IO11)',
+    note: 'Jedynka AM gra bez lutowania; dekoder PCSK-225 nie widzi sygnału na IO11 (BRAK IO11)',
   },
   nopatch: {
     name: 'Brak patcha SSB (fallback 225 AM)',
     ui: { mode: MODE.ECZAS_SSB, view: VIEW.CLOCK, wifi_on: false, speaker_on: false },
     params: { cnr: 14, adc: 40, rssi: 46, snr: 20, patch: false },
     acq: 0, timeSet: false,
-    note: 'Tryb e-CzasPL bez patcha: SI4732 strojony na 225 kHz AM (nie 224 kHz) — wgraj patch w Web Monitorze',
+    note: 'Tryb PCSK-225 bez patcha: SI4732 strojony na 225 kHz AM (nie 224 kHz) — wgraj patch w Web Monitorze',
   },
   wifi: {
     name: 'Wi-Fi WŁ (Serwer HTTP + NTP)',
@@ -668,7 +668,7 @@ const PRESETS = {
     // CNR 4.5 dB: za słaby sygnał na pewny FIX — odliczanie biegnie do 15:00:00
     params: { cnr: 4.5, adc: 48, rssi: 44, snr: 18, patch: true, live: true },
     acq: 0, timeSet: true, clockLocal: [14, 57, 30], lastFixAgoS: 3500,
-    note: 'Zegar 14:57:30 → okno nasłuchu do 15:00:00. Kliknij „Symuluj ramkę e-CzasPL (CRC OK)” lub podnieś CNR, aby Wi-Fi wróciło od razu.',
+    note: 'Zegar 14:57:30 → okno nasłuchu do 15:00:00. Kliknij „Symuluj ramkę PCSK-225 (CRC OK)” lub podnieś CNR, aby Wi-Fi wróciło od razu.',
   },
 };
 
@@ -739,7 +739,7 @@ function bindControls() {
         refreshDerivedRadio();
         log('hw', params.patch
           ? 'Patch SSB zapisany w NVS → SI4732 POWER_UP z patchem (224 kHz USB)'
-          : 'Patch SSB usunięty z NVS → e-CzasPL działa jako 225 kHz AM (fallback)');
+          : 'Patch SSB usunięty z NVS → PCSK-225 działa jako 225 kHz AM (fallback)');
         ui.pending_actions |= ACT.RADIO_APPLY;
         processActions();
       } else if (k === 'click' && params.click) {

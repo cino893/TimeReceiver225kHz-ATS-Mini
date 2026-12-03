@@ -1,17 +1,17 @@
-# ATS-Mini V4 — Przewodnik główny (1 kabelek + zegar atomowy e-CzasPL 225 kHz + Jedynka AM)
+# ATS-Mini V4 — Przewodnik główny (1 kabelek + zegar atomowy PCSK-225 + Jedynka AM)
 
-> **To jest główna, najprostsza i zalecana ścieżka uruchomienia projektu e-CzasPL 225 kHz!**
+> **To jest główna, najprostsza i zalecana ścieżka uruchomienia projektu PCSK-225!**
 > Nie musisz zamawiać własnych płytek PCB ani lutować 59 elementów SMD. Wystarczy gotowe kieszonkowe radio **ATS-Mini V4** (`ESP32-S3-WROOM-1` + `SI4732-A10` + ekran LCD `320×170` + enkoder obrotowy + akumulator), **1 kliknięcie w przeglądarce** oraz **1 prosty przewód** do wolnego pinu `IO11` (`Pin 19`).
 
 ---
 
 ## Schemat podłączenia modyfikacji (HD 2400×1500)
 
-![Schemat podłączenia modyfikacji e-CzasPL na ATS-Mini V4 (Pin 19 = IO11)](../ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png)
+![Schemat podłączenia modyfikacji PCSK-225 na ATS-Mini V4 (Pin 19 = IO11)](../ESP32/hardware/ats_mini/ats_mini_v4_wiring_render.png)
 
 - **Pełny schemat KiCad 10 (0 błędów, 0 ostrzeżeń ERC):** [`ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf`](../ESP32/hardware/ats_mini/ats_mini_eczas_mod.pdf) · [`ats_mini_eczas_mod.svg`](../ESP32/hardware/ats_mini/ats_mini_eczas_mod.svg)
 - **Web Flasher 1 kliknięciem (ATS-Mini V4 wybrana domyślnie):** **<https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/>**
-- **🖥️ Symulator ekranu LCD + enkodera (wypróbuj menu i zakładkę e-CzasPL w przeglądarce):** <https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/simulator.html>
+- **🖥️ Symulator ekranu LCD + enkodera (wypróbuj menu i zakładkę PCSK-225 w przeglądarce):** <https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/simulator.html>
 
 ---
 
@@ -22,7 +22,7 @@
 | **Polskie Radio Jedynka 225 kHz AM** (głośnik + słuchawki) | **Działa od razu!** | **Działa od razu!** |
 | **Fale długie LW (153–279 kHz)** + miernik RSSI/SNR na LCD | **Działa od razu!** | **Działa od razu!** |
 | **Auto-detekcja LCD** (`ST7789` / `ST7789-HG` / `GC9307`) + bateria | **Działa od razu!** | **Działa od razu!** |
-| **Dekoder czasu atomowego e-CzasPL 225 kHz** (DSP w ESP32-S3) | Wymaga sygnału audio na `IO11` | **Pełny zegar atomowy na LCD + USB!** *(wymaga też własnego patcha SSB w NVS — patrz sekcja 5)* |
+| **Dekoder czasu atomowego PCSK-225** (DSP w ESP32-S3) | Wymaga sygnału audio na `IO11` | **Pełny zegar atomowy na LCD + USB!** *(wymaga też własnego patcha SSB w NVS — patrz sekcja 5)* |
 
 ---
 
@@ -35,7 +35,7 @@ Możesz wgrać firmware jeszcze zanim otworzysz obudowę radia!
 2. Upewnij się, że w kroku 1 wybrana jest karta **ATS-Mini V4 (ESP32-S3 + SI4732)** *(jest zaznaczona domyślnie!)*.
 3. Podłącz **ATS-Mini V4** kablem USB-C (z transmisją danych) i włącz zasilanie radia.
 4. Kliknij **„Wgraj firmware (1 klik)”** i wybierz port `USB JTAG/serial debug unit`.
-5. Po ~20 sekundach na ekranie LCD radia uruchomi się interfejs **e-CzasPL / Jedynka 225 kHz**, a komputer wykryje nowe urządzenie **„e-CzasPL 225kHz Monitor”** (`303A:4001`, tryb USB `Monitor` — domyślny po świeżym wgraniu).
+5. Po ~20 sekundach na ekranie LCD radia uruchomi się interfejs **PCSK-225 / Jedynka 225 kHz**, a komputer wykryje nowe urządzenie **„PCSK-225 Monitor”** (`303A:4001`, tryb USB `Monitor` — domyślny po świeżym wgraniu).
 
 > **Ponowne wgrywanie (firmware `v2.2.0+` już na radiu):** aplikacja korzysta z USB-OTG (TinyUSB), więc przed kolejnym wgraniem wejdź w bootloader ROM: w `MENU PROJEKTU` wybierz **`Tryb wgrywania (BOOT)`**, albo w Web Monitorze kliknij **⚙️ Tryb BOOT** (komenda `BOOTLOADER`), albo „dotknij” port prędkością **1200 baud**. Radio pokaże `TRYB BOOTLOADER...` i zgłosi się jako `USB JTAG/serial debug unit` (`303A:1001`) — wybierz ten port w Web Flasherze. W trybie `Monitor` Web Flasher sam wyzwala bootloader sekwencją DTR/RTS, ale port zmienia się po drodze, więc kliknij „Wgraj” drugi raz i wybierz nowy port.
 
@@ -111,7 +111,7 @@ Aby uniknąć niespodzianek podczas pracy z fizycznym radiem ATS-Mini V4:
 
 1. **Współdzielenie `ADC2 (IO11)` z radiem Wi-Fi:** w `ESP32-S3` wszystkie piny `ADC1` na płytce ATS-Mini V4 są już zajęte (enkoder, LCD, pomiar baterii `IO4`), więc modyfikacja audio korzysta z `IO11 (ADC2_CH0)` próbkowanego sprzętowym timerem **RTC oneshot ISR @ 8 kS/s** (co omija brak obsługi DMA dla ADC2 w ESP-IDF 5.5 oraz erratę `ADC-183`). Po włączeniu **Wi-Fi** dekoder `ADC2` jest automatycznie wstrzymywany (a po `WIFI OFF` wznawiany z pełnym resetem bazy czasu i demodulatora). Podczas pracy Wi-Fi serwer **NTP** działa na podtrzymaniu kwarcowym z uczciwą dyspersją RFC 5905 (`5 ms + 20 ppm × wiek`), a po 1 godzinie bez świeżej ramki przechodzi w `Stratum 16 / LI=3` — dlatego firmware **co godzinę automatycznie otwiera 3-minutowe okno nasłuchu czasu `xx:57:00 – xx:00:00`** (patrz punkt **4c** poniżej), dzięki któremu NTP Stratum 1 pozostaje stale zsynchronizowany. Strumień `/radio.wav` zwraca na ATS-Mini V4 uczciwy status **HTTP 503** (słuchaj radia przez głośnik/słuchawki SI4732 albo przez USB Audio przy wyłączonym Wi-Fi).
 2. **Brak wyprowadzeń 1PPS / NMEA UART1:** kieszonkowa obudowa ATS-Mini V4 nie ma wolnych pinów na sprzętowe wyjście `1PPS` i `UART1 NMEA` (te funkcje są dostępne na autorskiej płytce **XIAO ESP32-S3**).
-3. **Wyciszony głośnik i stały poziom `RX_VOLUME` w trybie e-CzasPL:** w trybie **`e-CzasPL 225` (SSB)** firmware automatycznie utrzymuje stały, skalibrowany poziom wyjściowy SI4732 **`RX_VOLUME = 58/63`** (dzięki czemu ściszanie radia nie głodzi wejścia `IO11` ADC!) oraz domyślnie **wyłącza wbudowany głośnik (`AMP_EN = IO10 = 0`)**, aby uniknąć zakłóceń zasilania i RF podczas dekodowania fazy. W każdej chwili możesz ponownie włączyć głośnik w menu (`Głośnik wewnętrzny`) lub komendą `SPK ON`.
+3. **Wyciszony głośnik i stały poziom `RX_VOLUME` w trybie PCSK-225:** w trybie **`PCSK-225` (SSB)** firmware automatycznie utrzymuje stały, skalibrowany poziom wyjściowy SI4732 **`RX_VOLUME = 58/63`** (dzięki czemu ściszanie radia nie głodzi wejścia `IO11` ADC!) oraz domyślnie **wyłącza wbudowany głośnik (`AMP_EN = IO10 = 0`)**, aby uniknąć zakłóceń zasilania i RF podczas dekodowania fazy. W każdej chwili możesz ponownie włączyć głośnik w menu (`Głośnik wewnętrzny`) lub komendą `SPK ON`.
 4. **Ciche podświetlenie LCD (`31,25 kHz`):** częstotliwość PWM podświetlenia LCD została ustawiona na **`31,25 kHz`** (najbliższe harmoniczne to `218,75 kHz` i `250,00 kHz` — ponad `6 kHz` od nośnej `225,000 kHz`), eliminując zakłócenia współkanałowe od przetwornicy/PWM.
 5. **Filtr szumów `DNR` działa w torze cyfrowym (USB/PCM):** włączenie opcji **`Filtr szumów USB` / `Odszumianie (USB/PCM)`** filtruje impulsowe trzaski w strumieniu cyfrowym `USB Audio (AUD)` (nie zmienia analogowego toru głośnika wewnętrznego SI4732).
 
@@ -119,14 +119,14 @@ Aby uniknąć niespodzianek podczas pracy z fizycznym radiem ATS-Mini V4:
 
 Gdy na ATS-Mini V4 zaznaczysz **`[✓] Serwer HTTP + Wi-Fi`**, możesz zostawić Wi-Fi, panel WWW i serwer NTP włączone na stałe — odbiornik sam dba o świeży czas atomowy:
 
-1. **Co godzinę o `xx:57:00`** (3 minuty przed pełną godziną) firmware automatycznie **wstrzymuje Wi-Fi oraz serwer HTTP/NTP** i wznawia próbkowanie **`ADC2 (IO11)`**, aby nasłuchiwać świeżej ramki **e-CzasPL 225 kHz** (to ten sam bezpieczny mechanizm pauzy/wznowienia z resetem bazy czasu i demodulatora co przy ręcznym `WIFI OFF`).
+1. **Co godzinę o `xx:57:00`** (3 minuty przed pełną godziną) firmware automatycznie **wstrzymuje Wi-Fi oraz serwer HTTP/NTP** i wznawia próbkowanie **`ADC2 (IO11)`**, aby nasłuchiwać świeżej ramki **PCSK-225** (to ten sam bezpieczny mechanizm pauzy/wznowienia z resetem bazy czasu i demodulatora co przy ręcznym `WIFI OFF`).
 2. Na ekranie LCD widać wtedy pigułkę **`NASŁUCH`** (błękitna z bursztynową ramką) i odliczanie do powrotu Wi-Fi:
    - `ZEGAR ATOMOWY`: linia sieci **`NASŁUCH CZASU 225 kHz (Wi-Fi za 2:45)`**, a w górnym pasku **`za 2:45`**,
    - `PR JEDYNKA 225 kHz`: kafelek **`NASŁUCH CZASU`** / **`Wi-Fi za 2:45`**,
    - `STROJENIE ANTENY`: wejście `IO11` jest aktywne — status **`NASŁUCH CZASU 55%`** (zamiast `WSTRZ. (Wi-Fi)`),
-   - `ZAKŁADKA e-CzasPL`: **`NASŁUCH CZASU (Wi-Fi za 2:45)`**, a checkbox **`[✓] Serwer HTTP + Wi-Fi`** pozostaje zaznaczony (stan `NASŁUCH`).
+   - `ZAKŁADKA PCSK-225`: **`NASŁUCH CZASU (Wi-Fi za 2:45)`**, a checkbox **`[✓] Serwer HTTP + Wi-Fi`** pozostaje zaznaczony (stan `NASŁUCH`).
 3. **Wi-Fi + HTTP/NTP wracają automatycznie**, gdy tylko zostanie zdekodowana **nowa zweryfikowana ramka (CRC OK)** — np. już o `14:58:20` (w tej samej godzinie okno nie otworzy się ponownie) — albo najpóźniej o **`xx:00:00`**. Wi-Fi nigdy nie jest wyłączone dłużej niż **3 minuty**, nawet bez sygnału radiowego.
-4. Gdy Wi-Fi pracuje normalnie, linia sieci na ekranach `ZEGAR ATOMOWY` i `ZAKŁADKA e-CzasPL` pokazuje przypomnienie **`Synchr. :57`** (wyświetlane tylko wtedy, gdy mieści się bez nachodzenia na adres IP).
+4. Gdy Wi-Fi pracuje normalnie, linia sieci na ekranach `ZEGAR ATOMOWY` i `ZAKŁADKA PCSK-225` pokazuje przypomnienie **`Synchr. :57`** (wyświetlane tylko wtedy, gdy mieści się bez nachodzenia na adres IP).
 5. Jeśli włączysz Wi-Fi w trakcie slotu (np. o `14:58:10`), a ostatnia ramka jest świeża (`< 180 s`), Wi-Fi zostaje włączone od razu, a nasłuch nastąpi o `15:57:00`. Bez świeżej ramki okno startuje natychmiast i trwa do `15:00:00`.
 6. **Bez znanego czasu** (jeszcze żadnej ramki) 3-minutowe okno otwiera się po każdych **57 minutach** ciągłej pracy Wi-Fi, więc odbiornik nigdy nie zostaje trwale niezsynchronizowany.
 7. Ręczne wyłączenie Wi-Fi (`[ ]` lub `WIFI OFF`) w trakcie okna anuluje je — Wi-Fi zostaje wyłączone, a `ADC2` pracuje dalej. `WIFI ON` / `WIFI SET` w trakcie okna kończą je i od razu uruchamiają Wi-Fi.
@@ -143,30 +143,30 @@ Wi-Fi nadal jest **domyślnie WYŁĄCZONE przy każdym starcie** — okno nasłu
 
 ---
 
-## 5. Polski interfejs ekranu LCD (4 ekrany + zakładka `e-CzasPL` z checkboxami) i enkoder obrotowy
+## 5. Polski interfejs ekranu LCD (4 ekrany + zakładka `PCSK-225` z checkboxami) i enkoder obrotowy
 
-Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakrytycznymi** (`ĄĆĘŁŃÓŚŹŻąćęłńóśźż`) zapisanymi we Flash (`.rodata`), zaprojektowany specjalnie dla **Zegara Atomowego e-CzasPL 225 kHz** i **Polskiego Radia Jedynka**:
+Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakrytycznymi** (`ĄĆĘŁŃÓŚŹŻąćęłńóśźż`) zapisanymi we Flash (`.rodata`), zaprojektowany specjalnie dla **Zegara Atomowego PCSK-225** i **Polskiego Radia Jedynka**:
 
-### Cztery główne ekrany + zakładka `e-CzasPL`
+### Cztery główne ekrany + zakładka `PCSK-225`
 1. **Ekran 1 — `ZEGAR ATOMOWY` (domyślny ekran główny):**
-   - Pasek górny: tryb (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), pigułka synchronizacji (`SYNCHR.` / `ODBIÓR` / `SZUKAM` / `Wi-Fi WŁ` / `NASŁUCH`), znacznik `Wi-Fi` (w oknie nasłuchu odliczanie `za 2:45`) i graficzna ikona baterii z procentami.
+   - Pasek górny: tryb (`PCSK-225` / `Jedynka AM` / `Fale Długie`), pigułka synchronizacji (`SYNCHR.` / `ODBIÓR` / `SZUKAM` / `Wi-Fi WŁ` / `NASŁUCH`), znacznik `Wi-Fi` (w oknie nasłuchu odliczanie `za 2:45`) i graficzna ikona baterii z procentami.
    - Centrum: wielki zegar `HH:MM:SS`, polski dzień tygodnia i data (`Poniedziałek 01.12.2026 CET/CEST`) oraz płynny pasek 60 sekund.
    - Pasek sygnału i sieci: na żywo `CNR (dB)` + `SI4732 RSSI / SNR` oraz linia sieci (`Serwer HTTP/Wi-Fi: WYŁ (Menu → włącz)` albo po włączeniu `HTTP/NTP: 192.168.x.x` + `Synchr. :57` / `AP: eczas-ats-mini-serwer  192.168.4.1`, a w oknie nasłuchu `NASŁUCH CZASU 225 kHz (Wi-Fi za 2:45)`).
    - Stopka: szybki podgląd `Głośn.` i `BFO` oraz podpowiedź `Klik: Menu | Długi: Ekran`.
 2. **Ekran 2 — `PR JEDYNKA 225 kHz` (Polskie Radio Jedynka AM i streaming):**
    - Duży odczyt stacji (`PR JEDYNKA  225 kHz AM` lub bieżąca częstotliwość LW), szeroki graficzny S-meter (`RSSI dBµV` + `SNR dB`) oraz 4 kafelki stanu (`Głośnik` + `Głośność`, `Odszumianie DNR`, `Tryb USB` — np. `Radio (Audio)`, `Serwer WWW/Radio` z adresem `http://<ip>/radio.wav`).
 3. **Ekran 3 — `STROJENIE ANTENY` (ustawianie pręta ferrytowego i test lutu `IO11`):**
-   - Szerokie kolorowe paski `Jakość e-CzasPL (CNR)`, `Wejście ADC (IO11)` z natychmiastowym statusem (`SYGNAŁ OK` / `SŁABY` / `BRAK IO11` / `WSTRZ. (Wi-Fi)` / `NASŁUCH CZASU` w oknie `xx:57`), `SI4732 RSSI / SNR`, `BFO` oraz status patcha SSB (`WGRANY` / `BRAK`).
-4. **Ekran 4 — `MENU PROJEKTU` + dedykowana `ZAKŁADKA e-CzasPL` (przełączniki checkbox `[✓]` / `[ ]`):**
-   - Pozycja nr 1 w menu to **`Zakładka e-CzasPL →`** — otwiera dedykowany panel projektu łączący:
-     - **Kompaktowy podgląd na żywo e-CzasPL** (czas/synchronizacja, `CNR dB`, poziom `IO11 ADC %` oraz adres `HTTP / AP`),
+   - Szerokie kolorowe paski `Jakość PCSK-225 (CNR)`, `Wejście ADC (IO11)` z natychmiastowym statusem (`SYGNAŁ OK` / `SŁABY` / `BRAK IO11` / `WSTRZ. (Wi-Fi)` / `NASŁUCH CZASU` w oknie `xx:57`), `SI4732 RSSI / SNR`, `BFO` oraz status patcha SSB (`WGRANY` / `BRAK`).
+4. **Ekran 4 — `MENU PROJEKTU` + dedykowana `ZAKŁADKA PCSK-225` (przełączniki checkbox `[✓]` / `[ ]`):**
+   - Pozycja nr 1 w menu to **`Zakładka PCSK-225 →`** — otwiera dedykowany panel projektu łączący:
+     - **Kompaktowy podgląd na żywo PCSK-225** (czas/synchronizacja, `CNR dB`, poziom `IO11 ADC %` oraz adres `HTTP / AP`),
      - **Graficzne checkboxy `[✓]` / `[ ]` przełączane 1 kliknięciem enkodera** (wszystkie opcje sieciowe i DSP są **domyślnie WYŁĄCZONE `[ ]`** przy starcie!):
        - `[ ]` **`Serwer HTTP + Wi-Fi`** — jednym kliknięciem włącza/wyłącza Wi-Fi + panel WWW (`/`) + serwer czasu NTP (`UDP:123`), bezpiecznie wstrzymując i wznawiając `ADC2`; przy włączonym serwerze co godzinę o `xx:57` automatycznie nasłuchuje czasu (do 3 min, stan `NASŁUCH`)!
        - `[ ]` **`Odszumianie (USB/PCM)`** — włącza/wyłącza filtr redukcji szumów impulsowych w strumieniu cyfrowym USB/PCM,
        - `•` **`Tryb USB`** — klik rozpoczyna wybór (pomarańczowa ramka), obrót wybiera `Monitor` / `Czas (NMEA)` / `Radio (Audio)` / `Radio+Czas`, drugi klik zapisuje tryb w NVS i restartuje USB (ekran `ZMIANA TRYBU USB` z nowym PID); długie przytrzymanie anuluje,
-       - `[✓]` **`Głośnik wewnętrzny`** — włącza/wyłącza wzmacniacz `AMP_EN (IO10)` *(w trybie `e-CzasPL` domyślnie WYŁ dla najniższych zakłóceń RF)*,
+       - `[✓]` **`Głośnik wewnętrzny`** — włącza/wyłącza wzmacniacz `AMP_EN (IO10)` *(w trybie `PCSK-225` domyślnie WYŁ dla najniższych zakłóceń RF)*,
      - Szybkie skróty: **`Widok Zegara Atomowego`**, **`Strojenie Anteny 225 kHz`** i **`← Powrót do Menu`**.
-   - Pozostałe pozycje w **`MENU PROJEKTU`**: `Tryb pracy` (`e-CzasPL 225` / `Jedynka AM` / `Fale Długie`), te same checkboxy (`Serwer HTTP + Wi-Fi`, `Filtr szumów USB`, `Głośnik wewnętrzny`), selektor **`Tryb USB`** (jak wyżej), parametry liczbowe (`Głośność 0..63`, `Strojenie BFO -200..+200 Hz` krok `5 Hz`, `Częstotliwość LW 153..279 kHz`, `Jasność ekranu 10..100%`), **`Obrót ekranu`** (`0°` / `180°`), **`Enkoder`** (`Pełny` / `Półkrok` dla różnych rewizji enkoderów ATS-Mini), **`Tryb wgrywania (BOOT)`** (jedno kliknięcie → ekran `TRYB BOOTLOADER...` i bootloader ROM USB `303A:1001`; wyjście: wyłącz i włącz zasilanie) oraz `Powrót`.
+   - Pozostałe pozycje w **`MENU PROJEKTU`**: `Tryb pracy` (`PCSK-225` / `Jedynka AM` / `Fale Długie`), te same checkboxy (`Serwer HTTP + Wi-Fi`, `Filtr szumów USB`, `Głośnik wewnętrzny`), selektor **`Tryb USB`** (jak wyżej), parametry liczbowe (`Głośność 0..63`, `Strojenie BFO -200..+200 Hz` krok `5 Hz`, `Częstotliwość LW 153..279 kHz`, `Jasność ekranu 10..100%`), **`Obrót ekranu`** (`0°` / `180°`), **`Enkoder`** (`Pełny` / `Półkrok` dla różnych rewizji enkoderów ATS-Mini), **`Tryb wgrywania (BOOT)`** (jedno kliknięcie → ekran `TRYB BOOTLOADER...` i bootloader ROM USB `303A:1001`; wyjście: wyłącz i włącz zasilanie) oraz `Powrót`.
    - **Automatyczny zapis ustawień w NVS (`ats_cfg` v2):** zmiany trybu, częstotliwości LW, BFO, głośności, głośnika, jasności, obrotu ekranu i trybu enkodera są automatycznie zapisywane w pamięci flash po **3 sekundach** od ostatniej zmiany (z ochroną flasha przed zużyciem i kontrolą CRC-32). Opcjonalne przełączniki **`Serwer HTTP + Wi-Fi`**, **`Filtr szumów USB (DNR)`** oraz strumień Web Serial `AUD` celowo **NIE** są zapamiętywane — przy każdym uruchomieniu radia startują bezpiecznie jako **WYŁ** (`[ ]`). **`Tryb USB`** jest zapisywany osobno (`eczas_usb/usb_mode`), bo wybiera klasę urządzenia USB widoczną dla komputera.
 
 ### Sterowanie enkoderem obrotowym (`IO1 / IO2 / IO21` — sprzętowe przerwania GPIO)
@@ -175,21 +175,21 @@ Firmware ma wbudowany **100% polski interfejs z pełnymi polskimi znakami diakry
 | --- | --- | --- | --- |
 | **Ekrany 1–2** (`Zegar`, `PR Jedynka`) | Szybka regulacja **Głośności** (`0..63`) | Otwiera **`MENU PROJEKTU`** | Przełącza ekran (`Zegar → Jedynka → Antena → Zegar`) |
 | **Ekran 3** (`Strojenie Anteny`) | Szybkie **BFO `±5 Hz` (zakres `±100 Hz`)** *(lub `LW ±1 kHz` w trybie LW)* | Otwiera **`MENU PROJEKTU`** | Przełącza ekran (`Antena → Zegar`) |
-| **`MENU PROJEKTU`** | Przewija listę *(lub zmienia wartość / `Tryb USB` w trybie edycji)* | Otwiera **`Zakładkę e-CzasPL`**, przełącza checkbox `[✓]`/`[ ]`, wchodzi w edycję liczby lub `Tryb USB` (drugi klik zapisuje), uruchamia `Tryb wgrywania (BOOT)` | Natychmiast wraca na poprzedni ekran (anuluje edycję) |
-| **`ZAKŁADKA e-CzasPL`** | Przewija checkboxy i skróty widoków *(lub wybiera `Tryb USB` w trakcie edycji)* | Natychmiast zaznacza/odznacza checkbox `[✓]`/`[ ]`, edytuje/zapisuje `Tryb USB` lub przechodzi do widoku | Wraca do **`MENU PROJEKTU`** |
+| **`MENU PROJEKTU`** | Przewija listę *(lub zmienia wartość / `Tryb USB` w trybie edycji)* | Otwiera **`Zakładkę PCSK-225`**, przełącza checkbox `[✓]`/`[ ]`, wchodzi w edycję liczby lub `Tryb USB` (drugi klik zapisuje), uruchamia `Tryb wgrywania (BOOT)` | Natychmiast wraca na poprzedni ekran (anuluje edycję) |
+| **`ZAKŁADKA PCSK-225`** | Przewija checkboxy i skróty widoków *(lub wybiera `Tryb USB` w trakcie edycji)* | Natychmiast zaznacza/odznacza checkbox `[✓]`/`[ ]`, edytuje/zapisuje `Tryb USB` lub przechodzi do widoku | Wraca do **`MENU PROJEKTU`** |
 
 ---
 
-## 6. Patch SSB SI4732 (wymagany do działania zegara e-CzasPL 225 kHz)
+## 6. Patch SSB SI4732 (wymagany do działania zegara PCSK-225)
 
-> **Bardzo ważne:** bez wgranego patcha SSB **nie działa funkcja zegara atomowego e-CzasPL (`224 kHz USB`)** — bez patcha układ `SI4732-A10` odbiera wyłącznie zwykłe AM (**Polskie Radio Jedynka 225 kHz AM**).
+> **Bardzo ważne:** bez wgranego patcha SSB **nie działa funkcja zegara atomowego PCSK-225 (`224 kHz USB`)** — bez patcha układ `SI4732-A10` odbiera wyłącznie zwykłe AM (**Polskie Radio Jedynka 225 kHz AM**).
 > **To repozytorium celowo NIE zawiera żadnych zastrzeżonych plików binarnych patcha SSB.**
 
 Patch wgrywasz z **własnego lokalnego pliku**, w 100% po stronie przeglądarki, bezpośrednio w zakładce **[⚡ Wgrywanie](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/#flash)**:
 
 1. **Pobierz `patch_full.h`** — otwórz bezpośredni link **[`patch_full.h` (PU2CLR SI4735)](https://raw.githubusercontent.com/pu2clr/SI4735/700ca41a033bb93f5f9c4cca68d2746d627c8e8a/src/patch_full.h)** i zapisz plik na dysku (`Ctrl+S` jako `patch_full.h`). Firmware akceptuje również nieskompresowany `patch_init.h` lub surowy `.bin` (nie używaj `patch_ssb_compressed.h`).
 2. **Połącz radio przez USB i upuść plik** — w zakładce **[⚡ Wgrywanie](https://cino893.github.io/odbiornik-czasu-polskiego-225khz-ats-mini/#flash)** w sekcji **Patch SSB SI4732** kliknij **„Połącz przez USB”** (po wgraniu firmware radio startuje w trybie USB **`Monitor`**), a następnie przeciągnij zapisany `patch_full.h` na pole upuszczania (lub kliknij, aby wybrać plik). Poprawny patch (`CRC-32`) trafia przez USB (`PATCH BEGIN / DATA / END`) do pamięci `nvs` (`ssb_patch`).
-3. **Gotowe — Plug & Play `Czas (NMEA)`** — po poprawnej weryfikacji firmware odpowiada `PATCH ok saved_and_active`, ustawia tryb `e-CzasPL 225` (zapis w NVS) i — **jeśli radio było w trybie USB `Monitor`** — wysyła `USB MODE TIME (auto after patch; rebooting)`, po ok. 0,4 s restartuje USB i zgłasza się jako **„e-CzasPL 225kHz Czas NMEA”** (`303A:4002`). Web Serial nie jest już potrzebny. Tryb możesz w każdej chwili przełączyć z powrotem (`Monitor`, `Radio`, `Radio+Czas`) w menu LCD (`Tryb USB`) lub komendą `USB MODE ...`.
+3. **Gotowe — Plug & Play `Czas (NMEA)`** — po poprawnej weryfikacji firmware odpowiada `PATCH ok saved_and_active`, ustawia tryb `PCSK-225` (zapis w NVS) i — **jeśli radio było w trybie USB `Monitor`** — wysyła `USB MODE TIME (auto after patch; rebooting)`, po ok. 0,4 s restartuje USB i zgłasza się jako **„PCSK-225 Czas NMEA”** (`303A:4002`). Web Serial nie jest już potrzebny. Tryb możesz w każdej chwili przełączyć z powrotem (`Monitor`, `Radio`, `Radio+Czas`) w menu LCD (`Tryb USB`) lub komendą `USB MODE ...`.
 
 Usunięcie patcha: przycisk **„Usuń patch z NVS”** lub komenda `PATCH CLEAR` (w trybie `Monitor`).
 
@@ -199,15 +199,15 @@ Usunięcie patcha: przycisk **„Usuń patch z NVS”** lub komenda `PATCH CLEAR
 
 | Tryb na LCD | Komenda | VID:PID / nazwa urządzenia | Co widzi komputer |
 | --- | --- | --- | --- |
-| **`Monitor`** (domyślny) | `USB MODE MONITOR` | `303A:4001` „e-CzasPL 225kHz Monitor” | Port CDC-ACM: CLI, telemetria (`ATS`, `STS`, `FRM`, `NET`, `CFG`), patch SSB, Web Serial `AUD` — 100% zgodny z Web Monitorem |
-| **`Czas (NMEA)`** | `USB MODE TIME` | `303A:4002` „e-CzasPL 225kHz Czas NMEA” | Port CDC-ACM z czystym NMEA 0183: `$GPZDA` (tylko przy ważnej synchronizacji) + `$GPRMC` co 1 s, wysyłane na krawędzi sekundy; bez `ESP_LOG`/`STS`/`FRM`/`ATS` |
-| **`Radio (Audio)`** | `USB MODE RADIO` | `303A:4003` „e-CzasPL 225kHz Radio” | Mikrofon USB Audio Class 1.0: 16 kHz, 16 bit, mono (32 B/ms, `wMaxPacketSize` 34 B); **brak portu COM** |
-| **`Radio+Czas`** | `USB MODE RADIO_TIME` | `303A:4004` „e-CzasPL 225kHz Radio+Czas” | Urządzenie złożone z IAD: UAC1 (interfejsy 0+1) + CDC NMEA (2+3) jednym kablem |
+| **`Monitor`** (domyślny) | `USB MODE MONITOR` | `303A:4001` „PCSK-225 Monitor” | Port CDC-ACM: CLI, telemetria (`ATS`, `STS`, `FRM`, `NET`, `CFG`), patch SSB, Web Serial `AUD` — 100% zgodny z Web Monitorem |
+| **`Czas (NMEA)`** | `USB MODE TIME` | `303A:4002` „PCSK-225 Czas NMEA” | Port CDC-ACM z czystym NMEA 0183: `$GPZDA` (tylko przy ważnej synchronizacji) + `$GPRMC` co 1 s, wysyłane na krawędzi sekundy; bez `ESP_LOG`/`STS`/`FRM`/`ATS` |
+| **`Radio (Audio)`** | `USB MODE RADIO` | `303A:4003` „PCSK-225 Radio” | Mikrofon USB Audio Class 1.0: 16 kHz, 16 bit, mono (32 B/ms, `wMaxPacketSize` 34 B); **brak portu COM** |
+| **`Radio+Czas`** | `USB MODE RADIO_TIME` | `303A:4004` „PCSK-225 Radio+Czas” | Urządzenie złożone z IAD: UAC1 (interfejsy 0+1) + CDC NMEA (2+3) jednym kablem |
 
-- **Audio:** w `Jedynka AM` / `LW` do UAC1 trafia czyste AM z `IO11` (z opcjonalnym DNR); w `e-CzasPL 225` (224 kHz USB) dodatkowo filtr **notch 988,7 Hz** (Q = 4) usuwa gwizd nośnej e-CzasPL, żeby dało się słuchać Jedynki — demodulator fazy zawsze dostaje surowe, niefiltrowane próbki. Upsampler ×2 (interpolacja liniowa) zamienia 8 kS/s na 16 kS/s; między DSP a przerwaniem USB pracuje bezalokacyjny bufor lock-free (2048 próbek).
+- **Audio:** w `Jedynka AM` / `LW` do UAC1 trafia czyste AM z `IO11` (z opcjonalnym DNR); w `PCSK-225` (224 kHz USB) dodatkowo filtr **notch 988,7 Hz** (Q = 4) usuwa gwizd nośnej PCSK-225, żeby dało się słuchać Jedynki — demodulator fazy zawsze dostaje surowe, niefiltrowane próbki. Upsampler ×2 (interpolacja liniowa) zamienia 8 kS/s na 16 kS/s; między DSP a przerwaniem USB pracuje bezalokacyjny bufor lock-free (2048 próbek).
 - **Komendy w trybach NMEA:** port `Czas` / `Radio+Czas` nadal przyjmuje `USB MODE MONITOR`, `USB STATUS`, `BOOTLOADER`, `STATUS` i inne — odpowiada wyłącznie na jawne komendy (linie bez `$`), więc `gpsd` / `chrony` / NMEATime2 nie widzą żadnego szumu.
 - **Linux:** `gpsd -n /dev/ttyACM0` + `refclock SHM 0 refid ECZ` w `chrony.conf`; zalecana reguła udev `ENV{ID_MM_DEVICE_IGNORE}="1"` dla `303a:4001|4002|4004`, żeby ModemManager nie sondował portu (gotowy fragment w [`README.md`](../README.md#-tryby-usb-plug--play-linux--windows)).
-- **Windows:** `Czas (NMEA)` → `COMx` (`usbser.sys`) dla Meinberg NTP (`server 127.127.20.x mode 0`) lub NMEATime2; `Radio` → *Ustawienia dźwięku → Wejście → e-CzasPL 225kHz Radio → Właściwości → Nasłuchuj → „Nasłuchuj tego urządzenia”*.
+- **Windows:** `Czas (NMEA)` → `COMx` (`usbser.sys`) dla Meinberg NTP (`server 127.127.20.x mode 0`) lub NMEATime2; `Radio` → *Ustawienia dźwięku → Wejście → PCSK-225 Radio → Właściwości → Nasłuchuj → „Nasłuchuj tego urządzenia”*.
 - **Powrót do wgrywania:** `Tryb wgrywania (BOOT)` w `MENU PROJEKTU` (działa w każdym trybie, także `Radio` bez portu COM), komenda `BOOTLOADER`, „dotknięcie” portu prędkością 1200 baud (otwórz i zamknij — np. `stty -F /dev/ttyACM0 1200`), w trybie `Monitor` także sekwencja resetu esptool (DTR/RTS) z Web Flashera, a w ostateczności przycisk `BOOT` przy włączaniu zasilania. Przytrzymane pokrętło przy włączaniu zawsze przywraca `Monitor`.
 - **Uwaga sprzętowa (uczciwie):** enumeracja UAC1, urządzenia złożonego i przełączanie PHY USB nie były jeszcze testowane na fizycznym ATS-Mini V4 ani na prawdziwych komputerach z Windows / Linux — sprawdzone są wyłącznie testy hosta, kompilacja CI i symulator.
 
@@ -221,7 +221,7 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
 | --- | --- |
 | `ATS` | Wypisuje linię telemetrii `ATS mode=... freq=... bfo=... rssi=... snr=... vol=... spk=... bl=... rot=0\|180 vbat=... pct=... patch=... panel=... adc=... wifi_pause=... sync_win=0\|1 sync_rem=<s>` |
 | `RADIO AM` | Tryb Polskie Radio Jedynka `225 kHz AM` (działa bez patcha SSB) |
-| `RADIO ECZAS` | Tryb zegara atomowego e-CzasPL `224 kHz USB` (wymaga patcha SSB w NVS) |
+| `RADIO ECZAS` | Tryb zegara atomowego PCSK-225 (`224 kHz USB`) (wymaga patcha SSB w NVS) |
 | `RADIO LW [kHz]` | Ręczne strojenie fal długich (`153..279 kHz`) |
 | `BFO <Hz>` | Ustawienie odstrojenia BFO (`-16000..+16000 Hz`, domyślnie **`-11 Hz`** → `989 Hz ≈ 988,70 Hz`) |
 | `VOL <0..63>` | Ustawienie głośności SI4732 |
@@ -229,7 +229,7 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
 | `BL <10..100>` | Jasność podświetlenia LCD w procentach |
 | `ROT 0\|180` | Obrót ekranu LCD na żywo (`0°` lub `180°`, zapisywany automatycznie w NVS) |
 | `CFG RESET` | Kasuje zapisane ustawienia z NVS (`ats_cfg`) i przywraca domyślne wartości |
-| `VIEW [CLOCK\|RADIO\|ANT\|ECZAS\|MENU]` | Przełączenie ekranu LCD (`Zegar Atomowy`, `PR Jedynka`, `Strojenie Anteny`, `Zakładka e-CzasPL`, `Menu Projektu`) |
+| `VIEW [CLOCK\|RADIO\|ANT\|ECZAS\|MENU]` | Przełączenie ekranu LCD (`Zegar Atomowy`, `PR Jedynka`, `Strojenie Anteny`, `Zakładka PCSK-225`, `Menu Projektu`) |
 | `PATCH STATUS` / `PATCH CLEAR` | Sprawdzenie stanu lub usunięcie patcha SSB z NVS |
 | `USB MODE MONITOR\|TIME\|RADIO\|RADIO_TIME` | Zmiana trybu USB Plug & Play (zapis w NVS + restart USB z nowym PID) |
 | `USB STATUS` | `USB mode=... pid=0x400x vid=0x303A profile=... cdc=0\|1 uac=0\|1 product="..."` |
@@ -244,8 +244,8 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
   2. Sprawdź ciągłość połączenia od punktu poboru audio (gniazdo 3,5 mm `L` lub SI4732 Pin 1) przez rezystor `1 kΩ` do **Pin 19 (`IO11`)**.
   3. Jeśli używasz **Wariantu A** (gniazdo 3,5 mm), upewnij się, że masz podłączone wszystkie 3 elementy pasywne (`C1 100 nF`, `R1 10 kΩ` do `+3V3`, `R2 10 kΩ` do `GND`) i że `SPK` lub tor słuchawkowy nie jest wyciszony.
 - **Ekran jest odwrócony lub ma dziwne kolory:** firmware automatycznie odczytuje identyfikator sterownika (`RDDID 0x04`) przy starcie i dobiera tablicę inicjalizacyjną dla **GC9307 (`0x009307`)**, **ST7789-HG (`0x858552`)** lub standardowego **ST7789V**. Typ wykrytego panelu widać na ekranie diagnostycznym oraz w linii `ATS ... panel=...`.
-- **Dlaczego po włączeniu `WIFI ON` zatrzymuje się dekoder e-CzasPL?**
-  W układzie **ESP32-S3** przetwornik **`ADC2`** (`IO11 / ADC2_CH0`) nie może sprzętowo pracować równocześnie z radiem Wi-Fi (wszystkie piny `ADC1` na ATS-Mini V4 są już zajęte przez enkoder, LCD i baterię). Dlatego po wydaniu `WIFI ON` firmware bezpiecznie wstrzymuje `ADC2` (na LCD widać `Wi-Fi WŁ`), a po `WIFI OFF` automatycznie wznawia próbkowanie **`8 kS/s` (RTC oneshot ISR)** na `IO11` wraz z czystym resetem bazy czasu i demodulatora. Nie musisz jednak wyłączać Wi-Fi, aby zegar był aktualny: co godzinę o **`xx:57:00`** odbiornik sam na maks. 3 minuty wstrzymuje Wi-Fi i nasłuchuje ramki e-CzasPL (`NASŁUCH CZASU`), po czym wznawia serwer HTTP/NTP.
+- **Dlaczego po włączeniu `WIFI ON` zatrzymuje się dekoder PCSK-225?**
+  W układzie **ESP32-S3** przetwornik **`ADC2`** (`IO11 / ADC2_CH0`) nie może sprzętowo pracować równocześnie z radiem Wi-Fi (wszystkie piny `ADC1` na ATS-Mini V4 są już zajęte przez enkoder, LCD i baterię). Dlatego po wydaniu `WIFI ON` firmware bezpiecznie wstrzymuje `ADC2` (na LCD widać `Wi-Fi WŁ`), a po `WIFI OFF` automatycznie wznawia próbkowanie **`8 kS/s` (RTC oneshot ISR)** na `IO11` wraz z czystym resetem bazy czasu i demodulatora. Nie musisz jednak wyłączać Wi-Fi, aby zegar był aktualny: co godzinę o **`xx:57:00`** odbiornik sam na maks. 3 minuty wstrzymuje Wi-Fi i nasłuchuje ramki PCSK-225 (`NASŁUCH CZASU`), po czym wznawia serwer HTTP/NTP.
 - **Router pokazuje nieznane urządzenie `espressif`:** od wersji `v2.1.2` ATS-Mini V4 zgłasza się w DHCP jako **`eczas-ats-mini-serwer`** (a własny punkt dostępowy ma tę samą nazwę). Jeśli nadal widzisz starą nazwę, wgraj najnowszy firmware i ponownie włącz Wi-Fi.
 - **Słaby odbiór 225 kHz (RSSI < 20 dBµV):** antena teleskopowa słabo odbiera fale długie — podłącz prostą antenę ferrytową na SMA (sekcja 4) i odsuń radio od zasilacza laptopa/monitora.
 
@@ -255,7 +255,7 @@ Poza standardowymi komendami `STATUS` i `WIFI ON/OFF/SET`, firmware ATS-Mini V4 
 
 | Funkcja | GPIO ESP32-S3 | Uwagi |
 | --- | --- | --- |
-| **Audio ADC Mod (e-CzasPL)** | **`GPIO11`** (**Pin 19**, `ADC2_CH0`) | Wolny pad (5. od lewej na dolnej krawędzi WROOM-1) |
+| **Audio ADC Mod (PCSK-225)** | **`GPIO11`** (**Pin 19**, `ADC2_CH0`) | Wolny pad (5. od lewej na dolnej krawędzi WROOM-1) |
 | **Zasilanie sekcji RF/LCD (`PIN_POWER_ON`)** | `GPIO15` | Stan `1` włącza LDO 3,3 V dla SI4732 i LCD |
 | **SI4732 Reset / I2C SCL / SDA** | `GPIO16` / `GPIO17` / `GPIO18` | Adres I2C `0x11` (fallback `0x63`) |
 | **Audio Mute / Wzmacniacz głośnika (`AMP_EN`)** | `GPIO3` / `GPIO10` | `GPIO3=0` odmutowanie, `GPIO10=1` włącza głośnik |
