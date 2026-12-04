@@ -5,10 +5,10 @@
 	(uuid "6055f8fc-e257-58e1-808e-3594f4958ddd")
 	(paper "A3")
 	(title_block
-		(title "e-CzasPL 225 kHz Main Board — XIAO ESP32-S3 (MAIN)")
+		(title "PCSK-225 Main Board — XIAO ESP32-S3 (MAIN)")
 		(date "2026-12-01")
 		(rev "2.2")
-		(company "e-CzasPL 225 kHz Receiver")
+		(company "PCSK-225 Receiver")
 		(comment 1 "U1 RF x11/INV -> U2 74HC4053D -> U3 MFB/RV1 -> XIAO ESP32-S3")
 		(comment 2 "USB 5V -> FB1 -> XC6206P332MR (+3.3VA) & VREF. JLCPCB PCBA ready.")
 	)

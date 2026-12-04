@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate DRC-clean 2-layer KiCad 10 PCBs for e-CzasPL 225 kHz receiver:
+"""Generate DRC-clean 2-layer KiCad 10 PCBs for the PCSK-225 receiver:
   - ESP32/hardware/head/eczas_head.kicad_pcb  (45 x 28 mm, copper keepout under L1)
   - ESP32/hardware/main/eczas_main.kicad_pcb  (86 x 54 mm, analog/digital split + XIAO ESP32-S3)
 
@@ -16,8 +16,22 @@ import pcbnew
 import sexpdata
 
 HERE = Path(__file__).resolve().parent
-FP_ROOT = Path(r"C:\Users\debie\AppData\Local\Programs\KiCad\10.0\share\kicad\footprints")
 LOCAL_FP = HERE / "lib" / "eczas.pretty"
+
+
+def find_fp_root() -> Path:
+    candidates = [
+        Path(r"C:\Users\debie\AppData\Local\Programs\KiCad\10.0\share\kicad\footprints"),
+        Path(r"C:\Program Files\KiCad\10.0\share\kicad\footprints"),
+        Path("/usr/share/kicad/footprints"),
+    ]
+    for path in candidates:
+        if (path / "Package_SO.pretty").is_dir():
+            return path
+    raise FileNotFoundError("KiCad 10 footprint libraries not found")
+
+
+FP_ROOT = find_fp_root()
 
 GRID_MM = 0.25  # 0.25 mm routing grid
 VIA_DIA_MM = 0.60
@@ -25,6 +39,15 @@ VIA_DRILL_MM = 0.30
 TRACK_SIG_MM = 0.25
 TRACK_PWR_MM = 0.45
 CLEARANCE_MM = 0.20
+
+
+def set_title_block(board: pcbnew.BOARD, title: str) -> None:
+    block = board.GetTitleBlock()
+    block.SetTitle(title)
+    block.SetDate("2026-12-01")
+    block.SetRevision("2.2")
+    block.SetCompany("PCSK-225 Receiver")
+    board.SetTitleBlock(block)
 
 
 def mm(v: float) -> int:
@@ -771,7 +794,7 @@ def build_head_pcb() -> Path:
     print(f"  HEAD route L1 GND return : {'OK' if ok_l1 else 'FAIL'}")
 
     # Silkscreen annotations (all >= 0.85 mm height, zero copper/silk overlap)
-    add_silk_text(board, "e-CzasPL HEAD 2.1", 14.5, 1.8, size=0.95, bold=True)
+    add_silk_text(board, "PCSK-225 HEAD Rev 2.2", 14.5, 1.8, size=0.95, bold=True)
     add_silk_text(board, "L1 COIL", 2.0, 4.5, size=0.85)
     add_silk_text(board, "NO GND", 2.0, 6.5, size=0.85)
     add_silk_line(board, 13.6, 1.0, 13.6, H - 1.0, 0.12)
@@ -782,6 +805,7 @@ def build_head_pcb() -> Path:
     filler = pcbnew.ZONE_FILLER(board)
     filler.Fill(board.Zones())
 
+    set_title_block(board, "PCSK-225 Active Ferrite Head (HEAD)")
     out = head_dir / "eczas_head.kicad_pcb"
     pcbnew.SaveBoard(str(out), board)
     return out
@@ -924,7 +948,7 @@ def build_main_pcb() -> Path:
         raise RuntimeError(f"MAIN failed to route nets: {failed}")
 
     # Silkscreen markings & analog/digital partition line (all >= 0.85 mm, zero collisions)
-    add_silk_text(board, "e-CzasPL MAIN Rev 2.2 (XIAO ESP32-S3)", 10.0, 2.2, size=1.0, bold=True)
+    add_silk_text(board, "PCSK-225 MAIN Rev 2.2 (XIAO ESP32-S3)", 10.0, 2.2, size=1.0, bold=True)
     add_silk_line(board, 63.0, 5.0, 63.0, 52.0, 0.12)
     add_silk_text(board, "ANALOG", 61.0, 53.0, size=0.85, horiz_just=pcbnew.GR_TEXT_H_ALIGN_RIGHT)
     add_silk_text(board, "DIGITAL", 65.0, 53.0, size=0.85)
@@ -932,12 +956,13 @@ def build_main_pcb() -> Path:
     add_silk_text(board, "J2: 1=+5V 2=SIG 3=GND", 26.0, 6.0, size=0.85, layer=pcbnew.B_SilkS, horiz_just=pcbnew.GR_TEXT_H_ALIGN_CENTER)
     add_silk_text(board, "J5: 1=GND 2=TX 3=PPS 4=RX", 70.0, 48.5, size=0.85, layer=pcbnew.B_SilkS, horiz_just=pcbnew.GR_TEXT_H_ALIGN_CENTER)
     add_silk_text(board, "J6: 1=AUD 2=GND", 70.0, 45.5, size=0.85, layer=pcbnew.B_SilkS, horiz_just=pcbnew.GR_TEXT_H_ALIGN_CENTER)
-    add_silk_text(board, "e-CzasPL 225 kHz Radio+Clock — 2-Layer PCB — Star GND at U4", W / 2, H - 2.2, size=0.95, layer=pcbnew.B_SilkS, horiz_just=pcbnew.GR_TEXT_H_ALIGN_CENTER)
+    add_silk_text(board, "PCSK-225 Radio+Clock — 2-Layer PCB — Star GND at U4", W / 2, H - 2.2, size=0.95, layer=pcbnew.B_SilkS, horiz_just=pcbnew.GR_TEXT_H_ALIGN_CENTER)
 
     # Fill B.Cu GND zone
     filler = pcbnew.ZONE_FILLER(board)
     filler.Fill(board.Zones())
 
+    set_title_block(board, "PCSK-225 Main Board — XIAO ESP32-S3 (MAIN)")
     out = main_dir / "eczas_main.kicad_pcb"
     pcbnew.SaveBoard(str(out), board)
     return out

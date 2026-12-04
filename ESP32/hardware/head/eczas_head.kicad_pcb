@@ -7,6 +7,12 @@
 		(legacy_teardrops no)
 	)
 	(paper "A4")
+	(title_block
+		(title "PCSK-225 Active Ferrite Head (HEAD)")
+		(date "2026-12-01")
+		(rev "2.2")
+		(company "PCSK-225 Receiver")
+	)
 	(layers
 		(0 "F.Cu" signal)
 		(2 "B.Cu" signal)
@@ -2770,7 +2776,7 @@
 			(justify left)
 		)
 	)
-	(gr_text "e-CzasPL HEAD 2.1"
+	(gr_text "PCSK-225 HEAD Rev 2.2"
 		(at 14.5 1.8 0)
 		(layer "F.SilkS")
 		(uuid "99420c00-ec0f-47eb-8281-2f1a5526f12f")

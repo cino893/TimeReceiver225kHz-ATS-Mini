@@ -5,10 +5,10 @@
 	(uuid "c2e8b544-5d5c-5931-98cd-633e40ce9f96")
 	(paper "A4")
 	(title_block
-		(title "ATS-Mini V4 — Mod audio->ADC2 dla e-CzasPL 225 kHz")
+		(title "ATS-Mini V4 — Mod audio->ADC2 dla PCSK-225")
 		(date "2026-12-01")
 		(rev "1.0")
-		(company "e-CzasPL 225 kHz Open Hardware")
+		(company "PCSK-225 Open Hardware")
 		(comment 1 "Wariant A: gniazdo 3.5 mm -> 100nF + dzielnik 10k/10k + 1k -> ESP32-S3 Pin 19 (IO11 / ADC2_CH0)")
 		(comment 2 "Wariant B: SI4732-A10 Pin 1 (LOUT/DFS) -> 1k -> ESP32-S3 Pin 19 (IO11) | Antena ferrytowa 225 kHz na SMA")
 	)

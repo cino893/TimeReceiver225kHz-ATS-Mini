@@ -1,4 +1,4 @@
 (sym_lib_table
   (version 7)
-  (lib (name "eczas")(type "KiCad")(uri "${KIPRJMOD}/../lib/eczas.kicad_sym")(options "")(descr "e-CzasPL 225 kHz local symbols"))
+  (lib (name "eczas")(type "KiCad")(uri "${KIPRJMOD}/../lib/eczas.kicad_sym")(options "")(descr "PCSK-225 local symbols"))
 )

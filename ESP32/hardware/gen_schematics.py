@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate standalone KiCad 10 schematics for e-CzasPL 225 kHz receiver:
+"""Generate standalone KiCad 10 schematics for the PCSK-225 receiver:
   - ESP32/hardware/head/eczas_head.kicad_sch  (A4, ferrite tank + MMBFJ310 follower)
   - ESP32/hardware/main/eczas_main.kicad_sch  (A3, RF amp + 74HC4053D mixer +
     MFB filter + RV1 SMD gain + XC6206P332MR LDO/VREF + Seeed Studio XIAO ESP32-S3 + LEDs/J5)
@@ -278,7 +278,7 @@ def write_eczas_sym_lib() -> None:
     sym_table = (
         '(sym_lib_table\n'
         '  (version 7)\n'
-        '  (lib (name "eczas")(type "KiCad")(uri "${KIPRJMOD}/../lib/eczas.kicad_sym")(options "")(descr "e-CzasPL 225 kHz local symbols"))\n'
+        '  (lib (name "eczas")(type "KiCad")(uri "${KIPRJMOD}/../lib/eczas.kicad_sym")(options "")(descr "PCSK-225 local symbols"))\n'
         ')\n'
     )
     for sub in ("head", "main"):
@@ -532,7 +532,7 @@ class SchematicBuilder:
             f'\t\t(title "{self.title}")',
             f'\t\t(date "{DATE}")',
             f'\t\t(rev "{REV}")',
-            '\t\t(company "e-CzasPL 225 kHz Receiver")',
+            '\t\t(company "PCSK-225 Receiver")',
             f'\t\t(comment 1 "{self.comment1}")',
             f'\t\t(comment 2 "{self.comment2}")',
             '\t)',
@@ -708,7 +708,7 @@ def build_head() -> SchematicBuilder:
     sch = SchematicBuilder(
         project_name="eczas_head",
         paper="A4",
-        title="e-CzasPL 225 kHz Active Ferrite Head (HEAD)",
+        title="PCSK-225 Active Ferrite Head (HEAD)",
         comment1="225 kHz ferrite tank + MMBFJ310 source follower (JLCPCB PCBA ready)",
         comment2="No copper pour under L1. J1 -> MAIN J2: 1=+5V_HEAD 2=OUT 3=GND",
     )
@@ -835,7 +835,7 @@ def build_main() -> SchematicBuilder:
     sch = SchematicBuilder(
         project_name="eczas_main",
         paper="A3",
-        title="e-CzasPL 225 kHz Main Board — XIAO ESP32-S3 (MAIN)",
+        title="PCSK-225 Main Board — XIAO ESP32-S3 (MAIN)",
         comment1="U1 RF x11/INV -> U2 74HC4053D -> U3 MFB/RV1 -> XIAO ESP32-S3",
         comment2="USB 5V -> FB1 -> XC6206P332MR (+3.3VA) & VREF. JLCPCB PCBA ready.",
     )

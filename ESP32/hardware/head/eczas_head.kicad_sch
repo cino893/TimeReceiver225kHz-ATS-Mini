@@ -5,10 +5,10 @@
 	(uuid "f17fbb7b-f8c3-58ef-9f2d-565d76188fb9")
 	(paper "A4")
 	(title_block
-		(title "e-CzasPL 225 kHz Active Ferrite Head (HEAD)")
+		(title "PCSK-225 Active Ferrite Head (HEAD)")
 		(date "2026-12-01")
 		(rev "2.2")
-		(company "e-CzasPL 225 kHz Receiver")
+		(company "PCSK-225 Receiver")
 		(comment 1 "225 kHz ferrite tank + MMBFJ310 source follower (JLCPCB PCBA ready)")
 		(comment 2 "No copper pour under L1. J1 -> MAIN J2: 1=+5V_HEAD 2=OUT 3=GND")
 	)

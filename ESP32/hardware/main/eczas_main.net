@@ -9,8 +9,8 @@
 			(name "/")
 			(tstamps "/")
 			(title_block
-				(title "e-CzasPL 225 kHz Main Board — XIAO ESP32-S3 (MAIN)")
-				(company "e-CzasPL 225 kHz Receiver")
+				(title "PCSK-225 Main Board — XIAO ESP32-S3 (MAIN)")
+				(company "PCSK-225 Receiver")
 				(rev "2.2")
 				(date "2026-12-01")
 				(source "eczas_main.kicad_sch")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate ATS-Mini V4 e-CzasPL 225 kHz hardware modification artifacts:
+"""Generate ATS-Mini V4 PCSK-225 hardware modification artifacts:
   - ats_mini_eczas_mod.kicad_sch  (KiCad 10 schematic, 0/0 ERC)
   - ats_mini_eczas_mod.kicad_pro  (KiCad 10 project)
   - ats_mini_eczas_mod.pdf / .svg (exported via kicad-cli)
@@ -556,10 +556,10 @@ class ModSchematic:
             f'\t(uuid "{self.sheet_uuid}")\n'
             f'\t(paper "A4")\n'
             f'\t(title_block\n'
-            f'\t\t(title "ATS-Mini V4 — Mod audio->ADC2 dla e-CzasPL 225 kHz")\n'
+            f'\t\t(title "ATS-Mini V4 — Mod audio->ADC2 dla PCSK-225")\n'
             f'\t\t(date "{DATE}")\n'
             f'\t\t(rev "{REV}")\n'
-            f'\t\t(company "e-CzasPL 225 kHz Open Hardware")\n'
+            f'\t\t(company "PCSK-225 Open Hardware")\n'
             f'\t\t(comment 1 "Wariant A: gniazdo 3.5 mm -> 100nF + dzielnik 10k/10k + 1k -> ESP32-S3 Pin 19 (IO11 / ADC2_CH0)")\n'
             f'\t\t(comment 2 "Wariant B: SI4732-A10 Pin 1 (LOUT/DFS) -> 1k -> ESP32-S3 Pin 19 (IO11) | Antena ferrytowa 225 kHz na SMA")\n'
             f'\t)\n'
@@ -813,7 +813,7 @@ def build_wiring_svg() -> str:
   <rect x="44" y="28" width="2312" height="114" rx="18" fill="#0f172a" stroke="#1e3a5f" stroke-width="2" filter="url(#shadow)"/>
   <circle cx="88" cy="72" r="14" fill="#38bdf8"/>
   <text x="118" y="80" fill="#f8fafc" font-family="Segoe UI, Arial, sans-serif" font-size="38" font-weight="700">
-    ATS-Mini V4 — Mod 1-przewodowy Audio → ADC2 dla zegara atomowego e-CzasPL 225 kHz
+    ATS-Mini V4 — Mod 1-przewodowy Audio → ADC2 dla zegara atomowego PCSK-225
   </text>
   <text x="118" y="120" fill="#94a3b8" font-family="Segoe UI, Arial, sans-serif" font-size="22">
     Zweryfikowany rozkład wyprowadzeń (ESP32-S3-WROOM-1 + SI4732-A10 SOIC-16) • Wybierz Wariant A (gniazdo 3.5 mm — łatwy) LUB Wariant B (1 kabelek z SI4732 Pin 1)
@@ -1063,7 +1063,7 @@ def build_wiring_svg() -> str:
     • Lutuj przed kondensatorem sprzęgającym (nóżka 1 układu SOIC-16 lub pierwszy pad ścieżki LOUT).
   </text>
   <text x="1468" y="944" fill="#94a3b8" font-family="Segoe UI, Arial, sans-serif" font-size="19">
-    • Pozwala całkowicie wyciszyć głośnik (IO10 = 0), gdy zegar dekoduje e-CzasPL po cichu w nocy!
+    • Pozwala całkowicie wyciszyć głośnik (IO10 = 0), gdy zegar dekoduje PCSK-225 po cichu w nocy!
   </text>
 
   <!-- CARD 3: CHECKLIST + ANTENA -->

@@ -5,13 +5,13 @@
       "Application": "Pcbnew",
       "Version": "10.0.8"
     },
-    "CreationDate": "2026-12-01T13:15:35+01:00"
+    "CreationDate": "2026-12-04T15:30:15+00:00"
   },
   "GeneralSpecs": {
     "ProjectId": {
       "Name": "eczas_main",
       "GUID": "65637a61-735f-46d6-9169-6e2e6b696361",
-      "Revision": "rev?"
+      "Revision": "2.2"
     },
     "Size": {
       "X": 94.15,

@@ -7,6 +7,12 @@
 		(legacy_teardrops no)
 	)
 	(paper "A4")
+	(title_block
+		(title "PCSK-225 Main Board — XIAO ESP32-S3 (MAIN)")
+		(date "2026-12-01")
+		(rev "2.2")
+		(company "PCSK-225 Receiver")
+	)
 	(layers
 		(0 "F.Cu" signal)
 		(2 "B.Cu" signal)
@@ -11131,7 +11137,7 @@
 			)
 		)
 	)
-	(gr_text "e-CzasPL MAIN Rev 2.2 (XIAO ESP32-S3)"
+	(gr_text "PCSK-225 MAIN Rev 2.2 (XIAO ESP32-S3)"
 		(at 10 2.2 0)
 		(layer "F.SilkS")
 		(uuid "531ac584-2410-4254-bcbb-7bb9bc9d2894")
@@ -11179,7 +11185,7 @@
 			(justify mirror)
 		)
 	)
-	(gr_text "e-CzasPL 225 kHz Radio+Clock — 2-Layer PCB — Star GND at U4"
+	(gr_text "PCSK-225 Radio+Clock — 2-Layer PCB — Star GND at U4"
 		(at 47 53.8 0)
 		(layer "B.SilkS")
 		(uuid "1277ffba-12f7-4bbc-bde9-1d1dbfd0b62d")
