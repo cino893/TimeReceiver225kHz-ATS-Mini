@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "kicad": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "mcp-server-kicad", "mcp-server-kicad"]
+    }
+  }
+}

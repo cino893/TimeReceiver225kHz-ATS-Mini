@@ -188,6 +188,8 @@ def place_footprints(
             raise KeyError(f"Missing PCB placement for {ref} ({val}, {fp_id})")
         x, y, rot_deg, ref_off = placements[ref]
         fp = load_footprint(fp_id)
+        lib_nick, lib_name = fp_id.split(":", 1)
+        fp.SetFPID(pcbnew.LIB_ID(lib_nick, lib_name))
         fp.SetPosition(pt(x, y))
         fp.SetOrientationDegrees(float(rot_deg))
         fp.SetReference(ref)
